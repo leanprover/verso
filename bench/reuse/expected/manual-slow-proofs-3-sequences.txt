@@ -1,0 +1,16 @@
+manual-slow-proofs-3.json
+edit 1 wrapInlines typing
+  105:35-105:35 "["
+  105:73-105:73 "]"
+  105:74-105:74 "[acc"
+  105:78-105:78 "umsa"
+  105:82-105:82 "n-"
+  105:84-105:84 "3412"
+  105:88-105:88 "2]"
+edit 2 wrapInlines typing
+  107:37-107:37 "_"
+  107:103-107:103 "_"
+edit 3 insertSibling garbage
+  126:0-126:0 "```"
+  126:3-126:3 "[^mattis-59799]: Massa nisl libero risus porta accumsan integer congue.\n\n"
+  126:0-126:3 ""

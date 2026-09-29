@@ -1,0 +1,21 @@
+manual-1.json
+edit 1 reparent garbage
+  25:0-25:0 "\n# "
+  26:2-26:2 "   "
+  25:0-26:2 ""
+  26:0-26:0 "\n# "
+  27:2-27:2 "   "
+  26:0-27:2 ""
+  27:0-27:0 ":::"
+  27:3-27:3 "   "
+  27:0-27:3 ""
+edit 2 insertSibling garbage
+  33:0-33:0 "]("
+  33:2-33:2 "[tincidunt-23071]: https://example.com/volutpat\n\n"
+  33:0-33:2 ""
+edit 3 deparent wholeHunks
+  53:0-53:2 ""
+edit 4 insertSibling garbage
+  67:0-67:0 "%%%"
+  67:3-67:3 "* ```lean\n  example : 2 < 32 := by decide\n  ```\n\n* Imperdiet porta donec quam leo hendrerit etiam suspendisse vestibulum. Ultricies massa luctus vestibulum habitant consequat hendrerit eleifend integer laoreet.\n\n"
+  67:0-67:3 ""

@@ -1,0 +1,395 @@
+/-
+Copyright (c) 2026 Lean FRO LLC. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Author: David Thrane Christiansen
+-/
+module
+public import VersoGen.Random.Lorem
+public import VersoGen.Doc.Basic
+
+set_option doc.verso true
+
+/-!
+Genre profiles say what generated documents may use from their genre and which surface documents
+are valid for the genre. The generator and the edits keep to a profile, so that every generated
+document and every edited document elaborates without errors.
+-/
+
+namespace VersoGen.Genre
+
+open VersoGen.Doc.SurfaceDoc VersoGen.Random
+
+open Lean
+
+/--
+The ranges of the numbers of children of generated containers. Each range includes both ends.
+-/
+public structure ContainerSizes where
+  /-- The number of items of a list. -/
+  listItems : Std.Rcc Nat := 1...=3
+  listItems_le : listItems.lower ≤ listItems.upper := by decide
+  /-- The number of blocks of each item of a list or a description list. -/
+  itemBlocks : Std.Rcc Nat := 1...=2
+  itemBlocks_le : itemBlocks.lower ≤ itemBlocks.upper := by decide
+  /-- The number of items of a description list. -/
+  descriptionItems : Std.Rcc Nat := 1...=3
+  descriptionItems_le : descriptionItems.lower ≤ descriptionItems.upper := by decide
+  /-- The number of blocks of a blockquote. -/
+  quoteBlocks : Std.Rcc Nat := 1...=2
+  quoteBlocks_le : quoteBlocks.lower ≤ quoteBlocks.upper := by decide
+  /-- The number of blocks of a directive. -/
+  directiveBlocks : Std.Rcc Nat := 1...=4
+  directiveBlocks_le : directiveBlocks.lower ≤ directiveBlocks.upper := by decide
+deriving Inhabited
+
+/-- A range as {lit}`a...=b`. -/
+public def showRange (r : Std.Rcc Nat) : String := s!"{r.lower}...={r.upper}"
+
+public instance : Repr ContainerSizes where
+  reprPrec s _ :=
+    s!"\{ listItems := {showRange s.listItems}, itemBlocks := {showRange s.itemBlocks}, \
+      descriptionItems := {showRange s.descriptionItems}, \
+      quoteBlocks := {showRange s.quoteBlocks}, directiveBlocks := {showRange s.directiveBlocks} }"
+
+/-- A range as the JSON array of its lower and upper ends. -/
+public def rangeToJson (r : Std.Rcc Nat) : Json := toJson #[r.lower, r.upper]
+
+/--
+The range in the JSON object's field {name}`field`, an array of its lower and upper ends. The lower
+end must not be above the upper end.
+-/
+public def rangeOfJson? (j : Json) (field : String) :
+    Except String { r : Std.Rcc Nat // r.lower ≤ r.upper } := do
+  let #[lower, upper] ← j.getObjValAs? (Array Nat) field
+    | throw s!"the field {field} isn't an array of two numbers"
+  if h : lower ≤ upper then return ⟨lower...=upper, h⟩
+  else throw s!"the range {field} has the lower end {lower} above the upper end {upper}"
+
+public instance : ToJson ContainerSizes where
+  toJson s := Json.mkObj [
+    ("listItems", rangeToJson s.listItems), ("itemBlocks", rangeToJson s.itemBlocks),
+    ("descriptionItems", rangeToJson s.descriptionItems),
+    ("quoteBlocks", rangeToJson s.quoteBlocks), ("directiveBlocks", rangeToJson s.directiveBlocks)]
+
+public instance : FromJson ContainerSizes where
+  fromJson? j := do
+    let ⟨listItems, listItems_le⟩ ← rangeOfJson? j "listItems"
+    let ⟨itemBlocks, itemBlocks_le⟩ ← rangeOfJson? j "itemBlocks"
+    let ⟨descriptionItems, descriptionItems_le⟩ ← rangeOfJson? j "descriptionItems"
+    let ⟨quoteBlocks, quoteBlocks_le⟩ ← rangeOfJson? j "quoteBlocks"
+    let ⟨directiveBlocks, directiveBlocks_le⟩ ← rangeOfJson? j "directiveBlocks"
+    return { listItems, listItems_le, itemBlocks, itemBlocks_le, descriptionItems,
+             descriptionItems_le, quoteBlocks, quoteBlocks_le, directiveBlocks, directiveBlocks_le }
+
+/--
+The size of a generated document: its numbers of top-level blocks and parts, and the numbers of
+children of its containers.
+-/
+public structure Sizes where
+  /-- The number of top-level blocks of the document. -/
+  topLevelBlocks : Nat := 12
+  /-- The number of parts below the document, at any depth. -/
+  parts : Nat := 3
+  /-- The numbers of children of the containers that are top-level blocks and aren't large. -/
+  topLevel : ContainerSizes := {}
+  /-- The numbers of children of the containers inside other blocks. -/
+  nested : ContainerSizes := {}
+  /--
+  The chance, in percent, that a container that is a top-level block is large. With a chance of
+  0, no container is large, and no random number is chosen for it.
+  -/
+  largeChance : Nat := 0
+  /-- The numbers of children of the large containers. -/
+  large : ContainerSizes := {}
+deriving ToJson, FromJson, Repr, Inhabited
+
+namespace Sizes
+
+/--
+Small documents: 12 top-level blocks and 3 parts. Lists and description lists have one to three
+items with one or two blocks each, blockquotes one or two blocks, and directives one to four.
+-/
+public def small : Sizes := {}
+
+/--
+Medium documents: 36 top-level blocks and 9 parts. Containers that are top-level blocks have three to
+eight children, and each item of such a list has one to three blocks. Other containers are as in
+small documents.
+-/
+public def medium : Sizes := {
+  topLevelBlocks := 36, parts := 9
+  topLevel := { listItems := 3...=8, itemBlocks := 1...=3, descriptionItems := 3...=8,
+                quoteBlocks := 3...=8, directiveBlocks := 3...=8 } }
+
+/--
+Very large documents: 480 top-level blocks and 120 parts. A container that is a top-level block has
+20 to 200 children with a chance of 10 percent, and other containers are as in small documents.
+-/
+public def veryLarge : Sizes := {
+  topLevelBlocks := 480, parts := 120, largeChance := 10
+  large := { listItems := 20...=200, descriptionItems := 20...=200, quoteBlocks := 20...=200,
+             directiveBlocks := 20...=200 } }
+
+/-- The sizes with names on command lines. -/
+public def named : List (String × Sizes) :=
+  [("small", small), ("medium", medium), ("very-large", veryLarge)]
+
+/-- The sizes with the name {name}`name` on command lines, if there are some. -/
+public def ofName? (name : String) : Option Sizes := named.lookup name
+
+end Sizes
+
+/-- The parameters of the generation of documents and edit scripts. -/
+public structure Params where
+  /-- The numbers of top-level blocks and parts of documents and of children of their containers. -/
+  sizes : Sizes := .small
+  /-- The deepest nesting of directives. -/
+  directiveDepth : Nat := 2
+  /-- The relative weights of the kinds of surface document blocks for top-level blocks. -/
+  topLevelMix : List (BlockKind × Nat) :=
+    [(.para, 10), (.ul, 2), (.ol, 1), (.dl, 1), (.blockquote, 1), (.directive, 3), (.command, 1)]
+  /-- The relative weights of the kinds of surface document blocks for blocks inside others. -/
+  nestedMix : List (BlockKind × Nat) := [(.para, 10), (.ul, 1), (.directive, 1)]
+  /-- The chance, in percent, that each block is a code block, where the genre allows one there. -/
+  codeBlockChance : Nat := 15
+  /-- How long each proof in generated Lean code sleeps, in milliseconds. -/
+  proofWeight : Nat := 0
+  /-- The deepest nesting of parts below the document. -/
+  partDepth : Nat := 2
+  /-- The chance, in percent, that each part, the document included, has a metadata block. -/
+  metadataChance : Nat := 30
+  /-- The largest number of sentences in a paragraph. -/
+  paragraphLength : Nat := 3
+  /-- The chance, in percent, that a sentence has an inline element other than text. -/
+  inlineChance : Nat := 30
+  /--
+  The chance, in percent, that each inline element is a link or footnote use with a new definition,
+  where the genre has link or footnote definitions.
+  -/
+  referenceChance : Nat := 20
+  /--
+  The chance, in percent, that each edit of an edit script sends its replacements to the language
+  server in a random order. Either order gives the same text after the edit.
+  -/
+  reorderChance : Nat := 30
+deriving ToJson, FromJson, Repr, Inhabited
+
+/-- A replacement of some lines of a code block's contents. -/
+public structure LineEdit where
+  /-- What the edit does, for people reading edit scripts. -/
+  label : String
+  /-- The first replaced line. -/
+  start : Nat
+  /-- The number of replaced lines. -/
+  count : Nat
+  lines : Array String
+deriving ToJson, FromJson, BEq, Repr, Inhabited
+
+/--
+The generator of a kind of code block's contents, as lines of text, and the edits that keep the
+contents valid.
+-/
+public structure CodeBlockContent where
+  generate : Params → LoremGen (Array String)
+  /--
+  The edits that are valid for some contents. Each edit is a generator that runs when the edit is
+  chosen, and it gives {name}`none` when the edit doesn't fit the contents.
+  -/
+  edits : Params → Array String → List (LoremGen (Option LineEdit))
+  /--
+  The proofs in some contents, as the line where each declaration's header ends and the proof's
+  last line. Lean's language server reports a folding range for each proof that spans lines.
+  -/
+  proofs : Array String → Array (Nat × Nat) := fun _ => #[]
+deriving Inhabited
+
+/-- A directive that generated documents may use. -/
+public structure DirectiveSpec where
+  name : String
+  /-- A generator of valid arguments. -/
+  args : LoremGen String := pure ""
+  /-- The kinds of surface document blocks that the directive may contain. -/
+  contains : List BlockKind
+  /-- Whether the directive may occur inside another directive. -/
+  mayNest : Bool := true
+deriving Inhabited
+
+/-- A code block that generated documents may use. -/
+public structure CodeBlockSpec where
+  name : String
+  /-- A generator of valid arguments. -/
+  args : LoremGen String := pure ""
+  content : CodeBlockContent
+deriving Inhabited
+
+/-- A block command that generated documents may use. -/
+public structure CommandSpec where
+  name : String
+  /-- A generator of valid arguments. -/
+  args : LoremGen String := pure ""
+deriving Inhabited
+
+/-- A role that generated documents may use. -/
+public structure RoleSpec where
+  name : String
+  /-- A generator of valid arguments. -/
+  args : LoremGen String := pure ""
+  /-- Whether the role has inline content. A role without it has inline code. -/
+  inlineContent : Bool := true
+  /-- A generator of the role's inline code, for a role without inline content. -/
+  code : LoremGen String := pure "x"
+deriving Inhabited
+
+/-- A metadata field that a part may set. -/
+public structure MetadataField where
+  name : String
+  /-- A generator of valid values, as Lean source. -/
+  value : LoremGen String
+deriving Inhabited
+
+/--
+The generator's configuration for a genre: the imports, options and genre of generated documents.
+It also lists the directives, code blocks, block commands, roles and metadata that they may use.
+-/
+public structure GenreProfile where
+  /-- The profile's name, which edit scripts use to refer to it. -/
+  name : String
+  imports : List String
+  opens : List String := []
+  /-- The genre, as Lean source. -/
+  genre : String
+  /-- Options set before the document, as names and values in Lean source. -/
+  options : List (String × String) := []
+  directives : List DirectiveSpec := []
+  codeBlocks : List CodeBlockSpec := []
+  commands : List CommandSpec := []
+  roles : List RoleSpec := []
+  metadata : List MetadataField := []
+  linkDefs : Bool := true
+  footnoteDefs : Bool := true
+deriving Inhabited
+
+/-- The text before a document's `#doc` command. -/
+public def GenreProfile.header (p : GenreProfile) : Array String :=
+  let imports := p.imports.toArray.map ("import " ++ ·)
+  let opens := if p.opens.isEmpty then #[] else #["open " ++ " ".intercalate p.opens]
+  let options := p.options.toArray.map fun (o, v) => s!"set_option {o} {v}"
+  imports ++ #[""] ++ (if opens.isEmpty && options.isEmpty then #[] else opens ++ options ++ #[""])
+
+/-- The line of a document's `#doc` command, for a document with the given title. -/
+public def GenreProfile.docLine (p : GenreProfile) (title : String) : String :=
+  s!"#doc ({p.genre}) {title.quote} =>"
+
+/-- Quotes the strings that a generator gives, for string-valued arguments and metadata. -/
+public def quoted (g : LoremGen String) : LoremGen String := do return (← g).quote
+
+/-- Whether a string contains any of the characters of another. -/
+def hasAnyOf (s chars : String) : Bool := s.any fun (c : Char) => chars.contains c
+
+namespace GenreProfile
+
+variable (p : GenreProfile)
+
+def directive? (name : String) : Option DirectiveSpec := p.directives.find? (·.name == name)
+
+public def codeBlock? (name : String) : Option CodeBlockSpec := p.codeBlocks.find? (·.name == name)
+
+public def command? (name : String) : Option CommandSpec := p.commands.find? (·.name == name)
+
+def role? (name : String) : Option RoleSpec := p.roles.find? (·.name == name)
+
+/--
+Whether an inline is valid. Links and roles contain only text, emphasis, bold and inline code, and
+emphasis and bold don't nest in themselves.
+-/
+def validInline (inEmph inBold inSpan : Bool) : Inline → Bool
+  | .text s => !s.isEmpty && !s.startsWith " " && !s.endsWith " "
+  | .emph c => !inEmph && !c.isEmpty && c.all (validInline true inBold inSpan)
+  | .bold c => !inBold && !c.isEmpty && c.all (validInline inEmph true inSpan)
+  | .link c t =>
+    !inSpan && !c.isEmpty && c.all (validInline inEmph inBold true) &&
+    match t with
+    | .url u => !u.isEmpty && !hasAnyOf u " )\n"
+    | .ref n => !n.isEmpty
+  | .role name _ c =>
+    !inSpan &&
+    match p.role? name with
+    | none => false
+    | some spec =>
+      if spec.inlineContent then !c.isEmpty && c.all (validInline inEmph inBold true)
+      else
+        (if h : c.size = 1 then c[0] matches .code _ else false) &&
+        c.all (validInline inEmph inBold true)
+  | .image alt url => !inSpan && !hasAnyOf alt " []\n" && !url.isEmpty
+  | .code s =>
+    !s.isEmpty && !s.startsWith " " && !s.endsWith " " && !s.any (· == '`') && !s.any (· == '\n')
+  | .footnote n => !inSpan && !n.isEmpty
+
+/-- Whether some inlines are valid as a paragraph's contents. -/
+def validInlines (xs : Array Inline) : Bool :=
+  !xs.isEmpty && xs.all (p.validInline false false false)
+
+/--
+Whether no two neighboring blocks are description lists, which would be concretized as one
+description list.
+-/
+def nonAdjacentDescriptionLists (bs : Array Block) : Bool :=
+  (bs.zip (bs.extract 1)).all fun (a, b) => !(a matches .dl .. && b matches .dl ..)
+
+/-- Whether a block is a valid link or footnote definition. -/
+def validDef : Block → Bool
+  | .linkDef name url =>
+    p.linkDefs && !name.isEmpty && !name.startsWith "^" && !hasAnyOf name " []\n" &&
+    !url.isEmpty && !url.any (· == '\n')
+  | .footnoteDef name c =>
+    p.footnoteDefs && !name.isEmpty && !hasAnyOf name " []\n" && p.validInlines c
+  | _ => false
+
+/-- Whether a block is valid. {lit}`inDirective` says whether it is inside a directive. -/
+public def validBlock (inDirective : Bool) (b : Block) : Bool :=
+  let siblings (cs : Array Block) := !cs.isEmpty && nonAdjacentDescriptionLists cs
+  match b with
+  | .para c => p.validInlines c
+  | .ul items | .ol items =>
+    !items.isEmpty && items.all fun cs => siblings cs && cs.all (validBlock inDirective)
+  | .dl items =>
+    !items.isEmpty &&
+      items.attach.all fun ⟨(term, bs), _⟩ =>
+        p.validInlines term && siblings bs && bs.attach.all fun ⟨c, _⟩ => validBlock inDirective c
+  | .blockquote bs => siblings bs && bs.all (validBlock inDirective)
+  | .directive name _ bs =>
+    match p.directive? name with
+    | none => false
+    | some spec =>
+      (!inDirective || spec.mayNest) && !bs.isEmpty && bs.all (spec.contains.contains ·.kind) &&
+      bs.all (validBlock true) && nonAdjacentDescriptionLists bs
+  | .code name _ lines => (p.codeBlock? name).isSome && !lines.isEmpty
+  | .command name _ => (p.command? name).isSome
+  | .linkDef .. | .footnoteDef .. => false
+termination_by b
+decreasing_by
+  all_goals
+    try have := Array.sizeOf_lt_of_mem ‹_ ∈ items›
+    grind [Array.sizeOf_lt_of_mem ‹_ ∈ _›]
+
+/-- Whether a part is valid. Link and footnote definitions occur only among parts' blocks. -/
+def validPart (part : Part) : Bool :=
+  let fields := part.metadata.map (·.1)
+  !part.title.isEmpty && !part.title.any (· == '\n') &&
+  fields.all (fun f => p.metadata.any (·.name == f)) &&
+  fields.all (fun f => (fields.filter (· == f)).size == 1) &&
+  part.blocks.all (fun b => p.validDef b || p.validBlock false b) &&
+  nonAdjacentDescriptionLists part.blocks &&
+  part.subParts.all validPart
+decreasing_by have := Array.sizeOf_lt_of_mem ‹_ ∈ part.subParts›; cases part; grind
+
+/--
+Whether a document is valid: its parts and blocks are valid, every label that is used has a
+definition, and no two definitions have the same label.
+-/
+public def valid (doc : Part) : Bool :=
+  let refs := doc.refs
+  let defs := doc.defs
+  p.validPart doc &&
+  refs.links.all defs.links.contains && refs.footnotes.all defs.footnotes.contains &&
+  defs.links.allDiff && defs.footnotes.allDiff
