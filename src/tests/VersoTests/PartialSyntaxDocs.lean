@@ -12,7 +12,7 @@ error. They matter when you change error recovery or an elaborator. The editor s
 structure while a block is being typed. Verso builds the document from the same elaboration.
 
 The part of a block before its parse error is elaborated as in a valid block. An inline or a block
-that the parse error cut short is elaborated with the parts it has. If that elaboration fails, it is
+that ends at the parse error is elaborated with the parts it has. If that elaboration fails, it is
 `Inline.empty` or `Block.empty`. A header with a parse error starts a part at its level, with the
 part of its title before the error. A metadata block or an include has no effect while it has a
 parse error. When a block's parser fails after it has read whole blocks, error recovery gives a null

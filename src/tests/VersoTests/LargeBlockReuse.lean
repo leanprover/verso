@@ -1,0 +1,136 @@
+/-
+Copyright (c) 2026 Lean FRO LLC. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Author: David Thrane Christiansen
+-/
+module
+import Errata
+public import Verso
+meta import Lean.Elab.Frontend
+meta import Verso
+
+set_option doc.verso true
+
+/-!
+Tests that a reused top-level block that is compiled in chunks keeps its chunks. Chunks are
+auxiliary definitions that contain the elements of a block's large arrays, and the block's
+definition refers to them. A reused block restores the environment that was saved after it, so its
+chunks must be part of that environment.
+
+A failure means that after an edit that reuses the large block, the document differs from a fresh
+elaboration of the same text, or can't be evaluated. The tests elaborate documents with Lean's
+incremental command loop under the options of the language server.
+-/
+
+namespace Verso.Tests.LargeBlockReuse
+
+open Lean Elab Command Language
+open Verso.Doc
+
+/-- Logs the time at which it is elaborated, in nanoseconds, and elaborates to an empty inline. -/
+@[role]
+public meta def stamp : Verso.Doc.Elab.RoleExpanderOf Unit
+  | (), _ => do
+    logInfo m!"stamped at {← IO.monoNanosNow}"
+    ``(Verso.Doc.Inline.concat #[])
+
+/--
+Elaborates {name}`input` as commands in the current environment, reusing the results of the
+commands of {name}`old?` that are unchanged.
+
+Commands are reused under these options, which are those of the language server. Elaboration is
+synchronous, so that the resulting environment has the compiled documents.
+-/
+meta def elabInput (input : String) (old? : Option IncrementalState) :
+    CommandElabM IncrementalState := do
+  let opts := (← getOptions).setBool `internal.cmdlineSnapshots false
+  IO.processCommandsIncrementally (Parser.mkInputContext input "Input.lean") {}
+    (Command.mkState (← getEnv) {} opts) old?
+
+meta unsafe def evalDocUnsafe (env : Environment) (opts : Options) (n : Name) :
+    IO (VersoDoc Genre.none) :=
+  IO.ofExcept <| env.evalConst (VersoDoc Genre.none) opts n (checkMeta := false)
+
+/--
+Evaluates the document that the constant {name}`n` of {name}`env` defines. The constant needn't be
+{lit}`meta`, since the test module imports Verso's code as {lit}`meta`.
+-/
+@[implemented_by evalDocUnsafe]
+meta opaque evalDoc (env : Environment) (opts : Options) (n : Name) : IO (VersoDoc Genre.none)
+
+/-- The texts of the messages of the elaboration {name}`st`, once its snapshots are finished. -/
+meta def messagesOf (st : IncrementalState) : IO (Array String) :=
+  (toSnapshotTree st.initialSnap).getAll.flatMap (·.diagnostics.msgLog.toArray)
+    |>.mapM (·.data.toString)
+
+/--
+The result of an elaboration that a test compares: the messages, whether the definitions under the
+document's constant include chunks, and the document's root part as text.
+-/
+meta structure Elaborated where
+  messages : Array String
+  chunked : Bool
+  part : String
+deriving BEq
+
+/--
+Reads the result of the elaboration {name}`st` of a document whose constant is {name}`docConst`. A
+private constant counts with its name in the source.
+
+The definitions under {name}`docConst` include chunks when the value of {name}`docConst` doesn't
+refer to all of them, since only the blocks' definitions refer to their chunks.
+-/
+meta def Elaborated.of (st : IncrementalState) (docConst : Name) : CommandElabM Elaborated := do
+  let env := st.commandState.env
+  let messages := (← messagesOf st).filter (!·.startsWith "stamped at")
+  let constants := env.constants.map₂.toList
+  let some (name, doc) := constants.find? (privateToUserName ·.1 == docConst)
+    | throwError "The document is not defined: {messages}"
+  let used := doc.getUsedConstantsAsSet
+  let chunked := constants.any fun (c, _) =>
+    docConst.isPrefixOf (privateToUserName c) && c != name && !used.contains c
+  let part := toString (repr (← evalDoc env (← getOptions) name).toPart)
+  return { messages, chunked, part }
+
+/-- A list of 950 items, which is compiled in chunks. The first item has the role {lit}`stamp`. -/
+meta def largeList : String := Id.run do
+  let mut out := "* Tree number 0 {stamp}[] grows in the forest.\n\n"
+  for i in 1...950 do
+    out := out ++ s!"* Tree number {i} grows in the forest.\n\n"
+  return out
+
+/--
+Checks the elaboration of {name}`new` that reuses that of {name}`old`, which ends in the same large
+list. The list's stamp keeps its time, and the result equals a fresh elaboration's, chunks included.
+-/
+meta def checkReused (old new : String) (docConst : Name) : CommandElabM Unit := do
+  let oldSt ← elabInput old none
+  let newSt ← elabInput new (some oldSt)
+  let stamps (st : IncrementalState) := return (← messagesOf st).filter (·.startsWith "stamped at")
+  let reused := (← stamps oldSt) == (← stamps newSt) && !(← stamps oldSt).isEmpty
+  let elaborated ← Elaborated.of newSt docConst
+  let fresh ← Elaborated.of (← elabInput new none) docConst
+  logInfo m!"reused: {reused}, chunks: {elaborated.chunked}, \
+    same as a fresh elaboration: {elaborated == fresh}"
+
+/-
+After a paragraph is added after the last top-level block of a `#doc` document, a large list that
+was the last block is reused with its chunks.
+-/
+/-- info: reused: true, chunks: true, same as a fresh elaboration: true -/
+#test_msgs in
+run_cmd do
+  let doc := "open Verso.Tests.LargeBlockReuse\n\n#doc (Verso.Doc.Genre.none) \"Trees\" =>\n\n" ++ largeList
+  checkReused doc (doc ++ "Leaves change color in the fall.\n") (docName (← getMainModule))
+
+/-
+After an edit to a paragraph after a large list in a `#docs` document, the list is reused with its
+chunks.
+-/
+/-- info: reused: true, chunks: true, same as a fresh elaboration: true -/
+#test_msgs in
+run_cmd do
+  let docs (tail : String) := "open Verso.Tests.LargeBlockReuse\n\n\
+    #docs (Verso.Doc.Genre.none) trees \"Trees\" :=\n:::::::\n" ++ largeList ++ tail ++ "\n:::::::\n"
+  checkReused (docs "Leaves change color in the fall.") (docs "Leaves change color in the autumn.")
+    `trees

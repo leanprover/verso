@@ -15,6 +15,7 @@ public meta import Verso.Doc.Elab.Chunks
 import Verso.Doc.Concrete.InlineString
 public import Verso.Doc.Concrete.Environment
 public meta import Verso.Doc.Concrete.BlockOutline
+public meta import Verso.Doc.Elab.Incremental
 import Verso.Doc.Lsp
 
 namespace Verso.Doc.Concrete
@@ -214,8 +215,9 @@ public meta def _root_.Verso.Doc.Elab.DocElabContext.forDeclaration (genre : Ter
 open PartElabM in
 /--
 All-at-once elaboration of verso document syntax to syntax denoting a verso `VersoDoc`. Implements
-elaboration of the `#docs` command, the `#doc` term and the `verso` term. The `#doc` command is
-incremental, and thus splits the logic in this function across multiple functions.
+elaboration of the `#doc` term and the `verso` term. The `#doc` and `#docs` commands elaborate their
+documents one top-level block at a time, with the same steps in `startDoc`, `runVersoBlock` and
+`finishDoc`.
 -/
 private meta def elabDoc (ctx : DocElabContext) (title: StrLit) (topLevelBlocks : Array VersoBlock)
     (endPos: String.Pos.Raw) : TermElabM Term := do
@@ -250,13 +252,8 @@ private meta def elabDoc (ctx : DocElabContext) (title: StrLit) (topLevelBlocks 
   pushInfoLeaf <| .ofCustomInfo {stx := (← getRef) , value := Dynamic.mk finished.toTOC}
   finished.toVersoDoc ⟨ctx.genreSyntax⟩ ctx docElabState partElabState
 
-elab "#docs" "(" genre:term ")" n:ident title:str ":=" ":::::::" text:document close:":::::::" :
-    command => do
-  findGenreCmd genre
-  let endPos := close.getTailPos?.getD close.getPos!
-  let ctx ← DocElabContext.forDeclaration genre n
-  let doc ← Command.runTermElabM fun _ => elabDoc ctx title (document.blocks text) endPos
-  Command.elabCommand (← `(def $n : VersoDoc $genre := $doc))
+syntax (name := docsCmd)
+  "#docs" "(" term ")" ident str ":=" ":::::::" document ":::::::" : command
 
 /--
 Elaborates a document that's not the canonical document for some module, returning an {name}`Expr`
@@ -364,9 +361,9 @@ scoped syntax (name := addLastBlockCmd) block : command
 end
 
 /-!
-Unlike `#doc` expressions and `#docs` commands, which are elaborated all at once, `#doc` commands
-are elaborated top-level-block by top-level-block in the manner of Lean's commands. This is done by
-replacing the parser for the `command` category:
+The `#doc` term and the `verso` term elaborate their documents all at once. The `#doc` and `#docs`
+commands elaborate theirs one top-level block at a time. A `#doc` command makes each top-level block
+of its document a Lean command of its own by replacing the parser for the `command` category:
 -/
 
 /-- Replaces the stored parsing behavior for the category `cat` with the behavior defined by `p`. -/
@@ -427,23 +424,25 @@ private meta def runPartElabInEnv (act : PartElabM a) : Command.CommandElabM a :
     modifyEnv (categoryParserFnExtension.setState · versoCmdFn)
 
 /-!
-When we do incremental parsing of `#doc` commands, we split the behaviors that are done all at once
-in `elabDoc` across three functions: the prelude in `startDoc`, the loop body in `runVersoBlock`,
-and the postlude in `finishDoc`.
+For the block-by-block elaboration of `#doc` and `#docs` commands, the behaviors that are done all
+at once in `elabDoc` are split across three functions: the prelude in `startDoc`, the loop body in
+`runVersoBlock`, and the postlude in `finishDoc`.
 -/
 
-private meta def startDoc (genreSyntax : Term) (title: StrLit) : Command.CommandElabM Unit := do
+/--
+Starts a document that is elaborated in the context {name}`ctx`: stores the document's initial state
+in {name}`docEnvironmentExt` and elaborates its title.
+-/
+private meta def startDoc (ctx : DocElabContext) (title: StrLit) : Command.CommandElabM Unit := do
   let rootRangeStx ← getRef
   let env ← getEnv
   let titleParts ← stringToInlines title
   let titleString := inlinesToString env titleParts
-  let docName ← currentDocName
-  let ctx ← Command.runTermElabM fun _ => DocElabContext.fromGenreTerm genreSyntax docName
   let initDocState : DocElabM.State := { highlightDeduplicationTable := .some {} }
   -- See `elabDoc`: the current command anchors the root range; the title literal is the selection.
   let initPartState : PartElabM.State := .init rootRangeStx title.raw
 
-  modifyEnv (docEnvironmentExt.setState · ⟨genreSyntax, ctx, initDocState, initPartState⟩)
+  modifyEnv (docEnvironmentExt.setState · ⟨⟨ctx.genreSyntax⟩, ctx, initDocState, initPartState⟩)
   runPartElabInEnv <| do
     PartElabM.setTitle titleString (← titleParts.mapM (elabInline ⟨·⟩))
 
@@ -491,23 +490,34 @@ public meta def elabChunkedDocument : TermElab := fun stx expectedType? => do
 
 open PartElabM in
 /--
-Finishes the document: closes its parts, checks its links and footnotes, and defines the document
-constant.
+Finishes the document: closes its parts at {name}`endPos`, checks its links and footnotes, and
+defines the document's constant with the command that {name}`defineDoc` gives for the constant's
+type and value.
 -/
-private meta def finishDoc : Command.CommandElabM Unit:= do
-  let endPos := (← getFileMap).source.rawEndPos
+private meta def finishDoc (endPos : String.Pos.Raw)
+    (defineDoc : Term → Term → Command.CommandElabM Command) : Command.CommandElabM Unit := do
   runPartElabInEnv <| do closePartsUntil 0 endPos
 
   let versoEnv := docEnvironmentExt.getState (← getEnv)
   let finished := versoEnv.partState.partContext.toPartFrame.close endPos
   pushInfoLeaf <| .ofCustomInfo {stx := (← getRef), value := Dynamic.mk finished.toTOC}
 
-  -- The `_root_` prefix ensures that the installed identifier will ignore any ambient namespaces
-  let n := mkIdent (`_root_ ++ (← currentDocName))
   let doc ← Command.runTermElabM fun _ => finished.toVersoDoc versoEnv.genreSyntax versoEnv.ctx versoEnv.docState versoEnv.partState
 
   let ty ← ``(VersoDoc $versoEnv.genreSyntax)
-  Command.elabCommand (← `(public def $n : $ty := chunked_document% $doc))
+  Command.elabCommand (← defineDoc ty doc)
+
+/--
+Finishes the document of a {lit}`#doc` command at the end of the file.
+
+The name of the document's constant comes from the module's name, as {name}`currentDocName` gives
+it.
+-/
+private meta def finishModuleDoc : Command.CommandElabM Unit := do
+  finishDoc (← getFileMap).source.rawEndPos fun type value => do
+    -- The `_root_` prefix ensures that the installed identifier will ignore any ambient namespaces
+    let n := mkIdent (`_root_ ++ (← currentDocName))
+    `(public def $n : $type := chunked_document% $value)
 
 end Verso.Doc.Concrete
 
@@ -544,7 +554,8 @@ syntax (name := replaceDoc) "#doc " "(" term ") " str docArrow (emptyDocument)? 
 
 elab_rules : command
   | `(command|#doc ( $genreSyntax:term ) $title:str =>%$tok $[$empty]?) => open Lean Parser Elab Command in do
-  startDoc genreSyntax title
+  let docName ← currentDocName
+  startDoc (← runTermElabM fun _ => DocElabContext.fromGenreTerm genreSyntax docName) title
 
   -- Sets up basic incremental evaluation of documents by replacing Lean's command-by-command parser
   -- with a top-level-block parser.
@@ -558,7 +569,7 @@ elab_rules : command
   -- Edge case: if there are no blocks after the =>, the replacement command parser isn't called, so
   -- this command finishes the document. Its syntax ends with `emptyDocument` exactly in this case.
   if empty.isSome then
-    finishDoc
+    finishModuleDoc
 
 open Command in
 /--
@@ -572,19 +583,139 @@ private meta def updatePos (b : VersoBlock) : CommandElabM Unit := do
       b.raw.getTrailingTailPos?
   modifyEnv fun env => lastVersoEndPosExt.setState env endPos?
 
-@[command_elab addBlockCmd]
+/--
+A top-level block as a child of its command, elaborated or reused by
+{name}`Incremental.runChildren`.
+
+A reused block isn't elaborated again: the command state saved after it is restored. Reuse is
+therefore correct only if what part commands ({lit}`@[part_command]`) and block expanders
+({lit}`@[block_expander]`) produce for the block depends only on its syntax and the command state
+before it.
+-/
+private meta def topLevelBlockChild (b : VersoBlock) : Incremental.CommandChild where
+  stx := b.raw
+  desc := "block"
+  act stx := runVersoBlock ⟨stx⟩
+
+/-
+Elaborates a top-level block that isn't the document's last. The elaborator doesn't have a
+docstring, because the language server shows an elaborator's docstring in a hover over the text of
+the document.
+
+With a snapshot bundle, the block is reported through a snapshot of its own. It can be reused from
+an old `addLastBlockCmd` command too.
+-/
+@[command_elab addBlockCmd, incremental]
 public meta def elabVersoBlock : Command.CommandElab
   | `(addBlockCmd| $b:block) => do
-    updatePos b
-    runVersoBlock b
+    if let some snap := (← read).snap? then
+      -- The block's end is saved also when the block's elaboration is interrupted, so that the next
+      -- command is parsed after the block. Restoring a reused block's state also restores the end
+      -- that was saved before the block, so the block's end is saved after `runChildren`.
+      try Incremental.runChildren snap "top-level block" #[topLevelBlockChild b]
+      finally updatePos b
+    else
+      updatePos b
+      runVersoBlock b
   | _ => throwUnsupportedSyntax
 
-@[command_elab addLastBlockCmd]
+/-
+Elaborates the document's last top-level block and then finishes the document. Like
+`elabVersoBlock`, the elaborator doesn't have a docstring.
+
+With a snapshot bundle, the block and the document's finish are reported through snapshots of their
+own, and the block is reused as in `elabVersoBlock`. The finish's messages, such as the errors for
+undefined link references, belong to the finish's snapshot, since a change in any block can change
+them.
+-/
+@[command_elab addLastBlockCmd, incremental]
 public meta def elabVersoLastBlock : Command.CommandElab
   | `(addLastBlockCmd| $b:block) => do
-    updatePos b
-    -- Verso finishes the document even when its last block fails. An interrupt is rethrown, and then
-    -- Verso does not finish the document.
-    withLogging <| runVersoBlock b
-    finishDoc
+    if let some snap := (← read).snap? then
+      let finish : Incremental.CommandChild := {
+        stx := b.raw, reusable := false, desc := "finish"
+        act _ := do
+          updatePos b
+          finishModuleDoc
+      }
+      Incremental.runChildren snap "last top-level block" #[topLevelBlockChild b, finish]
+    else
+      updatePos b
+      -- Verso finishes the document even when its last block fails. An interrupt is rethrown, and
+      -- then Verso does not finish the document.
+      withLogging <| runVersoBlock b
+      finishModuleDoc
+  | _ => throwUnsupportedSyntax
+
+/--
+Runs {name}`children` in order without snapshots, each on its syntax without trailing whitespace,
+which is also the reference for its messages.
+
+A child's elaboration errors are suppressed only when the command's errors are suppressed and the
+child's syntax contains {name}`Syntax.missing`. An exception in a child is logged and the next child
+runs, while an interrupt stops the sequence and is rethrown.
+-/
+private meta def runChildrenInOrder (children : Array Incremental.CommandChild) :
+    Command.CommandElabM Unit :=
+  for c in children do
+    let key := c.stx.unsetTrailing
+    withReader (fun ctx => { ctx with
+        ref := key, suppressElabErrors := ctx.suppressElabErrors && key.hasMissing }) do
+      withLogging <| c.act key
+
+/--
+The syntax of a {lit}`#docs` command up to and including its opening delimiter.
+
+The document's start, as a child of the command, has this syntax.
+-/
+private meta def docsHeader (stx : Syntax) : Syntax :=
+  mkNullNode (stx.getArgs.extract 0 8)
+
+/-
+Elaborates a `#docs` command, which defines a constant whose value is the document between the
+delimiters. Like `elabVersoBlock`, the elaborator doesn't have a docstring, because the language
+server shows an elaborator's docstring in a hover over the text of the document.
+
+The document is started, each top-level block is elaborated, and then the document is finished, as
+in a `#doc` command. With a snapshot bundle, which the language server provides and the command line
+doesn't, the start, each block and the document's finish are reported through snapshots of their
+own. A block can be reused only when the command's syntax up to its opening delimiter and every
+block before it are unchanged.
+-/
+@[command_elab docsCmd, incremental]
+public meta def elabDocs : Command.CommandElab
+  | stx@(.node _ ``docsCmd #[_, _, genre, _, n, title, _, _, text, close]) => do
+    let genre : Term := ⟨genre⟩
+    let n : Ident := ⟨n⟩
+    let title : StrLit := ⟨title⟩
+    let text : TSyntax ``document := ⟨text⟩
+    let endPos := close.getTailPos?.getD close.getPos!
+    let ctx ← try
+        findGenreCmd genre
+        DocElabContext.forDeclaration genre n
+      catch ex =>
+        -- The document can't be started, so the snapshots of the old command's children are
+        -- cancelled.
+        if let some old := (← read).snap?.bind (·.old?) then old.val.cancelRec
+        throw ex
+    let blocks := document.blocks text
+    let defineDoc type value := `(def $n : $type := $value)
+    -- While a block is elaborated, `runPartElabInEnv` installs the parser saved here, so that Lean
+    -- code in the block is parsed as Lean. The current parser is Lean's, also when this command is
+    -- in Lean code in a block of a `#doc` document, since that block is elaborated with Lean's
+    -- parser installed.
+    modifyEnv fun env => originalCatParserExt.setState env (categoryParserFnExtension.getState env)
+    let finish : Incremental.CommandChild := {
+      stx := close, reusable := false, desc := "finish", act _ := finishDoc endPos defineDoc }
+    -- A reused block restores the document's elaboration state as it was after the block. That
+    -- state depends on the genre, the name and the title. The start is the first child, and its
+    -- syntax contains them. A block is reused only when every child before it was reused, so only
+    -- when the genre, the name and the title are unchanged.
+    let start : Incremental.CommandChild :=
+      { stx := docsHeader stx, desc := "start", act _ := startDoc ctx title }
+    let children := #[start] ++ blocks.map topLevelBlockChild |>.push finish
+    if let some snap := (← read).snap? then
+      Incremental.runChildren snap "document" children
+    else
+      runChildrenInOrder children
   | _ => throwUnsupportedSyntax

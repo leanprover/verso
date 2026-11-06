@@ -1,7 +1,7 @@
 base: total 63 errors 0
-edit 1 wrapInlines garbage
+edit 1 editText typo
   reused 52 (82.5%) reusable 52 (82.5%) total 63 boundary reuse stopped errors 0
-edit 2 wrapInlines garbage
-  reused 52 (82.5%) reusable 53 (84.1%) total 63 boundary reuse stopped errors 0
-edit 3 insertSibling typing
+edit 2 insertSibling typo
   reused 59 (93.7%) reusable 59 (93.7%) total 63 boundary reuse stopped errors 0
+edit 3 insertSibling wholeHunks
+  reused 63 (98.4%) reusable 63 (98.4%) total 64 boundary reuse stopped errors 0
