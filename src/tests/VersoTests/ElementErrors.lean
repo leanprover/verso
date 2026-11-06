@@ -12,9 +12,8 @@ one inline or one nested block is reported at that element, which becomes empty,
 block is in the document. A failure here means that one error removes more of the document than the
 element that failed, or that an error is reported twice or not at all.
 
-The documents are elaborated all at once with `#docs`, which runs the same elaborators for each
-block as the `#doc` command. Each test shows the messages of the document, and most then show its
-value.
+The documents are elaborated with `#docs`, which elaborates them block by block as the `#doc`
+command does. Each test shows the messages of the document, and most then show its value.
 
 In prior versions of Verso, an error in an element of a top-level block without a parse error
 removed the whole top-level block from the document, and a header with a failing role opened no
@@ -160,8 +159,12 @@ info: #[Verso.Doc.Block.para
 #eval abortingRoleDoc.toPart.content
 
 /-
-A runtime exception in an element isn't caught at the element. It stops the elaboration of the
-document, which is then not defined.
+An exception that Lean counts as a runtime exception (`Exception.isRuntime`), such as the one
+for running out of heartbeats, isn't caught at the element. It stops the elaboration of the
+element's top-level block, and it is reported as an error of that block. The document is still
+defined.
+
+In prior versions of Verso, the `#docs` command's document wasn't defined after such a block.
 -/
 
 /--
@@ -173,8 +176,47 @@ error: The roots ran out of time.
 Roots {outOfTime}[] grow deep.
 :::::::
 
-/-- info: The document is defined: false -/
+/-- info: The document is defined: true -/
 #test_msgs in
 #eval show CommandElabM Unit from do
   let defined := (← getEnv).contains `Verso.ElementErrorsTest.outOfTimeDoc
   logInfo m!"The document is defined: {defined}"
+
+/--
+A part command for paragraphs that contain the word {lit}`ABORT`. It logs its own error and then
+aborts, outside of any element.
+-/
+@[part_command Lean.Doc.Parser.Block.para]
+def abortingPara : PartCommand
+  | _ => do
+    unless (toString (← getRef)).contains "ABORT" do throwUnsupportedSyntax
+    logError "The part command reports its own error."
+    throwAbortTerm
+
+/-
+An abort that isn't caught at an element stops the elaboration of its top-level block.
+The error that was logged before the abort is reported. The document is defined without the aborted
+block, and the blocks before and after it are in the document.
+
+In prior versions of Verso, the `#docs` command's document wasn't defined after such a block.
+-/
+
+/--
+error: The part command reports its own error.
+-/
+#test_msgs in
+#docs (.none) abortingParaDoc "Moss" :=
+:::::::
+Moss grows on stones.
+
+ABORT the leaves.
+
+Leaves fall.
+:::::::
+
+/--
+info: #[Verso.Doc.Block.para #[Verso.Doc.Inline.text "Moss grows on stones."],
+  Verso.Doc.Block.para #[Verso.Doc.Inline.text "Leaves fall."]]
+-/
+#test_msgs in
+#eval abortingParaDoc.toPart.content

@@ -141,13 +141,19 @@ mutual
   /--
   Concretizes a block at {name}`depth`, recording the line ranges of the block and of the blocks in
   it. The first line starts with {name}`first`, and the other lines that aren't empty start with
-  {name}`rest`. With {name}`otherMarker`, a list uses {lit}`-` or {lit}`1)` as its marker.
+  {name}`rest`. With {name}`otherMarker`, a list uses {lit}`-` or {lit}`1)` as its marker. Each
+  line break in a paragraph starts a new line.
   -/
   def concretizeBlock (first rest : String) (depth : Nat) (b : Block ι)
       (otherMarker topLevel : Bool := false) : ConcretizeM ι Unit :=
     recordRange (.block b) depth (topLevel := topLevel) do
       match b with
-      | .para _ c => emit (first ++ concretizeInlines c)
+      | .para _ c =>
+        -- The lines after the paragraph's line breaks start with `rest`.
+        let mut start := first
+        for line in (concretizeInlines c).split '\n' do
+          emit (start ++ line)
+          start := rest
       | .ul _ items =>
         concretizeItems first rest depth (fun _ => if otherMarker then "-" else "*") items
       | .ol _ items =>
