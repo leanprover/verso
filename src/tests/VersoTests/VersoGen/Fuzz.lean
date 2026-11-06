@@ -321,26 +321,47 @@ def blockTrace (block : BlockOutline) (time : String) : TextDiagnostic :=
   { pos := ⟨0, 0⟩, severity := "info", text := traceMessage #[block] time }
 
 /--
-Tests that the reuse oracle reports the first block when it is elaborated again after an edit at the
-start of the third block. A block joined to the block before it by an edit may be elaborated again.
+Tests that the reuse oracle reports a block that ends before the edit's first change when it is
+elaborated again with the same range. After several LSP edits, the last block that starts before
+that change may be elaborated again. Blocks with another range or without a range aren't reported.
 -/
 @[test]
 def reuseOracle : Test := do
   let blocks ← outline threeParagraphs
   let (first, second, third) := (blocks[0]!, blocks[1]!, blocks[2]!)
   let before := blocks.map (blockTrace · "10:00")
-  -- An edit inside the third paragraph, after its first character.
-  let inThird := third.startPos + 'T'
-  result "an edit at the start of a block" do
-    let after := #[blockTrace first "10:01", blockTrace second "10:01", blockTrace third "10:01"]
-    let violation? := reuseViolation? threeParagraphs blocks blocks third.startPos before after
-    assertTrue violation?.isSome "a violation"
-  result "changed text that becomes part of the block before" do
-    -- After the edit, the second and third paragraphs are one block that contains the change.
+  -- After an edit at the third paragraph's start, the command of the second paragraph differs,
+  -- since that command ends where the third paragraph starts.
+  let check (oneEdit : Bool) (after : Array TextDiagnostic) :=
+    reuseViolation? threeParagraphs blocks third.startPos oneEdit before after
+  let secondAgain :=
+    #[blockTrace first "10:00", blockTrace second "10:01", blockTrace third "10:01"]
+  result "the block right before the edit is a violation after one LSP edit" do
+    assertTrue (check true secondAgain).isSome "a violation"
+  result "the block right before the edit isn't a violation after more LSP edits" do
+    -- An intermediate state can change the second paragraph.
+    assertBEq none (check false secondAgain)
+  result "a block further back is a violation after more LSP edits" do
+    let firstAgain :=
+      #[blockTrace first "10:01", blockTrace second "10:00", blockTrace third "10:01"]
+    assertTrue (check false firstAgain).isSome "a violation"
+  result "a block that is elaborated again with another range isn't a violation" do
+    -- After the edit, the second and third paragraphs are one block.
     let joinedText := "First paragraph.\n\nSecond paragraph.\nThird paragraph.\n"
     let joined ← outline joinedText
     let after := #[blockTrace first "10:00", blockTrace joined[1]! "10:01"]
-    assertBEq none (reuseViolation? joinedText blocks joined inThird before after)
+    assertBEq none (reuseViolation? joinedText blocks (threeParagraphs.firstDiffPos joinedText)
+      true before after)
+  result "a block without a range isn't a violation" do
+    -- In a fuzz run of seed 1094, the fuzzer typed `* a* b`. The parser's error recovery gives a
+    -- list block whose trace record has no range.
+    let rangeless : BlockOutline := {
+      kind := ``Lean.Doc.Parser.Block.ul, range? := none, size := 1, digest := "",
+      hasMissing := true }
+    let withRangeless := blocks.push rangeless
+    let prev := before.push (blockTrace rangeless "10:00")
+    let after := before.push (blockTrace rangeless "10:01")
+    assertBEq none (reuseViolation? threeParagraphs withRangeless third.startPos false prev after)
 
 /-! # The Semantic Oracle -/
 

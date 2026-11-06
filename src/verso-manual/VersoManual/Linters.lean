@@ -180,16 +180,20 @@ open Verso.Doc.Elab (PartContext) in
 Finds the header or the `#doc` command right before the top-level block at `start`, in the part
 state `ctx` after the block's command.
 
-A header or the `#doc` command is right before the block when its syntax, with its trailing
-whitespace, ends at `start`. Such a header belongs to an open part or to a part that was closed by
-the block's command. Parts that were closed by an earlier command end before `start`.
-`headerBefore` skips headers with a parse error.
+A header or the `#doc` command is right before the block when only whitespace in `source` lies
+between its last token and `start`, and headers with a parse error are skipped. Such a header belongs
+to an open part or to a part that the block's command closed, since parts that an earlier command
+closed end before `start`.
 -/
-private meta def headerBefore (ctx : PartContext) (start : String.Pos.Raw) : Option Syntax :=
+private meta def headerBefore (source : String) (ctx : PartContext) (start : String.Pos.Raw) :
+    Option Syntax :=
   let frames := ctx.parents.push ctx.toPartFrame
   let headers := frames.foldl (init := #[]) fun headers frame =>
     frame.priorParts.foldl (closedHeaders start) (headers.push frame.rangeSyntax)
-  headers.find? fun stx => !stx.hasMissing && stx.getTrailingTailPos? == some start
+  -- In the language server, a header is elaborated on its syntax without trailing whitespace, so the
+  -- whitespace after it is read from `source`.
+  headers.find? fun stx => !stx.hasMissing && stx.getTailPos?.any fun tail =>
+    tail ≤ start && (tail.extract source start).all Char.isWhitespace
 
 /-- Gives the title, the arrow and whether the document is empty for a `#doc` command. -/
 private meta def docCommand? : Syntax → Option (StrLit × Syntax × Bool)
@@ -240,7 +244,8 @@ public meta def headerTagLinter : Linter where
       return
 
     let block := stx[0]
-    if let some before := block.getPos?.bind (headerBefore docEnv.partState.partContext) then
+    let source := (← getFileMap).source
+    if let some before := block.getPos?.bind (headerBefore source docEnv.partState.partContext) then
       if let some header := HeaderView.of ⟨before⟩ then checkHeader header (some block)
       else if let some (title, arrow, _) := docCommand? before then
         if let some stop := arrow.getTailPos? then checkTitle title (some block) stop

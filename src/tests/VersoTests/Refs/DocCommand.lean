@@ -151,13 +151,13 @@ info: Verso.Doc.Part.mk
 /-
 A {lit}`{lean}` role works inside a footnote of a {lit}`Manual` document.
 
-The module `VersoTests.Refs.ManualFootnote` has such a footnote in a {lit}`#docs` document and in
-the {lit}`#doc` document. The summary of each footnote's contents shows an inline
-{lit}`Verso.Genre.Manual.InlineLean.Inline.lean` whose data mentions {lit}`Nat.succ`. This shows
-that the role elaborated and that its highlighted code was restored from the document reconstruction
-data. In prior versions of the link and footnote resolution, footnote contents were elaborated with
-the {lit}`docReconstructionPlaceholder` unbound, and the role failed with "Unknown identifier
-docReconst".
+The module `VersoTests.Refs.ManualFootnote` has such a footnote in a {lit}`verso` term, in a
+{lit}`#docs` document and in the {lit}`#doc` document. The summary of each footnote's contents shows
+an inline {lit}`Verso.Genre.Manual.InlineLean.Inline.lean` whose data mentions {lit}`Nat.succ`. This
+shows that the role elaborated and that its highlighted code was restored from the document
+reconstruction data. In prior versions of the link and footnote resolution, footnote contents were
+elaborated with the {lit}`docReconstructionPlaceholder` unbound, and the role failed with "Unknown
+identifier docReconst".
 -/
 
 /-- The contents of the first footnote with the label {lit}`label` in {lit}`part`'s own blocks. -/
@@ -188,6 +188,13 @@ info: some
 -/
 #test_msgs in
 #eval (footnoteIn "note" Verso.RefsTest.ManualFootnote.allAtOnce.toPart).map summarize
+
+/--
+info: some
+  ["text \"A note about \"", "other Verso.Genre.Manual.InlineLean.Inline.lean (mentions Nat.succ: true)", "text \".\""]
+-/
+#test_msgs in
+#eval (footnoteIn "note" Verso.RefsTest.ManualFootnote.inDocsCommand.toPart).map summarize
 
 /--
 info: some
