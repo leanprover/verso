@@ -1,0 +1,150 @@
+/-
+Copyright (c) 2026 Lean FRO LLC. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Author: David Thrane Christiansen
+-/
+module
+
+public import Lean.Data.Html
+import Verso.Output.Html.Namespace
+
+set_option doc.verso true
+
+namespace Verso.Output.Html
+
+open Lean (Html)
+
+namespace Nesting
+
+/-- The position of an element, as far as it affects how a browser parses the element's start tag. -/
+structure Context where
+  /-- The namespace of an element at this position. -/
+  elementNamespace : Namespace := .html
+  /-- The lowercase tag of the parent element. -/
+  parent : String := ""
+  /-- Whether an HTML {lit}`a` element is open. -/
+  inLink : Bool := false
+  /-- Whether an HTML {lit}`button` element is open. -/
+  inButton : Bool := false
+  /-- Whether an HTML {lit}`p` element is open. -/
+  inParagraph : Bool := false
+  /-- Whether an HTML {lit}`form` element is open. -/
+  inForm : Bool := false
+
+/-- The elements that end the scope of an open link. -/
+def endsLinkScope : String → Bool
+  | "applet" | "object" | "marquee" | "template" | "td" | "th" | "caption" => true
+  | _ => false
+
+/--
+The HTML elements that end the scope of an open button.
+
+See https://html.spec.whatwg.org/multipage/parsing.html#has-an-element-in-scope.
+-/
+def endsButtonScope : String → Bool
+  | "applet" | "caption" | "html" | "table" | "td" | "th" | "marquee" | "object" | "template" => true
+  | _ => false
+
+/-- The elements whose start tags close an open paragraph. -/
+def closesParagraph : String → Bool
+  | "address" | "article" | "aside" | "blockquote" | "center" | "details" | "dialog" | "dir"
+  | "div" | "dl" | "fieldset" | "figcaption" | "figure" | "footer" | "header" | "hgroup" | "main"
+  | "menu" | "nav" | "ol" | "p" | "search" | "section" | "summary" | "ul" | "h1" | "h2" | "h3"
+  | "h4" | "h5" | "h6" | "pre" | "listing" | "form" | "li" | "dd" | "dt" | "plaintext" | "table"
+  | "hr" | "xmp" => true
+  | _ => false
+
+/--
+Whether {name}`tag` is a part of a table that a browser's parser doesn't keep in an element with
+the tag {name}`parent`.
+-/
+def isMisplacedTablePart (tag parent : String) : Bool :=
+  parent != "template" &&
+  match tag with
+  | "caption" | "colgroup" | "thead" | "tbody" | "tfoot" => parent != "table"
+  | "col" => parent != "colgroup" && parent != "table"
+  | "tr" =>
+    match parent with
+    | "table" | "thead" | "tbody" | "tfoot" => false
+    | _ => true
+  | "td" | "th" => parent != "tr"
+  | _ => false
+
+/--
+The tag that replaces an HTML element with the lowercase tag {name}`tag` in the context
+{name}`context`, if a browser's parser would restructure the tree at the element's start tag.
+-/
+def replacement? (context : Context) (tag : String) : Option String :=
+  if isMisplacedTablePart tag context.parent then some "span"
+  else if tag == "a" && context.inLink then some "span"
+  else if tag == "button" && context.inButton then some "span"
+  else if closesParagraph tag && context.inParagraph then some "span"
+  else if tag == "form" && context.inForm then some "div"
+  else none
+
+/-- The attributes that every HTML element accepts. -/
+def isGlobalAttribute (name : String) : Bool :=
+  name.startsWith "data-" || name.startsWith "aria-" || name.startsWith "on" ||
+  match name with
+  | "accesskey" | "autocapitalize" | "autocorrect" | "autofocus" | "class" | "contenteditable"
+  | "dir" | "draggable" | "enterkeyhint" | "hidden" | "id" | "inert" | "inputmode" | "itemid"
+  | "itemprop" | "itemref" | "itemscope" | "itemtype" | "lang" | "nonce" | "part" | "popover"
+  | "role" | "slot" | "spellcheck" | "style" | "tabindex" | "title" | "translate"
+  | "writingsuggestions" => true
+  | _ => false
+
+/--
+The attributes of the element that replaces an element with the lowercase tag {name}`tag` and the
+attributes {name}`attrs`.
+
+The {lit}`data-verso-former` attribute records {name}`tag`. Global attributes stay as they are.
+Every other attribute is renamed to {lit}`data-verso-former-TAG-ATTR`.
+-/
+def formerAttributes (tag : String) (attrs : Array (String × String)) : Array (String × String) :=
+  #[("data-verso-former", tag)] ++ attrs.map fun (name, value) =>
+    let lower := name.toLower
+    if isGlobalAttribute lower then (name, value)
+    else (s!"data-verso-former-{tag}-{lower}", value)
+
+/-- The context of the children of an element that is emitted with the lowercase tag {name}`tag`. -/
+def Context.enter (context : Context) (tag : String) (attrs : Array (String × String)) : Context :=
+  let elementNamespace := context.elementNamespace
+  let childNamespace := childNamespace elementNamespace tag attrs
+  let context := { context with elementNamespace := childNamespace, parent := tag }
+  match elementNamespace, childNamespace with
+  | .html, _ =>
+    let endsButtonScope := endsButtonScope tag
+    { context with
+      inLink := tag == "a" || context.inLink && !endsLinkScope tag
+      inButton := tag == "button" || context.inButton && !endsButtonScope
+      inParagraph := tag == "p" || context.inParagraph && !endsButtonScope && tag != "button"
+      inForm := tag == "form" || context.inForm && tag != "template" }
+  -- An SVG or MathML element with HTML children ends the same scopes as `table` does.
+  | _, .html => { context with inButton := false, inParagraph := false }
+  | _, _ => context
+
+end Nesting
+
+open Nesting in
+/--
+Replaces each element that a browser's parser would move or drop because of its ancestors, so that
+the parsed document has the same shape as {name}`html`.
+
+A replaced element becomes a {lit}`span` or {lit}`div` that records its former tag and attributes.
+The former tag is in {lit}`data-verso-former`, and former attributes are saved as
+{lit}`data-verso-former-TAG-ATTR`.
+-/
+public def repairNesting (html : Html) : Html :=
+  go {} html
+where
+  go (context : Context) : Html → Html
+    | .seq contents => .seq (contents.map (go context))
+    | .element tag attrs children =>
+      let lower := tag.toLower
+      let replaced := if context.elementNamespace == .html then replacement? context lower else none
+      match replaced with
+      | some newTag =>
+        .element newTag (formerAttributes lower attrs) (go (context.enter newTag attrs) children)
+      | none => .element tag attrs (go (context.enter lower attrs) children)
+    | .text content => .text content
+    | .raw content => .raw content
