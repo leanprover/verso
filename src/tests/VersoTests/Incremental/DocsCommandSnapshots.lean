@@ -8,7 +8,7 @@ import Errata
 public import Verso
 meta import Lean.Elab.Frontend
 meta import Verso
-meta import VersoTests.Incremental.Promises
+public meta import VersoTests.Incremental.Promises
 
 set_option doc.verso true
 
@@ -29,22 +29,25 @@ namespace Verso.Tests.Incremental.DocsCommandSnapshots
 
 open Lean Elab Command Language
 open Verso.Doc.Elab.Incremental (CommandChildrenSnapshot)
-open Verso.Tests.Incremental.Promises (cancelled)
+open Verso.Tests.Incremental.Promises (cancelled waitInTime)
 
 /-- The options of the language server, under which commands are reused and run asynchronously. -/
-meta def serverOptions : CommandElabM Options := do
+public meta def serverOptions : CommandElabM Options := do
   -- Lean's command-line driver sets `internal.cmdlineSnapshots`. With it set, snapshots don't keep
   -- commands' syntax, so no command is reused.
   return (← getOptions).setBool `internal.cmdlineSnapshots false |>.setBool `Elab.async true
 
 /--
 Elaborates {name}`input` as commands in the current environment with the options {name}`opts`,
-reusing the results of the commands of {name}`old?` that are unchanged.
+reusing the results of the commands of {name}`old?` that are unchanged. Throws an error when the
+elaboration and its snapshot tasks haven't finished within a minute.
 -/
-meta def elabInputWith (opts : Options) (input : String) (old? : Option IncrementalState) :
+public meta def elabInputWith (opts : Options) (input : String) (old? : Option IncrementalState) :
     CommandElabM IncrementalState := do
-  IO.processCommandsIncrementally (Parser.mkInputContext input "Input.lean") {}
-    (Command.mkState (← getEnv) {} opts) old?
+  let elaboration ← BaseIO.asTask (prio := .dedicated) <|
+    IO.processCommandsIncrementally (Parser.mkInputContext input "Input.lean") {}
+      (Command.mkState (← getEnv) {} opts) old?
+  waitInTime elaboration "the elaboration of the commands"
 
 /--
 Elaborates {name}`input` as commands in the current environment with the options of the language
@@ -134,9 +137,13 @@ meta partial def reportedMessages (t : SnapshotTree) : IO (Array String) := do
       messages := messages ++ (← reportedMessages c.get)
   return messages
 
-/-- Waits for every snapshot task of {name}`t`. -/
+/--
+Waits for every snapshot task of {name}`t`. When a task hasn't finished within a minute, throws an
+error with the description of the snapshot that lists the task.
+-/
 public meta partial def waitForAll (t : SnapshotTree) : IO Unit := do
-  for c in t.children do waitForAll (← IO.wait c.task)
+  for c in t.children do
+    waitForAll (← waitInTime c.task s!"a snapshot task under the snapshot {t.element.desc}")
 
 /-
 In the snapshots of a `#docs` command, the errors in the document's title come before the errors of

@@ -98,12 +98,11 @@ def passes (name : String) (genConfig : GenConfig) (seed : Nat) : TestM Unit := 
       s!"the {role.describe} server's file is removed"
 
 /--
-Tests that the fuzz runs of two fixed seeds are approved by every oracle.
+Tests that the fuzz runs of three fixed seeds are approved by every oracle.
 
 In the manual genre profile's fuzz run, the delay between LSP edits is zero, and the edit position
-follows two top-level blocks that must be reused. In the minimal genre profile's fuzz run,
-the fuzzer waits for the diagnostics after each LSP edit, so the intermediate states are compared
-too.
+follows two top-level blocks that must be reused. In the minimal genre profile's fuzz runs, the
+fuzzer waits for the diagnostics after each LSP edit, so the intermediate states are compared too.
 -/
 @[test]
 def fixedSeeds : Test := do
@@ -124,6 +123,9 @@ def fixedSeeds : Test := do
     strategies_ne_nil := by simp, sizes := smallOnly (2...=4) (1...=1),
     sizes_weighted := by simp [smallOnly, SizeEntry.weighted] }
   result "minimal, intermediate states" do passes "minimal-intermediate" waiting 3
+  -- The fuzz run of seed 16 adds a code block to the first item of a list in a list item, after the
+  -- item's paragraph, which must be reused.
+  result "minimal, an edit in a list in a list item" do passes "minimal-nested" waiting 16
 
 /--
 The fuzz run of seed 5 in the minimal genre profile, with four top-level blocks and one edit. A

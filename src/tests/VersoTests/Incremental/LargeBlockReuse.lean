@@ -15,7 +15,8 @@ set_option doc.verso true
 Tests that a reused top-level block that is compiled in chunks keeps its chunks. Chunks are
 auxiliary definitions that contain the elements of a block's large arrays, and the block's
 definition refers to them. A reused block restores the environment that was saved after it, so its
-chunks must be part of that environment.
+chunks must be part of that environment. After an edit in a late item of a large list, the items
+before it are reused, and the list's chunks are made again when the list is compiled.
 
 A failure means that after an edit that reuses the large block, the document differs from a fresh
 elaboration of the same text, or can't be evaluated. The tests elaborate documents with Lean's
@@ -99,9 +100,14 @@ meta def largeList : String := Id.run do
     out := out ++ s!"* Tree number {i} grows in the forest.\n\n"
   return out
 
+/-- {name}`largeList` with an edit in its item number 940. -/
+meta def editedLargeList : String :=
+  largeList.replace "Tree number 940 grows" "Tree number 940 grew"
+
 /--
-Checks the elaboration of {name}`new` that reuses that of {name}`old`, which ends in the same large
-list. The list's stamp keeps its time, and the result equals a fresh elaboration's, chunks included.
+Checks the elaboration of {name}`new` that reuses that of {name}`old`. Both texts contain a large
+list. The stamp in the list's first item keeps its time, and the result equals a fresh elaboration's,
+chunks included.
 -/
 meta def checkReused (old new : String) (docConst : Name) : CommandElabM Unit := do
   let oldSt ← elabInput old none
@@ -135,3 +141,27 @@ run_cmd do
     #docs (Verso.Doc.Genre.none) trees \"Trees\" :=\n:::::::\n" ++ largeList ++ tail ++ "\n:::::::\n"
   checkReused (docs "Leaves change color in the fall.") (docs "Leaves change color in the autumn.")
     `trees
+
+/-
+After an edit in one of the last items of a large list that is the last top-level block of a `#doc`
+document, the items before it are reused, and the list is compiled in chunks.
+-/
+/-- info: reused: true, chunks: true, same as a fresh elaboration: true -/
+#test_msgs in
+run_cmd do
+  let doc (list : String) :=
+    "open Verso.Tests.Incremental.LargeBlockReuse\n\n\
+      #doc (Verso.Doc.Genre.none) \"Trees\" =>\n\n" ++ list
+  checkReused (doc largeList) (doc editedLargeList) (docName (← getMainModule))
+
+/-
+After an edit in one of the last items of a large list in a `#docs` document, the items before it
+are reused, and the list is compiled in chunks.
+-/
+/-- info: reused: true, chunks: true, same as a fresh elaboration: true -/
+#test_msgs in
+run_cmd do
+  let docs (list : String) := "open Verso.Tests.Incremental.LargeBlockReuse\n\n\
+    #docs (Verso.Doc.Genre.none) trees \"Trees\" :=\n:::::::\n" ++ list ++
+    "Leaves change color in the fall.\n:::::::\n"
+  checkReused (docs largeList) (docs editedLargeList) `trees
