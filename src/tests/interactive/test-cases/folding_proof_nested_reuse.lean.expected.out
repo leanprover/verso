@@ -1,0 +1,24 @@
+{"textDocument":
+ {"uri":
+  "file:///src/tests/interactive/test-cases/folding_proof_nested_reuse.lean"},
+ "position": {"line": 23, "character": 33}}
+[{"startLine": 14, "endLine": 28},
+ {"startLine": 18, "endLine": 21},
+ {"startLine": 16, "endLine": 28},
+ {"startLine": 16, "endLine": 28},
+ {"startLine": 16, "endLine": 28},
+ {"startLine": 2, "kind": "comment", "endLine": 10},
+ {"startLine": 16, "kind": "region", "endLine": 28},
+ {"startLine": 19, "kind": "proof", "endLine": 20}]
+{"textDocument":
+ {"uri":
+  "file:///src/tests/interactive/test-cases/folding_proof_nested_reuse.lean"},
+ "position": {"line": 23, "character": 33}}
+[{"startLine": 14, "endLine": 28},
+ {"startLine": 18, "endLine": 21},
+ {"startLine": 16, "endLine": 28},
+ {"startLine": 16, "endLine": 28},
+ {"startLine": 16, "endLine": 28},
+ {"startLine": 2, "kind": "comment", "endLine": 10},
+ {"startLine": 16, "kind": "region", "endLine": 28},
+ {"startLine": 19, "kind": "proof", "endLine": 20}]

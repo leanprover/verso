@@ -196,40 +196,48 @@ public meta def _root_.Lean.Doc.Parser.Inline.display_math.expand : InlineExpand
 
 
 /--
-Elaborates a top-level block.
+The pieces of recovered syntax of a top-level block given as a null node by error recovery, or
+{name}`none` for any other top-level block.
 
-Parser error recovery may result in a null node. The null node's first child marks where the block
-starts, and it isn't elaborated. The trees that the block's parser built before its parse error
-follow it, and each is elaborated in order as a top-level block that is partial syntax.
+The block's _recovered syntax_ is the blocks that its parser finished before its parse error, each
+one a _piece_.
 -/
-public meta def partCommand (cmd : VersoBlock) : PartElabM Unit := do
-  modifyThe PartElabM.State ({ · with blockHasMissing := cmd.raw.hasMissing })
+public meta def recoveredBlockSyntax? (cmd : VersoBlock) : Option (Array VersoBlock) :=
   if cmd.raw.isOfKind nullKind then
-    for tree in cmd.raw.getArgs do
-      unless tree.isMissing || tree.isOfKind `Verso.Parser.recoveredBlockStart do
-        topLevelBlock ⟨tree⟩
-  else topLevelBlock cmd
+    some <| cmd.raw.getArgs.filterMap fun stx =>
+      if stx.isMissing || stx.isOfKind `Verso.Parser.recoveredBlockStart then none
+      else some ⟨stx⟩
+  else none
+
+/--
+Elaborates a top-level block that isn't a null node, or one piece of a top-level block's recovered
+syntax.
+
+The part commands for the block's kind are tried first, without the context's snapshot bundle. When
+each of them rejects the block, it is elaborated with {name}`elabBlock` and added to the current
+part.
+-/
+public meta def elabTopLevelBlockSyntax (cmd : VersoBlock) : PartElabM Unit :=
+  withTraceNode `Elab.Verso.part (fun _ => pure m!"Part modification {cmd}") <|
+  withRef cmd <| withFreshMacroScope <| do
+  match cmd.raw with
+  | stx@(.node _ kind _) =>
+    let some view := BlockView.of ⟨stx⟩
+      | fallback cmd
+    let exp ← partCommandsFor kind
+    for e in exp do
+      try
+        withTheReader DocElabContext ({ · with snap? := none }) <| withFreshMacroScope <| e view
+        return
+      catch
+        | ex@(.internal id) =>
+          if id == unsupportedSyntaxExceptionId then continue
+          else throw ex
+        | ex => throw ex
+    fallback cmd
+  | _ =>
+    fallback cmd
 where
-  topLevelBlock (cmd : VersoBlock) : PartElabM Unit :=
-    withTraceNode `Elab.Verso.part (fun _ => pure m!"Part modification {cmd}") <|
-    withRef cmd <| withFreshMacroScope <| do
-    match cmd.raw with
-    | stx@(.node _ kind _) =>
-      let some view := BlockView.of ⟨stx⟩
-        | fallback cmd
-      let exp ← partCommandsFor kind
-      for e in exp do
-        try
-          withFreshMacroScope <| e view
-          return
-        catch
-          | ex@(.internal id) =>
-            if id == unsupportedSyntaxExceptionId then continue
-            else throw ex
-          | ex => throw ex
-      fallback cmd
-    | _ =>
-      fallback cmd
   fallback (cmd : VersoBlock) : PartElabM Unit := do
     if (← getThe PartElabM.State).partContext.priorParts.size > 0 then
       let which := (← getThe PartElabM.State).partContext.priorParts.back?.map fun
@@ -250,6 +258,38 @@ where
     elabAndAddBlock (elabBlock cmd)
 
 /--
+Elaborates a top-level block with {name}`elabTopLevelBlockSyntax`.
+
+A null node given by error recovery is elaborated as each piece of its recovered syntax
+({name}`recoveredBlockSyntax?`) in order, and the pieces run without the snapshot bundle.
+-/
+public meta def partCommand (cmd : VersoBlock) : PartElabM Unit := do
+  match recoveredBlockSyntax? cmd with
+  | some blocks =>
+    withTheReader DocElabContext ({ · with snap? := none }) do
+      for b in blocks do elabTopLevelBlockSyntax b
+  | none => elabTopLevelBlockSyntax cmd
+
+/--
+Resets the part state for the top-level block {name}`cmd`, and returns the block index counter's
+value from before the block, which {name}`endTopLevelBlock` restores after it.
+
+The counter starts at 0 for the block, and {name}`PartElabM.State.blockHasMissing` records whether
+{name}`cmd` contains {name}`Syntax.missing`.
+-/
+public meta def startTopLevelBlock (cmd : VersoBlock) : PartElabM Nat := do
+  let saved := (← getThe PartElabM.State).nextBlockIndex
+  modifyThe PartElabM.State ({ · with nextBlockIndex := 0, blockHasMissing := cmd.raw.hasMissing })
+  return saved
+
+/--
+Ends the elaboration of a top-level block, restoring the block index counter's value {name}`saved`
+returned by {name}`startTopLevelBlock`.
+-/
+public meta def endTopLevelBlock (saved : Nat) : PartElabM Unit :=
+  modifyThe PartElabM.State ({ · with nextBlockIndex := saved })
+
+/--
 Elaborates the top-level block {name}`cmd` with {name}`partCommand`, using {name}`name` as the
 declaration name.
 
@@ -261,10 +301,9 @@ index stays unused. The environment and the messages are not part of that state 
 back.
 -/
 public meta def elabTopLevelBlock (name : Name) (cmd : VersoBlock) : PartElabM Unit := do
-  let saved := (← getThe PartElabM.State).nextBlockIndex
-  modifyThe PartElabM.State ({ · with nextBlockIndex := 0 })
+  let saved ← startTopLevelBlock cmd
   withTheReader DocElabContext ({ · with declName := name }) <| partCommand cmd
-  modifyThe PartElabM.State ({ · with nextBlockIndex := saved })
+  endTopLevelBlock saved
 
 @[part_command Lean.Doc.Parser.Block.footnote_ref]
 public meta partial def _root_.Lean.Doc.Parser.Block.footnote_ref.command : PartCommand
@@ -404,23 +443,32 @@ public meta partial def _root_.Lean.Doc.Parser.Block.para.expand : BlockExpander
     throwUnsupportedSyntax
 
 
-meta def elabLi (marker : Syntax) (contents : Array VersoBlock)
-    (stx : Syntax) : DocElabM (Syntax × TSyntax `term) :=
-  withRef stx <| do
-    let genre := (← readThe DocElabContext).genreSyntax
-    let item ← ``(ListItem.mk (α := Block $(⟨genre⟩)) #[$[$(← contents.mapM elabBlock)],*])
-    pure (marker, item)
+/--
+The marker of a list item. The old snapshot of the item's blocks is kept only when the marker is
+unchanged.
+-/
+meta def listItemMarker : Syntax → Syntax
+  | `(ListItem.item| $marker:listMarker $_*) => marker
+  | stx => stx
 
-@[block_expander Lean.Doc.Parser.Block.ul]
+/--
+Elaborates a list item, given its syntax, as a child of its list. The item's blocks are reused only
+when its marker is unchanged.
+-/
+meta def elabLi : Syntax → DocElabM (TSyntax `term)
+  | stx@`(ListItem.item| $_:listMarker $contents*) =>
+    withRef stx <| Incremental.withNarrowedReuse listItemMarker stx do
+      let genre := (← readThe DocElabContext).genreSyntax
+      ``(ListItem.mk (α := Block $(⟨genre⟩))
+          #[$[$(← Incremental.elabChildren contents)],*])
+  | _ => throwUnsupportedSyntax
+
+@[block_expander Lean.Doc.Parser.Block.ul, incremental]
 public meta def _root_.Lean.Doc.Parser.Block.ul.expand : BlockExpander
   | .ul v => do
     let genre := (← readThe DocElabContext).genreSyntax
-    let mut bullets : Array Syntax := #[]
-    let mut items : Array (TSyntax `term) := #[]
-    for i in v.items do
-      let (b, item) ← elabLi i.marker i.contents i.stx
-      bullets := bullets.push b
-      items := items.push item
+    let bullets := v.items.map (·.marker.raw)
+    let items ← Incremental.elabChildrenWithTraceRecords (v.items.map (·.stx.raw)) elabLi
     let info := DocListInfo.mk bullets (v.items.map (·.stx.raw))
     for b in bullets do
       pushInfoLeaf <| .ofCustomInfo {stx := b, value := Dynamic.mk info}
@@ -428,16 +476,12 @@ public meta def _root_.Lean.Doc.Parser.Block.ul.expand : BlockExpander
   | _ =>
     throwUnsupportedSyntax
 
-@[block_expander Lean.Doc.Parser.Block.ol]
+@[block_expander Lean.Doc.Parser.Block.ol, incremental]
 public meta def _root_.Lean.Doc.Parser.Block.ol.expand : BlockExpander
   | .ol v => do
     let genre := (← readThe DocElabContext).genreSyntax
-    let mut bullets : Array Syntax := #[]
-    let mut items : Array (TSyntax `term) := #[]
-    for i in v.items do
-      let (b, item) ← elabLi i.marker i.contents i.stx
-      bullets := bullets.push b
-      items := items.push item
+    let bullets := v.items.map (·.marker.raw)
+    let items ← Incremental.elabChildrenWithTraceRecords (v.items.map (·.stx.raw)) elabLi
     let info := DocListInfo.mk bullets (v.items.map (·.stx.raw))
     for b in bullets do
       pushInfoLeaf <| .ofCustomInfo {stx := b, value := Dynamic.mk info}
@@ -445,22 +489,37 @@ public meta def _root_.Lean.Doc.Parser.Block.ol.expand : BlockExpander
   | _ =>
     throwUnsupportedSyntax
 
-meta def elabDesc (item : DescItemView) : DocElabM (Syntax × TSyntax `term) :=
-  withRef item.stx <| do
-    let genre := (← readThe DocElabContext).genreSyntax
-    let item' ← ``(DescItem.mk (α := Inline $(⟨genre⟩)) (β := Block $(⟨genre⟩))  #[$[$(← item.term.mapM elabInline)],*] #[$[$(← item.desc.mapM elabBlock)],*])
-    pure (item.marker, item')
+/--
+The marker and the term of a description list item. The item elaborates its term before its
+description, whose old snapshot is kept only when the marker and the term are unchanged.
+-/
+meta def descItemHead : Syntax → Syntax
+  | `(DescItem.item| :%$marker $term:inline* $_:block*) => mkNullNode #[marker, mkNullNode term]
+  | stx => stx
 
-@[block_expander Lean.Doc.Parser.Block.dl]
+/--
+Elaborates a description list item, given its syntax, as a child of its list. The item's description
+is reused only when its marker and term are unchanged.
+-/
+meta def elabDesc : Syntax → DocElabM (TSyntax `term)
+  | stx@`(DescItem.item| :%$_ $term:inline* $desc:block*) =>
+    withRef stx <| Incremental.withNarrowedReuse descItemHead stx do
+      let genre := (← readThe DocElabContext).genreSyntax
+      -- The term's errors are suppressed only when the term contains `Syntax.missing`, or when the
+      -- item ends at a parse error and doesn't have a description.
+      let settings ← Incremental.childErrorSettings (mkNullNode term) desc.isEmpty
+      let term ← withTheReader DocElabContext ({ · with snap? := none }) <|
+        Incremental.withChildErrorSettings settings <| term.mapM elabInline
+      ``(DescItem.mk (α := Inline $(⟨genre⟩)) (β := Block $(⟨genre⟩)) #[$term,*]
+          #[$[$(← Incremental.elabChildren desc)],*])
+  | _ => throwUnsupportedSyntax
+
+@[block_expander Lean.Doc.Parser.Block.dl, incremental]
 public meta def _root_.Lean.Doc.Parser.Block.dl.expand : BlockExpander
   | .dl v => do
     let genre := (← readThe DocElabContext).genreSyntax
-    let mut colons : Array Syntax := #[]
-    let mut items : Array (TSyntax `term) := #[]
-    for i in v.items do
-      let (b, item) ← elabDesc i
-      colons := colons.push b
-      items := items.push item
+    let colons := v.items.map (·.marker)
+    let items ← Incremental.elabChildrenWithTraceRecords (v.items.map (·.stx.raw)) elabDesc
     let info := DocListInfo.mk colons (v.items.map (·.stx.raw))
     for b in colons do
       pushInfoLeaf <| .ofCustomInfo {stx := b, value := Dynamic.mk info}
@@ -468,15 +527,15 @@ public meta def _root_.Lean.Doc.Parser.Block.dl.expand : BlockExpander
   | _ =>
     throwUnsupportedSyntax
 
-@[block_expander Lean.Doc.Parser.Block.blockquote]
+@[block_expander Lean.Doc.Parser.Block.blockquote, incremental]
 public meta def _root_.Lean.Doc.Parser.Block.blockquote.expand : BlockExpander
   | .blockquote v => do
-    ``(Block.blockquote #[$[$(← v.content.mapM elabBlock)],*])
+    ``(Block.blockquote #[$[$(← Incremental.elabChildren v.content)],*])
   | _ =>
     throwUnsupportedSyntax
 
 
-@[block_expander Lean.Doc.Parser.Block.codeblock]
+@[block_expander Lean.Doc.Parser.Block.codeblock, incremental]
 public meta def _root_.Lean.Doc.Parser.Block.codeblock.expand : BlockExpander
   | .codeblock v => do
     let some nameStx := v.name?
@@ -489,7 +548,7 @@ public meta def _root_.Lean.Doc.Parser.Block.codeblock.expand : BlockExpander
   | _ =>
     throwUnsupportedSyntax
 
-@[block_expander Lean.Doc.Parser.Block.directive]
+@[block_expander Lean.Doc.Parser.Block.directive, incremental]
 public meta def _root_.Lean.Doc.Parser.Block.directive.expand : BlockExpander
   | .directive v => do
     let args ← parseArgs v.args

@@ -15,6 +15,7 @@ public import Verso.Doc.Concrete
 public import Verso.Doc.Concrete.ReuseMeasure
 public import Verso.Doc.Elab
 public import Verso.Doc.Elab.ExpanderAttribute
+public import Verso.Doc.Elab.Incremental.Lemmas
 public import Verso.Doc.Elab.InlineString
 public import Verso.Doc.Elab.Monad
 public import Verso.Doc.Html

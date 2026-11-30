@@ -8,6 +8,7 @@ module
 import Errata
 import VersoGen.Fuzz
 import all VersoGen.Fuzz.Execute
+import all VersoGen.Fuzz.Oracle
 import all VersoGen.Fuzz.Run
 import all VersoGen.Server.Basic
 import Lean.Server.Test.Runner
@@ -349,6 +350,411 @@ def reuseOracle : Test := do
     let prev := before.push (blockTrace rangeless "10:00")
     let after := before.push (blockTrace rangeless "10:01")
     assertBEq none (reuseViolation? threeParagraphs withRangeless third.startPos false prev after)
+
+/--
+A message of `Elab.Verso.blocks` for a child of a list, a description list, a block quote, or an
+item of a list or a description list, elaborated at {name}`time`.
+-/
+def childTrace (child : BlockOutline) (time : String) : TextDiagnostic :=
+  { pos := ⟨0, 0⟩, severity := "info", text := Verso.Doc.Concrete.ReuseMeasure.tracePrefix ++
+    (toJson ({ elaborated := time, nested := true, blocks := #[child] } :
+      Verso.Doc.Concrete.BlockElabOutline)).pretty }
+
+/--
+The trace records of the children of {name}`container` after an edit. A child in {name}`before` and
+not in {name}`again` has its record from 10:00, and the other children have new records.
+-/
+def childTraces (container : BlockOutline) (before again : Array BlockOutline) :
+    Array TextDiagnostic :=
+  container.children.flatMap (·.flatten) |>.map fun c =>
+    childTrace c (if before.contains c && !again.contains c then "10:00" else "10:01")
+
+/--
+A message of `Elab.Verso.blocks` for a top-level block with the flags {name}`hasMissing` and
+{name}`recovered`, elaborated at {name}`time`.
+-/
+def partialTrace (block : BlockOutline) (hasMissing recovered : Bool) (time : String) :
+    TextDiagnostic :=
+  { pos := ⟨0, 0⟩, severity := "info", text := Verso.Doc.Concrete.ReuseMeasure.tracePrefix ++
+    (toJson ({ elaborated := time, hasMissing, recovered, blocks := #[block] } :
+      Verso.Doc.Concrete.BlockElabOutline)).pretty }
+
+structure ListItems where
+  blocks : Array BlockOutline
+  list : BlockOutline
+  first : BlockOutline
+  second : BlockOutline
+  third : BlockOutline
+
+def ListItems.of (text : String) : TestM ListItems := do
+  let blocks ← outline text
+  let some list := blocks[0]? | failHere "no list"
+  let some (first, second, third) :=
+      do pure (← list.children[0]?, ← list.children[1]?, ← list.children[2]?)
+    | failHere "the list has fewer than three items"
+  return { blocks, list, first, second, third }
+
+def nestedItems : String := "* Oaks grow.\n\n* Moss spreads.\n\n* Leaves fall:\n\n  * in October.\n"
+
+/--
+Tests that the first two items of a list and the paragraph of its third item must be reused when one
+LSP edit changes a list inside the third item. A list that elaborates its items without snapshots is
+a violation. The items may be elaborated again after an edit sequence of more LSP edits when the
+fuzzer didn't wait for the diagnostics after each of them.
+-/
+@[test]
+def reuseOracleChildren : Test := do
+  let text := nestedItems
+  let ⟨blocks, list, first, second, third⟩ ← ListItems.of text
+  let some para := third.children[0]? | failHere "the third item has no paragraph"
+  let editPos := (text.find "October").offset
+  let unchanged := #[first, second, para]
+  let children := list.children.flatMap (·.flatten)
+  let prev := #[blockTrace list "10:00"] ++ childTraces list children #[]
+  let check (oneEdit : Bool) (after : Array TextDiagnostic) :=
+    reuseViolation? text blocks editPos oneEdit prev (#[blockTrace list "10:01"] ++ after)
+  result "reused children before the edit aren't a violation after one LSP edit" do
+    assertBEq none (check true (childTraces list unchanged #[]))
+  result "an item before the edited item is a violation after one LSP edit" do
+    assertTrue (check true (childTraces list unchanged #[first])).isSome "a violation"
+  result "a paragraph before the edited list in an item is a violation after one LSP edit" do
+    assertTrue (check true (childTraces list unchanged #[para])).isSome "a violation"
+  result "a list that elaborates its items without snapshots is a violation after one LSP edit" do
+    assertTrue (check true #[]).isSome "a violation"
+  result "an item before the edited item isn't a violation after more LSP edits" do
+    assertBEq none (check false (childTraces list unchanged #[first]))
+
+/--
+Tests that the children before the edit must be reused at the end of an edit sequence of more LSP
+edits when the fuzzer waited for the diagnostics after each of them. The last top-level block that
+starts before the edit may still be elaborated again.
+-/
+@[test]
+def reuseOracleWaitedSequence : Test := do
+  let text := nestedItems
+  let ⟨blocks, list, first, second, third⟩ ← ListItems.of text
+  let some para := third.children[0]? | failHere "the third item has no paragraph"
+  let editPos := (text.find "October").offset
+  let unchanged := #[first, second, para]
+  let prev := #[blockTrace list "10:00"] ++ childTraces list (list.children.flatMap (·.flatten)) #[]
+  let check (after : Array TextDiagnostic) :=
+    reuseViolation? text blocks editPos false prev (#[blockTrace list "10:01"] ++ after)
+      (waited := true)
+  result "reused children before the edit aren't a violation" do
+    assertBEq none (check (childTraces list unchanged #[]))
+  result "an item before the edited item is a violation" do
+    assertTrue (check (childTraces list unchanged #[first])).isSome "a violation"
+  result "a paragraph before the edited list in an item is a violation" do
+    assertTrue (check (childTraces list unchanged #[para])).isSome "a violation"
+  result "the top-level block right before the edit isn't a violation" do
+    let paragraphs ← outline threeParagraphs
+    let some (first, second, third) :=
+        do pure (← paragraphs[0]?, ← paragraphs[1]?, ← paragraphs[2]?)
+      | failHere "fewer than three paragraphs"
+    let before := paragraphs.map (blockTrace · "10:00")
+    let after := #[blockTrace first "10:00", blockTrace second "10:01", blockTrace third "10:01"]
+    assertBEq none (reuseViolation? threeParagraphs paragraphs third.startPos false before after
+      (waited := true))
+
+/--
+Tests that the items before the edited item must be reused when one LSP edit adds a parse error to
+their list. The last item of recovered syntax, which ends at the parse error, may be elaborated
+again.
+-/
+@[test]
+def reuseOracleChildrenParseError : Test := do
+  let text := nestedItems
+  let ⟨blocks, list, first, second, third⟩ ← ListItems.of text
+  let some para := third.children[0]? | failHere "the third item has no paragraph"
+  let editPos := (text.find "October").offset
+  let unchanged := #[first, second, para]
+  let children := list.children.flatMap (·.flatten)
+  let prev := #[blockTrace list "10:00"] ++ childTraces list children #[]
+  result "an item before the edited item is a violation when the list becomes partial syntax" do
+    assertTrue (reuseViolation? text blocks editPos true prev
+      (#[partialTrace list true false "10:01"] ++ childTraces list unchanged #[first])).isSome
+      "a violation"
+  -- Recovered syntax that ends with the second item, so that the item ends at the parse error.
+  let range? := do
+    let r ← list.range?
+    let s ← second.range?
+    pure { r with stop := s.stop, stopPosition := s.stopPosition }
+  let recovered :=
+    partialTrace { list with children := #[first, second], range? } true true "10:01"
+  result "the last item of recovered syntax, which ends at a parse error, isn't a violation" do
+    assertBEq none (reuseViolation? text blocks editPos true prev
+      (#[recovered] ++ childTraces list unchanged #[second]))
+  result "an item before it in that syntax is a violation" do
+    assertTrue (reuseViolation? text blocks editPos true prev
+      (#[recovered] ++ childTraces list unchanged #[first])).isSome "a violation"
+
+/--
+Tests that an item may be elaborated again when one LSP edit adds a paragraph to it.
+-/
+@[test]
+def reuseOracleAddedParagraph : Test := do
+  let oldText := "* Oaks grow.\n\n* Moss spreads.\n"
+  let newText := "* Oaks grow.\n\n  Leaves fall.\n\n* Moss spreads.\n"
+  let some oldList := (← outline oldText)[0]? | failHere "no list"
+  let some newList := (← outline newText)[0]? | failHere "no list after the edit"
+  let prev := #[blockTrace oldList "10:00"] ++ childTraces oldList #[] #[]
+  let after := #[blockTrace newList "10:01"] ++ childTraces newList #[] #[]
+  assertBEq none (reuseViolation? newText #[oldList] (oldText.firstDiffPos newText) true prev after)
+
+/--
+Tests that a changed list may be elaborated again with the range of a required item.
+-/
+@[test]
+def reuseOracleListWithItemRange : Test := do
+  -- The edit removes the second item of a list in a block quote, and the list is elaborated again
+  -- with the first item's range.
+  let oldText := "> * Placerat\n\n  * dictum\n"
+  let newText := "> * Placerat\n"
+  let some quote := (← outline oldText)[0]? | failHere "no block quote"
+  let some newQuote := (← outline newText)[0]? | failHere "no block quote after the edit"
+  let some (item, list) :=
+      do pure ((← (← quote.children[0]?).children[0]?), ← newQuote.children[0]?)
+    | failHere "no list"
+  let prev := #[blockTrace quote "10:00", childTrace item "10:00"]
+  let after := #[blockTrace newQuote "10:01", childTrace list "10:01", childTrace item "10:00"]
+  assertBEq none (reuseViolation? newText #[quote] (oldText.firstDiffPos newText) true prev after)
+
+/--
+Tests that a required list that is elaborated again is a violation, even when the unchanged record
+of its only item has the same range.
+-/
+@[test]
+def reuseOracleOneItemList : Test := do
+  -- A list with one item has the item's range, so the item's unchanged record doesn't show that the
+  -- list was reused.
+  let text := "* Oaks grow.\n\n* Moss:\n\n  * Ferns uncurl.\n\n  Lichens spread in October.\n"
+  let blocks ← outline text
+  let some list := blocks[0]? | failHere "no list"
+  let some inner := (list.children[1]?.bind (·.children[1]?)) | failHere "no list in an item"
+  let children := list.children.flatMap (·.flatten)
+  let prev := #[blockTrace list "10:00"] ++ childTraces list children #[]
+  let after := #[blockTrace list "10:01"] ++ childTraces list children #[inner]
+  assertTrue (reuseViolation? text blocks (text.find "October").offset true prev after).isSome
+    "a violation"
+
+def threeItems : String := "* Oaks grow.\n\n* Moss spreads.\n\n* Leaves fall in October.\n"
+
+/--
+Tests that the items before the edited item must be reused when the reuse oracle checks one LSP edit
+of a longer edit sequence. They must be reused whether or not error recovery gives the list as a
+null node, before the edit or after it.
+-/
+@[test]
+def reuseOracleLspEdit : Test := do
+  let text := threeItems
+  let ⟨blocks, list, first, second, _⟩ ← ListItems.of text
+  let prev (recovered : Bool) :=
+    #[partialTrace list recovered recovered "10:00"] ++
+      childTraces list (list.children.flatMap (·.flatten)) #[]
+  let check (before after : Bool) (again : BlockOutline) :=
+    reuseViolation? text blocks (text.find "October").offset false (prev before)
+      (#[partialTrace list after after "10:01"] ++ childTraces list #[first, second] #[again])
+      (lspEdit := true)
+  result "an item before the edited item is a violation in recovered syntax" do
+    assertTrue (check true true first).isSome "a violation"
+  result "an item before the edited item is a violation without a parse error" do
+    assertTrue (check false false first).isSome "a violation"
+  result "an item before the edited item is a violation when the parse error appears" do
+    assertTrue (check false true first).isSome "a violation"
+  result "an item before the edited item is a violation when the parse error disappears" do
+    assertTrue (check true false first).isSome "a violation"
+
+/--
+Tests that the last item that starts before one LSP edit of a longer edit sequence must be reused
+when its syntax is unchanged. Inserting a blank line before the third item leaves the second item
+unchanged. Turning the third item's marker into spaces moves its paragraph into the second item,
+which may then be elaborated again.
+-/
+@[test]
+def reuseOracleLastItem : Test := do
+  let text := threeItems
+  let ⟨blocks, list, first, second, _⟩ ← ListItems.of text
+  let prev :=
+    #[partialTrace list false false "10:00"] ++
+      childTraces list (list.children.flatMap (·.flatten)) #[]
+  result "the last item that starts before the edit isn't a violation when it changed" do
+    let newText := "* Oaks grow.\n\n* Moss spreads.\n\n  Leaves fall in October.\n"
+    let some newList := (← outline newText)[0]? | failHere "no list after the edit"
+    let some newSecond := newList.children[1]? | failHere "no second item after the edit"
+    assertTrue (newSecond.stopPos > second.stopPos) "the second item didn't grow"
+    let after := #[partialTrace newList false false "10:01"] ++ childTraces newList #[first] #[]
+    assertBEq none (reuseViolation? newText blocks (text.firstDiffPos newText) false prev after
+      (lspEdit := true))
+  result "the last item that starts before the edit is a violation when it is unchanged" do
+    let newText := "* Oaks grow.\n\n* Moss spreads.\n\n\n* Leaves fall in October.\n"
+    let some newList := (← outline newText)[0]? | failHere "no list after the edit"
+    assertBEq (some second) newList.children[1]?
+    assertBEq 3 newList.children.size
+    let after := #[partialTrace newList false false "10:01"] ++ childTraces newList #[first] #[]
+    assertTrue (reuseViolation? newText blocks (text.firstDiffPos newText) false prev after
+      (lspEdit := true)).isSome "a violation"
+
+/--
+Tests that the reuse oracle requires the children before the edit up to the first changed item. The
+paragraph of the edited item is required only when no item before it changed.
+-/
+@[test]
+def requiredChildrenPrefix : Test := do
+  let text := "* Oaks grow.\n\n* Moss spreads.\n\n* Leaves fall:\n\n  Late in October.\n"
+  let ⟨blocks, list, first, second, third⟩ ← ListItems.of text
+  let some para := third.children[0]? | failHere "the third item has no paragraph"
+  let editPos := (text.find "October").offset
+  let starts (after : BlockOutline) :=
+    (requiredReusedChildren blocks #[after] editPos).map (·.startPos)
+  result "every child before the edit is required when none changed" do
+    assertBEq #[first.startPos, second.startPos, para.startPos] (starts list)
+  result "no child after a changed child is required, nor below it" do
+    let changed := { first with digest := "changed" }
+    let after := { list with children := #[changed, second, third] }
+    assertBEq #[] (starts after)
+  result "the children of the edited item aren't required after a changed item before it" do
+    let changed := { second with digest := "changed" }
+    let after := { list with children := #[first, changed, third] }
+    assertBEq #[first.startPos] (starts after)
+
+/--
+Tests that the reuse oracle doesn't require any child of a list in a directive. A directive's
+expander may elaborate its blocks without a bundle.
+-/
+@[test]
+def requiredChildrenDirective : Test := do
+  let text := ":::note\n* Oaks grow.\n\n* Moss spreads in October.\n:::\n"
+  let blocks ← outline text
+  assertBEq #[] (requiredReusedChildren blocks blocks (text.find "October").offset)
+
+/--
+The reuse oracle's check after an edit sequence of several LSP edits that the fuzzer didn't wait
+between, whose states have the texts {name}`texts`, first the text before the sequence. The edit
+position is {name}`editPos`, and {name}`prev` are the diagnostics before the sequence. The
+diagnostics after it are a new trace record of the list {name}`list` and those of
+{name}`childTraces` for the list's children, with {name}`again` elaborated again.
+-/
+def checkUnwaited (texts : Array String) (editPos : String.Pos.Raw) (prev : Array TextDiagnostic)
+    (list : BlockOutline) (again : Array BlockOutline) (withStates := true) :
+    IO (Option String) := do
+  let states ← texts.mapM (parseTopLevelBlocks · 0)
+  let some text := texts.back? | return none
+  let some newList := (← outline text)[0]? | return none
+  let before := (blockOutlines prev)
+  let after := #[blockTrace newList "10:01"] ++
+    childTraces newList (list.children.flatMap (·.flatten)) again
+  return reuseViolation? text before editPos false prev after
+    (states := if withStates then states else #[])
+
+/--
+Tests that the items before the edited item must be reused after an edit sequence of several LSP
+edits that the fuzzer didn't wait between. Every state keeps the list and the edited item outside
+their children.
+-/
+@[test]
+def reuseOracleUnwaitedSequence : Test := do
+  let text := threeItems
+  let ⟨_, list, first, second, _⟩ ← ListItems.of text
+  let editPos := (text.find "October").offset + "October"
+  let typed (s : String) := text.replace "October" s!"October{s}"
+  let texts := #[text, typed "x", typed "xy"]
+  let prev := #[blockTrace list "10:00"] ++ childTraces list (list.children.flatMap (·.flatten)) #[]
+  result "reused items before the edit aren't a violation" do
+    assertBEq none (← checkUnwaited texts editPos prev list #[])
+  result "an item before the edited item that is elaborated again is a violation" do
+    assertTrue (← checkUnwaited texts editPos prev list #[first]).isSome "a violation"
+    assertTrue (← checkUnwaited texts editPos prev list #[second]).isSome "a violation"
+  result "without the states, no item is required" do
+    assertBEq none (← checkUnwaited texts editPos prev list #[first] (withStates := false))
+  result "an item without a trace record before the sequence isn't required" do
+    let withoutFirst := prev.filter fun d =>
+      !(Verso.Doc.Concrete.ReuseMeasure.parseBlockChildTrace d.text).contains first
+    assertBEq none (← checkUnwaited texts editPos withoutFirst list #[first])
+
+/--
+Tests the exceptions of the reuse oracle's rule for edit sequences that the fuzzer didn't wait
+between. No item is required when error recovery gives the list as a null node in an intermediate
+state, or when the list starts elsewhere in one. The children of an item whose syntax outside its
+children differs in an intermediate state aren't required, and those of the blocks around it are.
+-/
+@[test]
+def reuseOracleUnwaitedExceptions : Test := do
+  let text := threeItems
+  let ⟨_, list, first, _, _⟩ ← ListItems.of text
+  let editPos := (text.find "October").offset + "October"
+  let prev := #[blockTrace list "10:00"] ++ childTraces list (list.children.flatMap (·.flatten)) #[]
+  result "error recovery in an intermediate state" do
+    let recovered := text.replace "in October." "{note}"
+    let some top := (← parseTopLevelBlocks recovered 0)[0]? | failHere "no block"
+    assertTrue (top.isOfKind nullKind) "error recovery doesn't give a null node"
+    assertBEq none (← checkUnwaited #[text, recovered, text] editPos prev list #[first])
+  result "the list starts elsewhere in an intermediate state" do
+    assertBEq none
+      (← checkUnwaited #[text, "Moss.\n\n" ++ text, text] editPos prev list #[first])
+  let text := ": Elm\n\n  It sheds.\n\n: Oak\n\n  It grows.\n\n  It sheds in October.\n"
+  let some dl := (← outline text)[0]? | failHere "no description list"
+  let some grows := (dl.children[1]?.bind (·.children[0]?)) | failHere "no paragraph"
+  let some elm := dl.children[0]? | failHere "no first item"
+  let editPos := (text.find "October").offset + "October"
+  let prev := #[blockTrace dl "10:00"] ++ childTraces dl (dl.children.flatMap (·.flatten)) #[]
+  let typed := text.replace "October" "Octobers"
+  result "an item whose term differs in an intermediate state" do
+    let renamed := typed.replace ": Oak" ": Ash"
+    assertBEq none (← checkUnwaited #[text, renamed, typed] editPos prev dl #[grows])
+    assertTrue (← checkUnwaited #[text, renamed, typed] editPos prev dl #[elm]).isSome
+      "a violation"
+  result "an item whose term is the same in every state" do
+    assertTrue (← checkUnwaited #[text, typed, typed] editPos prev dl #[grows]).isSome
+      "a violation"
+  -- A space typed before the third item's marker makes the item a list in the second item.
+  let text := "* Oaks grow.\n\n  * Moss spreads.\n\n  * Leaves fall.\n"
+  let some list := (← outline text)[0]? | failHere "no list"
+  let some moss := (list.children[0]?.bind (·.children[1]?)).bind (·.children[0]?)
+    | failHere "no inner list"
+  let editPos := (text.find "  * Leaves").offset
+  let prev := #[blockTrace list "10:00"] ++ childTraces list (list.children.flatMap (·.flatten)) #[]
+  let added := text.replace "  * Leaves" "  * Ferns uncurl.\n\n  * Leaves"
+  result "an item that takes in the text after it in an intermediate state" do
+    let indented := text.replace "  * Leaves" "   * Leaves"
+    assertBEq none (← checkUnwaited #[text, indented, added] editPos prev list #[moss])
+    assertTrue (← checkUnwaited #[text, added] editPos prev list #[moss]).isSome "a violation"
+
+/--
+Tests that the reuse oracle's rule for edit sequences that the fuzzer didn't wait between finds an
+item only inside its list in each state. When the edited item is a top-level block of its own in a
+state, the paragraph before the edit in it isn't required. When the item before it is, that item
+isn't required.
+-/
+@[test]
+def reuseOracleUnwaitedParentPath : Test := do
+  let text := "* Oaks grow.\n\n* Elms grow.\n\n* Moss spreads.\n\n  Ferns uncurl in October.\n"
+  let some list := (← outline text)[0]? | failHere "no list"
+  let (some middle, some last) := (list.children[1]?, list.children[2]?) | failHere "no items"
+  let some moss := last.children[0]? | failHere "no paragraph"
+  let editPos := (text.find "October").offset + "October"
+  let children := list.children.flatMap (·.flatten)
+  let prev := #[blockTrace list "10:00"] ++ childTraces list children #[]
+  let blocks ← parseTopLevelBlocks text 0
+  let some top := blocks[0]? | failHere "no block"
+  -- The list without one of its items, whose place is taken by an item node without a position,
+  -- and the item as a top-level block of its own.
+  let apart (b : BlockOutline) : IO (Array Syntax) := do
+    let some item := (nodesInside top).find? fun n => syntaxStart? n == some b.startPos
+      | throw <| .userError "no syntax of the item"
+    let shorter := Id.run <| top.replaceM fun s =>
+      if s.getKind == item.getKind && s.getPos? == item.getPos? then
+        some (mkNode item.getKind #[])
+      else none
+    return #[shorter, item]
+  let check (again : BlockOutline) (states : Array (Array Syntax)) :=
+    let after := #[blockTrace list "10:01"] ++ childTraces list children #[again]
+    reuseViolation? text (blockOutlines prev) editPos false prev after (states := states)
+  result "the edited item is apart from the list in a state" do
+    assertTrue (check moss #[blocks, blocks]).isSome "a violation"
+    assertBEq none (check moss #[blocks, ← apart last, blocks])
+  result "the item before it is apart from the list in a state" do
+    assertTrue (check middle #[blocks, blocks]).isSome "a violation"
+    assertBEq none (check middle #[blocks, ← apart middle, blocks])
 
 /-! # The Semantic Oracle -/
 
