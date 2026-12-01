@@ -31,7 +31,14 @@ structure Context where
   /-- Whether an HTML {lit}`form` element is open. -/
   inForm : Bool := false
 
-/-- The elements that end the scope of an open link. -/
+/--
+The elements that end the scope of an open link.
+
+A browser's parser keeps a link that is inside one of these elements, even when another link is
+open around the element. See
+[the standard](https://html.spec.whatwg.org/multipage/parsing.html#the-list-of-active-formatting-elements)
+for more information.
+-/
 def endsLinkScope : String → Bool
   | "applet" | "object" | "marquee" | "template" | "td" | "th" | "caption" => true
   | _ => false
@@ -39,13 +46,19 @@ def endsLinkScope : String → Bool
 /--
 The HTML elements that end the scope of an open button.
 
-See https://html.spec.whatwg.org/multipage/parsing.html#has-an-element-in-scope.
+See [the standard](https://html.spec.whatwg.org/multipage/parsing.html#has-an-element-in-scope)
+for more information.
 -/
 def endsButtonScope : String → Bool
   | "applet" | "caption" | "html" | "table" | "td" | "th" | "marquee" | "object" | "template" => true
   | _ => false
 
-/-- The elements whose start tags close an open paragraph. -/
+/--
+The elements whose start tags close an open paragraph.
+
+See [the standard](https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inbody) for more
+information.
+-/
 def closesParagraph : String → Bool
   | "address" | "article" | "aside" | "blockquote" | "center" | "details" | "dialog" | "dir"
   | "div" | "dl" | "fieldset" | "figcaption" | "figure" | "footer" | "header" | "hgroup" | "main"
