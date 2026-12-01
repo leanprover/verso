@@ -81,6 +81,11 @@ def repaired (html : Html) : String :=
 } ==
   "<form><p><span data-verso-former=\"form\">inner</span></p></form>"
 
+#test_guard repaired html%{
+  <form><template><form action="/a"><div><form action="/b">inner</form></div></form></template></form>
+} ==
+  "<form><template><form action=\"/a\"><div><form action=\"/b\">inner</form></div></form></template></form>"
+
 /- Scopes -/
 
 #test_guard repaired html%{

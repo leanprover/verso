@@ -28,8 +28,15 @@ structure Context where
   inButton : Bool := false
   /-- Whether an HTML {lit}`p` element is open. -/
   inParagraph : Bool := false
-  /-- Whether an HTML {lit}`form` element is open. -/
+  /--
+  Whether an HTML {lit}`form` element is open. This is always {lean}`false` inside a
+  {lit}`template`, where a browser's parser keeps nested forms. See
+  [the standard](https://html.spec.whatwg.org/multipage/parsing.html#form-element-pointer) for more
+  information.
+  -/
   inForm : Bool := false
+  /-- Whether an HTML {lit}`template` element is open. -/
+  inTemplate : Bool := false
 
 /--
 The elements that end the scope of an open link.
@@ -134,11 +141,13 @@ def Context.enter (context : Context) (tag : String) (attrs : Array (String × S
   let children := { context with elementNamespace := childrenNamespace, parent := some tag }
   if context.elementNamespace == .html then
     let endsScope := endsButtonScope tag
+    let inTemplate := tag == "template" || context.inTemplate
     { children with
+      inTemplate
       inLink := tag == "a" || context.inLink && !endsLinkScope tag
       inButton := tag == "button" || context.inButton && !endsScope
       inParagraph := tag == "p" || context.inParagraph && !endsScope && tag != "button"
-      inForm := tag == "form" || context.inForm && tag != "template" }
+      inForm := !inTemplate && (tag == "form" || context.inForm) }
   -- An SVG or MathML element with HTML children ends the same scopes as `table` does.
   else if childrenNamespace == .html then { children with inButton := false, inParagraph := false }
   else children

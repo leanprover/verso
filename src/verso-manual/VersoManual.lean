@@ -550,10 +550,6 @@ def page (toc : List Html.Toc)
     (extraHead := config.extraHead |>.push extraHead)
     (extraContents := config.extraContents)
 
-def relativizeLinks (html : Html) : Html :=
-    -- Make all absolute URLS be relative to the site root, because that'll make them `<base>`-relative
-    Html.relativize #[] html
-
 open Verso.Output.Html in
 def renderPage (config : Config) (html : Html) : IO String := do
   -- The policy pass comes last so that it sees every script that ends up on the page.
