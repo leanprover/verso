@@ -18,7 +18,7 @@ public import VersoBlog.Template
 public import VersoBlog.Generate
 public import VersoTutorial.Basic
 import Verso.Output.Html.KaTeX
-import Verso.Output.Html.Nesting
+import Verso.Output.Html.Page
 
 public section
 
@@ -211,8 +211,7 @@ def EmitM.writeHtmlFile (path : System.FilePath) (content : Html) : EmitM Unit :
   if (← readThe EmitContext).config.verbose then
     IO.println s!"Writing {path}"
   let policy := (← readThe EmitContext).config.contentSecurityPolicy
-  let content ← IO.ofExcept <| Output.Html.ContentSecurityPolicy.apply policy <|
-    Output.Html.repairNesting <| Hoist.postprocess content
+  let content ← IO.ofExcept <| Output.Html.finalizePage (some policy) content
   IO.FS.writeFile path <| doctype ++ "\n" ++ content.render
 
 def LocalToC.ofPage (path : Path) (text : Part Blog.Page) : EmitM LocalToC := do

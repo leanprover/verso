@@ -14,7 +14,7 @@ public import Verso.Output.Html
 public import Verso.Output.Html.CssVars
 public import Verso.Output.Html.KaTeX
 public import Verso.Output.Html.ElasticLunr
-import Verso.Output.Html.Nesting
+import Verso.Output.Html.Page
 public import Verso.Doc.Lsp
 public import Verso.Doc.Elab
 public import Verso.FS
@@ -29,7 +29,7 @@ public import VersoManual.Basic
 public import VersoManual.TeX
 public import VersoManual.TeX.Config
 public import VersoManual.Html
-public import VersoManual.Html.Hoist
+public import Verso.Output.Html.Hoist
 public import VersoManual.Html.Config
 public import VersoManual.Html.Features
 public import VersoManual.Html.Style
@@ -557,8 +557,8 @@ def relativizeLinks (html : Html) : Html :=
 open Verso.Output.Html in
 def renderPage (config : Config) (html : Html) : IO String := do
   -- The policy pass comes last so that it sees every script that ends up on the page.
-  let html ← IO.ofExcept <| ContentSecurityPolicy.apply config.contentSecurityPolicy <|
-    repairNesting <| Hoist.postprocess <| relativizeLinks html
+  let html ← IO.ofExcept <| finalizePage (some config.contentSecurityPolicy) html
+    (relativizeLinks := some Path.root)
   pure html.render
 
 

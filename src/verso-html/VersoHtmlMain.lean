@@ -10,7 +10,7 @@ public import Verso.Code.Highlighted.WebAssets
 public import Verso.Output.Html.CssVars
 import Verso.Output.Html.ContentSecurityPolicy
 import Verso.Output.Html.KaTeX
-import Verso.Output.Html.Nesting
+import Verso.Output.Html.Page
 
 public section
 
@@ -100,7 +100,7 @@ def emitMod (root : Dir) (outDir: System.FilePath) (mod : LitMod) : EmitM Unit :
   modify ({ · with hlState := st })
 
   let contents := page (toString mod.name) siteRoot headContents mod.name root htmlId? body
-  let contents ← IO.ofExcept <| ContentSecurityPolicy.apply {} <| repairNesting contents
+  let contents ← IO.ofExcept <| finalizePage (some {}) contents
 
   let outFile := mod.name.components.map (·.toString) |>.foldl (init := outDir) (· / ·)
 
@@ -151,7 +151,7 @@ def emitSearchResultsPage (outDir : System.FilePath) : IO Unit := do
       </body>
     </html>
   }
-  let pageHtml ← IO.ofExcept <| ContentSecurityPolicy.apply {} <| repairNesting pageHtml
+  let pageHtml ← IO.ofExcept <| finalizePage (some {}) pageHtml
   IO.FS.createDirAll (outDir / "search")
   IO.FS.writeFile (outDir / "search" / "index.html") <| "<!DOCTYPE html>\n" ++ pageHtml.render
 

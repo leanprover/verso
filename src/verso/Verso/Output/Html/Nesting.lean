@@ -100,7 +100,7 @@ def replacement? (context : Context) (tag : String) : Option String :=
   if misplacedInTable then some "span"
   else if tag == "a" && context.inLink then some "span"
   else if tag == "button" && context.inButton then some "span"
-  else if closesParagraph tag && context.inParagraph then some "span"
+  else if context.inParagraph && closesParagraph tag then some "span"
   else if tag == "form" && context.inForm then some "div"
   else none
 
@@ -130,20 +130,18 @@ def formerAttributes (tag : String) (attrs : Array (String × String)) : Array (
 
 /-- The context of the children of an element that is emitted with the lowercase tag {name}`tag`. -/
 def Context.enter (context : Context) (tag : String) (attrs : Array (String × String)) : Context :=
-  let elementNamespace := context.elementNamespace
-  let childNamespace := childNamespace elementNamespace tag attrs
-  let context := { context with elementNamespace := childNamespace, parent := some tag }
-  match elementNamespace, childNamespace with
-  | .html, _ =>
-    let endsButtonScope := endsButtonScope tag
-    { context with
+  let childrenNamespace := childNamespace context.elementNamespace tag attrs
+  let children := { context with elementNamespace := childrenNamespace, parent := some tag }
+  if context.elementNamespace == .html then
+    let endsScope := endsButtonScope tag
+    { children with
       inLink := tag == "a" || context.inLink && !endsLinkScope tag
-      inButton := tag == "button" || context.inButton && !endsButtonScope
-      inParagraph := tag == "p" || context.inParagraph && !endsButtonScope && tag != "button"
+      inButton := tag == "button" || context.inButton && !endsScope
+      inParagraph := tag == "p" || context.inParagraph && !endsScope && tag != "button"
       inForm := tag == "form" || context.inForm && tag != "template" }
   -- An SVG or MathML element with HTML children ends the same scopes as `table` does.
-  | _, .html => { context with inButton := false, inParagraph := false }
-  | _, _ => context
+  else if childrenNamespace == .html then { children with inButton := false, inParagraph := false }
+  else children
 
 end Nesting
 
