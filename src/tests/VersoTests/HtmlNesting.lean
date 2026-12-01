@@ -47,6 +47,23 @@ def repaired (html : Html) : String :=
 } ==
   "<p><button type=\"button\"><div class=\"icon\">Copy</div></button></p>"
 
+/- Rows and cells outside of their tables -/
+
+#test_guard repaired html%{
+  <table><tbody><td>cell</td></tbody></table>
+} ==
+  "<table><tbody><td>cell</td></tbody></table>"
+
+#test_guard repaired html%{
+  <tr><td>cell</td></tr>
+} ==
+  "<tr><td>cell</td></tr>"
+
+#test_guard repaired html%{
+  <div><tr><td>cell</td></tr></div>
+} ==
+  "<div><span data-verso-former=\"tr\"><span data-verso-former=\"td\">cell</span></span></div>"
+
 /- Buttons and forms -/
 
 #test_guard repaired html%{

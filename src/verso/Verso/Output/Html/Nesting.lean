@@ -20,8 +20,8 @@ namespace Nesting
 structure Context where
   /-- The namespace of an element at this position. -/
   elementNamespace : Namespace := .html
-  /-- The lowercase tag of the parent element. -/
-  parent : String := ""
+  /-- The lowercase tag of the parent element, if there is one. -/
+  parent : Option String := none
   /-- Whether an HTML {lit}`a` element is open. -/
   inLink : Bool := false
   /-- Whether an HTML {lit}`button` element is open. -/
@@ -68,10 +68,14 @@ def closesParagraph : String → Bool
   | _ => false
 
 /--
-Whether {name}`tag` is a part of a table that a browser's parser doesn't keep in an element with
-the tag {name}`parent`.
+Whether a browser's parser moves or drops an element with the tag {name}`tag` because its parent
+has the tag {name}`parent`.
+
+This applies to the elements that belong at a particular place in a table: {lit}`caption`,
+{lit}`colgroup`, {lit}`col`, {lit}`thead`, {lit}`tbody`, {lit}`tfoot`, {lit}`tr`, {lit}`td`, and
+{lit}`th`. Each of them is kept directly inside a {lit}`template`.
 -/
-def isMisplacedTablePart (tag parent : String) : Bool :=
+def isMisplacedInTable (tag parent : String) : Bool :=
   parent != "template" &&
   match tag with
   | "caption" | "colgroup" | "thead" | "tbody" | "tfoot" => parent != "table"
@@ -80,7 +84,10 @@ def isMisplacedTablePart (tag parent : String) : Bool :=
     match parent with
     | "table" | "thead" | "tbody" | "tfoot" => false
     | _ => true
-  | "td" | "th" => parent != "tr"
+  | "td" | "th" =>
+    match parent with
+    | "tr" | "table" | "thead" | "tbody" | "tfoot" => false
+    | _ => true
   | _ => false
 
 /--
@@ -88,7 +95,9 @@ The tag that replaces an HTML element with the lowercase tag {name}`tag` in the 
 {name}`context`, if a browser's parser would restructure the tree at the element's start tag.
 -/
 def replacement? (context : Context) (tag : String) : Option String :=
-  if isMisplacedTablePart tag context.parent then some "span"
+  let misplacedInTable :=
+    if let some parent := context.parent then isMisplacedInTable tag parent else false
+  if misplacedInTable then some "span"
   else if tag == "a" && context.inLink then some "span"
   else if tag == "button" && context.inButton then some "span"
   else if closesParagraph tag && context.inParagraph then some "span"
@@ -123,7 +132,7 @@ def formerAttributes (tag : String) (attrs : Array (String × String)) : Array (
 def Context.enter (context : Context) (tag : String) (attrs : Array (String × String)) : Context :=
   let elementNamespace := context.elementNamespace
   let childNamespace := childNamespace elementNamespace tag attrs
-  let context := { context with elementNamespace := childNamespace, parent := tag }
+  let context := { context with elementNamespace := childNamespace, parent := some tag }
   match elementNamespace, childNamespace with
   | .html, _ =>
     let endsButtonScope := endsButtonScope tag
