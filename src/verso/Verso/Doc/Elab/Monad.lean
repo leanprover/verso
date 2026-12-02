@@ -20,6 +20,7 @@ public import Verso.Doc.ArgParse
 public import Verso.Doc.Elab.InlineString
 meta import Verso.Doc.Elab.InlineString
 public import Verso.Doc.Elab.Basic
+import Verso.Doc.Elab.Chunks
 import Verso.Doc.Elab.ExpanderAttribute
 public import Verso.Doc.Name
 import Verso.Doc.DocName
@@ -404,6 +405,7 @@ public def PartElabM.nextBlockDefinitionName : PartElabM Name := do
       Give its `DocElabContext` a `docConstName`."
   return blockDefinitionName docConstName (← incrementBlockIndex)
 
+open Chunks in
 /--
 Elaborates {name}`value` against the type {name}`typeSyntax`, and adds it to the environment as the
 compiled definition {name}`name`. Returns whether the definition was added.
@@ -438,6 +440,7 @@ def compileDefinition (typeSyntax : Term) (name : Name) (value : Term) (skipIfEr
       unless fvars.isEmpty do
         let refs := MessageData.joinSep (fvars.map (m!"`{mkFVar ·}`")).toList ", "
         throwError m!"Can't refer to a local variable here (reference to {refs})."
+      valueExpr ← chunkLargeArrays isContentType chunkThreshold name valueExpr
       let decl := Declaration.defnDecl {
         name,
         levelParams,
