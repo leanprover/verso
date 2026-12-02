@@ -11,6 +11,7 @@ public meta import SubVerso.Highlighting.Export
 import Verso.Doc
 public import Verso.Doc.Elab
 public meta import Verso.Doc.Elab.Monad
+public meta import Verso.Doc.Elab.Chunks
 import Verso.Doc.Concrete.InlineString
 public import Verso.Doc.Concrete.Environment
 import Verso.Doc.Lsp
@@ -439,6 +440,35 @@ private meta def runVersoBlock (block : VersoBlock) : Command.CommandElabM Unit 
   let name ← runPartElabInEnv PartElabM.nextBlockDefinitionName
   runPartElabInEnv <| elabTopLevelBlock name block
 
+/--
+{lit}`chunked_document% e` elaborates {lit}`e` and moves the large arrays in the result into
+auxiliary definitions. The result must be an application of {name}`VersoDoc.mk`; otherwise, an
+error is thrown. The {lit}`#doc` command uses this term as the body of the definition of the
+document.
+-/
+scoped syntax (name := chunkedDocument) "chunked_document% " term : term
+
+open Term in
+/--
+Elaborates {lit}`chunked_document% e` and chunks the large arrays in the result.
+
+The chunked arrays are those in the result's argument for {name}`VersoDoc.construct` whose element
+type satisfies {name}`Chunks.isDocumentElementType`. A result with unassigned metavariables is
+returned without chunks.
+-/
+@[term_elab chunkedDocument]
+public meta def elabChunkedDocument : TermElab := fun stx expectedType? => do
+  let `(chunked_document% $e) := stx | throwUnsupportedSyntax
+  let value ← instantiateMVars (← withSynthesize <| elabTermEnsuringType e expectedType?)
+  if value.hasMVar then return value
+  let .app (.app (.app (.const ``VersoDoc.mk us) genre) construct) data := value
+    | throwError "Expected an application of `VersoDoc.mk`, but got{indentExpr value}"
+  let some name ← getDeclName?
+    | throwError "`chunked_document%` is used outside the value of a definition"
+  let construct ← Chunks.chunkLargeArrays Chunks.isDocumentElementType Chunks.chunkThreshold name
+    construct
+  return mkApp3 (.const ``VersoDoc.mk us) genre construct data
+
 open PartElabM in
 /--
 Finishes the document: closes its parts, checks its links and footnotes, and defines the document
@@ -457,7 +487,7 @@ private meta def finishDoc : Command.CommandElabM Unit:= do
   let doc ← Command.runTermElabM fun _ => finished.toVersoDoc versoEnv.genreSyntax versoEnv.ctx versoEnv.docState versoEnv.partState
 
   let ty ← ``(VersoDoc $versoEnv.genreSyntax)
-  Command.elabCommand (← `(public def $n : $ty := $doc))
+  Command.elabCommand (← `(public def $n : $ty := chunked_document% $doc))
 
 end Verso.Doc.Concrete
 
