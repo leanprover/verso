@@ -9,14 +9,14 @@ import Errata
 import Plausible
 import VersoManual.Html
 import all VersoTests.SerializationGenerators
-import all VersoManual.Html.Hoist
+import all Verso.Output.Html.Hoist
 public meta import Verso.Output.Html
 public meta import VersoManual.Html
 
 namespace Verso.Tests.HtmlHoist
 
 open Verso.Output
-open Verso.Genre.Manual.Html.Hoist
+open Verso.Output.Html.Hoist
 open Errata
 open Plausible Gen Arbitrary
 

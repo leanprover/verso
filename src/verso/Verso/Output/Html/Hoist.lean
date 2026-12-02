@@ -10,7 +10,7 @@ public import Verso.Output.Html
 
 set_option doc.verso true
 
-namespace Verso.Genre.Manual.Html.Hoist
+namespace Verso.Output.Html.Hoist
 
 open Std
 open Verso.Output
@@ -25,7 +25,9 @@ def generatedWrapperAttr := "data-verso-generated-wrapper"
 
 /-- The side of a barrier on which hoisted content is emitted. -/
 public inductive Direction where
+  /-- Hoisted content is emitted immediately before the barrier. -/
   | before
+  /-- Hoisted content is emitted immediately after the barrier. -/
   | after
 deriving DecidableEq, Repr
 
@@ -230,5 +232,3 @@ completed.
 -/
 public def postprocess (html : Output.Html) : Output.Html :=
   cleanup <| runST fun _ => (rewrite html).run {}
-
-end Verso.Genre.Manual.Html.Hoist

@@ -10,7 +10,7 @@ public import Verso.Doc.ArgParse
 public import Verso.Doc.Elab.Monad
 public import Verso.Code
 public import VersoManual.Basic
-public import VersoManual.Html.Hoist
+public import Verso.Output.Html.Hoist
 public meta import Verso.Doc.Elab.Inline
 meta import Verso.Doc.Elab.InlineString
 meta import MultiVerso.Slug
@@ -21,7 +21,7 @@ namespace Verso.Genre.Manual
 
 open Lean Elab
 open Verso ArgParse Doc Elab Genre.Manual Html Code Highlighted.WebAssets
-open Verso.Genre.Manual.Html
+open Verso.Output.Html
 open SubVerso.Highlighting Highlighted
 
 def Marginalia.css := r#"

@@ -7,6 +7,7 @@ module
 public import Lean.Data.Html
 public import Lean.Data.Json.FromToJson
 import Verso.Output.Html.Entities
+import Verso.Output.Html.Namespace
 import VersoUtil.Base64
 import VersoUtil.Hash
 
@@ -254,29 +255,6 @@ def scriptOrigin? (src : String) : Option Source :=
       authoritySource? none (authorityOf (src.drop 2))
     else none
 
-def attribute? (attrs : Array (String × String)) (name : String) : Option String :=
-  attrs.find? (·.1.toLower == name) |>.map (·.2)
-
-inductive ScriptNamespace where
-  | html | svg | math
-deriving BEq
-
--- The children of foreign integration points are parsed as HTML. An SVG child of MathML
--- annotation-xml also enters the SVG namespace regardless of the annotation's encoding.
-def childNamespace (ns : ScriptNamespace) (tag : String) (attrs : Array (String × String)) :
-    ScriptNamespace :=
-  match ns with
-  | .html =>
-    if tag == "svg" then .svg else if tag == "math" then .math else .html
-  | .svg =>
-    if #["foreignobject", "desc", "title"].contains tag then .html else .svg
-  | .math =>
-    if #["mi", "mo", "mn", "ms", "mtext"].contains tag then .html
-    else if tag == "annotation-xml" &&
-        (attribute? attrs "encoding").any
-          (fun value => #["text/html", "application/xhtml+xml"].contains value.toLower) then .html
-    else .math
-
 -- https://mimesniff.spec.whatwg.org/#javascript-mime-type
 def isJavaScriptMimeType (type : String) : Bool :=
   #["application/ecmascript", "application/javascript", "application/x-ecmascript",
@@ -398,7 +376,7 @@ def shadowContents? : Html → Option Html
 /--
 Collects browser-processed scripts in the structured HTML tree.
 -/
-partial def Scripts.visit (scripts : Scripts) (ns : ScriptNamespace) (inMathAnnotation := false) : Html → Except String Scripts
+partial def Scripts.visit (scripts : Scripts) (ns : Namespace) (inMathAnnotation := false) : Html → Except String Scripts
   | .seq hs => hs.foldlM (init := scripts) (fun s h => s.visit ns inMathAnnotation h)
   | .element tag attrs children =>
     let tag := tag.toLower
@@ -427,6 +405,8 @@ partial def Scripts.visit (scripts : Scripts) (ns : ScriptNamespace) (inMathAnno
         else pure scripts
     else if ns == .html && isInertContainer tag then pure scripts
     else
+      -- An SVG child of MathML annotation-xml enters the SVG namespace regardless of the
+      -- annotation's encoding.
       let current := if inMathAnnotation && tag == "svg" then .svg else ns
       if current == .html && canHostShadowRoot tag then
         visitShadowHostChildren scripts children

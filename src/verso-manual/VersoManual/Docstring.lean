@@ -18,7 +18,7 @@ public import Std.Data.HashSet
 
 public import VersoManual.Basic
 public import VersoManual.HighlightedCode
-public import VersoManual.Html.Hoist
+public import Verso.Output.Html.Hoist
 public import VersoManual.Index
 public import VersoManual.Markdown
 public meta import VersoManual.Markdown
@@ -56,7 +56,7 @@ open Verso.Doc.Elab.PartElabM
 open Verso.Code
 open Verso.ArgParse
 open Verso.Code.Highlighted.WebAssets
-open Verso.Genre.Manual.Html
+open Verso.Output.Html (Hoist.barrier)
 open Lean.Doc (CodeView)
 
 open SubVerso.Highlighting
