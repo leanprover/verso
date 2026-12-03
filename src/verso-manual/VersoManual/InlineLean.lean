@@ -374,6 +374,7 @@ meta def elabLeanTerm [Literal k]
   -- Async elab is turned off to make sure that info trees and messages are available when highlighting
   withoutAsync do
     let stx ← parseStrLitAsCategory `term term
+    EmbeddedLeanSyntax.save stx
     let (value?, tree, messages) ←
       elabTermCollectingMessages elaborator ref stx type? universes? act
     saveAndReportMessages config.name config.error term messages
@@ -423,6 +424,7 @@ meta def elabCommands [Literal k] (config : LeanBlockConfig) (str : TSyntax k)
       let pmctx := { env := cmdState.env, options := scope.opts, currNamespace := scope.currNamespace, openDecls := scope.openDecls }
       let (cmd, ps', messages) := Parser.parseCommand ictx pmctx pstate cmdState.messages
       cmds := cmds.push cmd
+      EmbeddedLeanSyntax.save cmd
       pstate := ps'
       cmdState := { cmdState with messages := messages }
 

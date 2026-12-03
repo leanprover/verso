@@ -18,6 +18,7 @@ public import VersoBlog.Theme
 public import VersoBlog.Traverse
 public import Verso.Doc.ArgParse
 public import Verso.Doc.Lsp
+public meta import Verso.Doc.SemanticTokens.EmbeddedSyntax
 public import Verso.Doc.Suggestion
 public import Verso.Hover
 public import Verso.WithoutAsync
@@ -428,6 +429,7 @@ meta def leanInit : CodeBlockExpanderOf LeanInitBlockConfig
   | config , str => withTraceNode `Elab.Verso.block.lean (fun _ => pure m!"leanInit") <| do
     let context := Parser.mkInputContext (← parserInputString str) (← getFileName)
     let (header, state, msgs) ← Parser.parseHeader context
+    EmbeddedLeanSyntax.save header
     if !header.raw[0].isNone then
       throwErrorAt header "Modules not yet supported here"
     for imp in header.raw[2].getArgs do
@@ -471,6 +473,8 @@ meta def lean : CodeBlockExpanderOf LeanBlockConfig
       IO.processCommands context { state with pos := startPos, leadingStartPos? := none } { commandState with messages.unreported := {} }
     for t in s.commandState.infoState.trees do
       pushInfoTree t
+    for cmd in s.commands do
+      EmbeddedLeanSyntax.save cmd
 
     if config.error then
       if s.commandState.messages.hasErrors then
@@ -618,7 +622,9 @@ private meta def leanInlineImpl : RoleExpanderOf LeanInlineConfig
         setEnv env
         match Parser.runParserCategory env `term altStr (← getFileName) with
         | .error e => throwErrorAt str e
-        | .ok stx => withOptions (fun _ => opts) <| runWithOpenDecls scopes <| runWithVariables scopes fun _ => do
+        | .ok stx =>
+          EmbeddedLeanSyntax.save stx
+          withOptions (fun _ => opts) <| runWithOpenDecls scopes <| runWithVariables scopes fun _ => do
           let (newMsgs, type, tree) ← do
             let initMsgs ← Core.getMessageLog
             try
