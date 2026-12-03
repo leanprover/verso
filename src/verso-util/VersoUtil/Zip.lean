@@ -419,10 +419,14 @@ def buildZip [Monad m] [MonadState ByteArray m] (files : Array (String × ByteAr
 public def zip (files : Array (String × ByteArray)) (method : CompressionMethod := .deflate) : ByteArray :=
   StateT.run (m := Id) (buildZip (files.map fun (x, y) => (x, y, method))) ByteArray.empty |>.2
 
-public def zipToFile (path : System.FilePath) (files : Array (String × ByteArray)) (method : CompressionMethod := .deflate) : IO Unit := do
-  let files := files.map fun (x, y) => (x, y, method)
+/-- Writes ZIP entries in the given order using each entry's compression method. -/
+public def zipEntriesToFile (path : System.FilePath)
+    (files : Array (String × ByteArray × CompressionMethod)) : IO Unit := do
   let ((), zipData) ← (buildZip files : StateRefT ByteArray IO Unit).run ByteArray.empty
   IO.FS.writeBinFile path zipData
+
+public def zipToFile (path : System.FilePath) (files : Array (String × ByteArray)) (method : CompressionMethod := .deflate) : IO Unit :=
+  zipEntriesToFile path (files.map fun (name, data) => (name, data, method))
 
 public def zipToHandle (handle : IO.FS.Handle) (files : Array (String × ByteArray)) (method : CompressionMethod := .deflate) : IO Unit := do
   let files := files.map fun (x, y) => (x, y, method)
