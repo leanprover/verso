@@ -7,6 +7,7 @@ module
 public import Verso.Doc
 public import Verso.Doc.ArgParse
 public import Verso.Doc.Elab.Monad
+public import Verso.Doc.SemanticTokens.EmbeddedSyntax
 import Verso.Instances
 
 import Illuminate
@@ -150,6 +151,7 @@ public def elabAndStoreDiagram [Verso.Literal k] (str : TSyntax k)
     (scope : {α : Type} → TermElabM α → TermElabM α := fun act => act) :
     DocElabM (String × Float) := do
   let stx ← parseStrLitAsCategory `term str
+  EmbeddedLeanSyntax.save stx
   if stx.isMissing then
     return ("", 0)
   scope (evalDiagramImpl str.raw stx)

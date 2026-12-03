@@ -16,6 +16,9 @@ import Verso.Doc.Elab.Monad
 import Lean.DocString.Syntax
 public meta import Verso.Hover
 public meta import Verso.Doc.PointOfInterest
+meta import Verso.Doc.SemanticTokens
+meta import Verso.Doc.SemanticTokens.EmbeddedSyntax
+public meta import Lean.Server.FileWorker.SemanticHighlighting
 public meta import Verso.Doc.Name
 public meta import Verso.Doc.Concrete.Environment
 public meta import VersoUtil.InfoTree
@@ -23,7 +26,7 @@ public meta import VersoUtil.InfoTree
 namespace Verso.Lsp
 
 open Verso.Doc.Elab (DocListInfo DocRefInfo TOC)
-open Verso.Doc (PointOfInterest)
+open Verso.Doc (PointOfInterest EmbeddedLeanSyntax addSemanticTokens)
 open Verso.Hover
 open Lean.Doc
 open Lean.Doc.Parser
@@ -698,6 +701,58 @@ meta def handleHover (params : HoverParams) (prev : RequestTask (Option Hover)) 
       | some _, none => false
       | some r1, some r2 => rangeContains r1 r2
 
+open Lean Server FileWorker in
+/--
+The syntax-based semantic tokens of the embedded Lean code in `env` that overlaps the range from
+`beginPos` to `endPos?`.
+-/
+meta def embeddedLeanTokens (text : FileMap) (beginPos : String.Pos.Raw)
+    (endPos? : Option String.Pos.Raw) (env : Environment) : Array LeanSemanticToken :=
+  EmbeddedLeanSyntax.collected env |>.foldl (init := #[]) fun toks stx =>
+    match stx.getRange? with
+    | some r =>
+      if beginPos < r.stop && endPos?.all (r.start < ·) then
+        toks ++ collectSyntaxBasedSemanticTokens text stx
+      else toks
+    | none => toks
+
+open Lean Server Lsp in
+/--
+Adds Verso's semantic tokens to `response`, the response of Lean's semantic token handler for the
+range from `beginPos` to `endPos?`.
+-/
+meta def addVersoSemanticTokens (text : FileMap) (beginPos : String.Pos.Raw)
+    (endPos? : Option String.Pos.Raw) (snaps : List Snapshots.Snapshot)
+    (response : SemanticTokens) : SemanticTokens :=
+  match snaps.getLast? with
+  | none => response
+  | some snap =>
+    let toks := embeddedLeanTokens text beginPos endPos? snap.env
+    addSemanticTokens text beginPos endPos? toks response
+
+open Lean Server Lsp FileWorker RequestM in
+/-- Adds Verso's semantic tokens to the response of Lean's handler for a full request. -/
+meta def handleSemanticTokensFull (_ : SemanticTokensParams) (prev : LspResponse SemanticTokens)
+    (st : SemanticTokensState) : RequestM (LspResponse SemanticTokens × SemanticTokensState) := do
+  let doc ← readDoc
+  let (snaps, _, _) ← doc.cmdSnaps.getFinishedPrefix
+  let response := addVersoSemanticTokens doc.meta.text 0 none snaps prev.response
+  return ({ prev with response }, st)
+
+open Lean Server Lsp RequestM in
+/-- Adds Verso's semantic tokens to the response of Lean's handler for a range request. -/
+meta def handleSemanticTokensRange (p : SemanticTokensRangeParams)
+    (prev : RequestTask SemanticTokens) : RequestM (RequestTask SemanticTokens) := do
+  let doc ← readDoc
+  let text := doc.meta.text
+  let beginPos := text.lspPosToUtf8Pos p.range.start
+  let endPos := text.lspPosToUtf8Pos p.range.end
+  let snaps := doc.cmdSnaps.waitUntil (·.endPos ≥ endPos)
+  bindTaskCheap prev fun
+    | .error e => throw e
+    | .ok prev => mapTaskCostly snaps fun (snaps, _) =>
+      pure <| addVersoSemanticTokens text beginPos endPos snaps prev
+
 section handlers
 
 open Lean Server Lsp
@@ -710,5 +765,9 @@ meta initialize
   chainLspRequestHandler "textDocument/documentSymbol" DocumentSymbolParams DocumentSymbolResult handleSyms
   chainLspRequestHandler "textDocument/foldingRange" FoldingRangeParams (Array FoldingRange) handleFolding
   chainLspRequestHandler "textDocument/hover" HoverParams (Option Hover) handleHover
+  chainLspRequestHandler "textDocument/semanticTokens/range" SemanticTokensRangeParams
+    SemanticTokens handleSemanticTokensRange
+  chainStatefulLspRequestHandler "textDocument/semanticTokens/full" SemanticTokensParams
+    SemanticTokens FileWorker.SemanticTokensState handleSemanticTokensFull (fun _ => pure ())
 
 end handlers
