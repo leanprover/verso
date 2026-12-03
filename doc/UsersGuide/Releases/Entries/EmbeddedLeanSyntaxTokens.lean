@@ -17,7 +17,7 @@ release_note
   version := ⟨4, 37, 0⟩
   breaking := false
   tag := "embedded-lean-syntax-tokens"
-  prs := []
+  prs := [1137]
 
 #doc (Manual) "Keywords in Embedded Lean Code" =>
 
