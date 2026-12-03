@@ -68,6 +68,7 @@ meta def signature : CodeBlockExpanderOf SignatureConfig
     let col? := (← getRef).getPos? |>.map (← getFileMap).utf8PosToLspPos |>.map (·.character)
 
     let stx ← parseStrLitAsCategory `signature_spec str
+    EmbeddedLeanSyntax.save stx
 
     let `(signature_spec|$[$kw]? $name:declId $sig:declSig) := stx
       | throwError m!"Didn't understand parsed signature: {indentD stx}"
