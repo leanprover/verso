@@ -239,7 +239,7 @@ private partial def attr (str : Array MD4Lean.AttrText) : String :=
 
 private partial def mdTextString : MD4Lean.Text → String
   | .normal s => s
-  | .nullchar | .img .. | .latexMath .. | .latexMathDisplay .. | .br .. | .softbr .. =>  ""
+  | .nullchar | .img .. | .latexMath .. | .latexMathDisplay .. | .br .. | .softbr .. | .html .. =>  ""
   | .code s => s.toList |> String.join
   | .a _ _ _ txt | .em txt | .strong txt | .wikiLink _ txt | .u txt | .del txt => txt.map mdTextString |>.toList |> String.join
   | .entity e => decodeEntity? e |>.getD e -- leave invalid entities alone
@@ -259,6 +259,7 @@ private partial def mdText : MD4Lean.Text → Except String (Inline g)
   | .wikiLink .. => throw "Wiki-style links not supported"
   | .u .. => throw "Underline not supported"
   | .del .. => throw "Strikethrough not supported"
+  | .html .. => throw "Literal HTML in Markdown not supported"
 end
 
 private partial def mdBlock : MD4Lean.Block → Except String (Block g)
