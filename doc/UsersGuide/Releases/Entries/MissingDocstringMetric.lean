@@ -15,7 +15,7 @@ release_note
   version := ⟨4, 37, 0⟩
   breaking := false
   tag := "missing-docstring-metric"
-  prs := []
+  prs := [1136]
 
 #doc (Manual) "Metrics for Missing Docstrings" =>
 
