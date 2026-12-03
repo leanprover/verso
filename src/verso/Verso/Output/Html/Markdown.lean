@@ -69,6 +69,7 @@ mutual
     | .code c => html%{<code>{String.join c.toList}</code>}
     | .latexMath xs => html%{<code class="math inline">{String.join xs.toList}</code>}
     | .latexMathDisplay xs => html%{<code class="math display">{String.join xs.toList}</code>}
+    | .html s => .text s
 
   /-- Renders a sequence of inline Markdown elements. -/
   public partial def texts (xs : Array MD4Lean.Text) : Html :=
@@ -77,7 +78,7 @@ mutual
   /-- Extracts the plain text from inline Markdown elements, such as for an image's alt text. -/
   public partial def plain (xs : Array MD4Lean.Text) : String :=
     xs.foldl (init := "") fun s => fun
-      | .normal t | .softbr t => s ++ t
+      | .normal t | .softbr t | .html t => s ++ t
       | .entity e => s ++ (decodeEntity? e |>.getD e)
       | .code c | .latexMath c | .latexMathDisplay c => s ++ String.join c.toList
       | .em ys | .strong ys | .del ys | .u ys | .wikiLink _ ys | .a _ _ _ ys | .img _ _ ys =>

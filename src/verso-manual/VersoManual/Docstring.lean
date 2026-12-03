@@ -99,8 +99,7 @@ end Verso.ArgParse
 
 open Verso.Code in
 private meta def renderTaggedInMeta (code : Lean.Widget.CodeWithInfos) : MetaM Highlighted := do
-  let hlCtx ← mkHighlightingContext
-  (renderTagged none code : ReaderT SubVerso.Highlighting.Context MetaM _) hlCtx
+  highlightCodeWithInfos (← mkHighlightingContext) code
 
 namespace Verso.Genre.Manual.Block.Docstring
 
