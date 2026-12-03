@@ -109,6 +109,7 @@ partial def inlineFromMarkdown [Monad m] [MonadQuotation m] [AddMessageContext m
   | .entity ent => throwError s!"Unsupported entity {ent} in parsed Markdown"
   | .img .. => throwError s!"Unexpected image in parsed Markdown"
   | .wikiLink .. => throwError s!"Unexpected wiki-style link in parsed Markdown"
+  | .html .. => throwError "Unexpected literal HTML in parsed Markdown"
 
 partial def inlineFromMarkdown' : Text → Except String (Doc.Inline g)
   | .normal str | .br str | .softbr str => pure <| .text str
@@ -124,6 +125,7 @@ partial def inlineFromMarkdown' : Text → Except String (Doc.Inline g)
   | .entity ent => .error s!"Unsupported entity {ent} in parsed Markdown"
   | .img .. => .error s!"Unexpected image in parsed Markdown"
   | .wikiLink .. => .error s!"Unexpected wiki-style link in parsed Markdown"
+  | .html .. => .error "Unexpected literal HTML in parsed Markdown"
 
 instance [Monad m] [MonadError m] : MonadError (MDT m b i) where
   throw ex := fun _ρ _σ => throw ex
@@ -236,6 +238,7 @@ partial def stringFromMarkdownText : Text → Except String String
   | .entity ent => .error s!"Unsupported entity {ent} in parsed Markdown"
   | .img .. => .error s!"Unexpected image in parsed Markdown"
   | .wikiLink .. => .error s!"Unexpected wiki-style link in parsed Markdown"
+  | .html .. => .error "Unexpected literal HTML in parsed Markdown"
 where
   joinArrM (x : Except String (Array String)) : Except String String :=
     return String.join (← x).toList

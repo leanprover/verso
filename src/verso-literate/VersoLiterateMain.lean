@@ -250,7 +250,7 @@ code. Instead, {name}`relocateDocMessages` re-attaches them to the highlighted c
 handlers produce.
 -/
 structure DocMessage where
-  message : Message
+  message : AliasedMessage
   /-- The start of the message in the source file. -/
   start : String.Pos.Raw
   /-- The end of the message in the source file. -/
@@ -275,15 +275,15 @@ where
     else acc
 
 /-- Splits a command's messages into those positioned inside one of its doc comments and the rest. -/
-def splitDocMessages (text : FileMap) (stx : Syntax) (msgs : Array Message) :
-    Array DocMessage × Array Message := Id.run do
+def splitDocMessages (text : FileMap) (stx : Syntax) (msgs : Array AliasedMessage) :
+    Array DocMessage × Array AliasedMessage := Id.run do
   let ranges := docCommentRanges stx
   if ranges.isEmpty then return (#[], msgs)
   let mut inDoc := #[]
   let mut rest := #[]
   for msg in msgs do
-    let start := text.ofPosition msg.pos
-    let stop := msg.endPos.map text.ofPosition |>.getD start
+    let start := text.ofPosition msg.message.pos
+    let stop := msg.message.endPos.map text.ofPosition |>.getD start
     if let some (b, e) := ranges.find? fun (b, e) => b ≤ start && stop ≤ e then
       inDoc := inDoc.push ⟨msg, start, stop, b, e⟩
     else
@@ -371,8 +371,8 @@ def relocateDocMessages (docMsgs : Array DocMessage) (hl : Highlighted) : Highli
       let e := b + code
       if b ≤ dm.start && dm.stop ≤ e then
         spans := spans.push (dm.start.byteIdx - b.byteIdx, dm.stop.byteIdx - b.byteIdx,
-          .ofSeverity dm.message.severity,
-          ← messageContents dm.message)
+          .ofSeverity dm.message.message.severity,
+          ← messageContents dm.message.message |>.run dm.message.aliases)
         break
       offset := e
   if spans.isEmpty then return hl
@@ -390,17 +390,22 @@ open Verso.Code in
 Highlights a sequence of syntaxes, each with its own info tree. Typically used for highlighting a
 module, where each command has its own corresponding tree.
 
-The work of constructing the alias table is performed once, with all the trees together.
+Each command has its own alias table. Section variables that several commands elaborate share their
+variable IDs across those commands.
 -/
 partial def highlightFrontendResult' (result : Compat.Frontend.FrontendResult)
     (suppressNamespaces : List Name := []) :
     TermElabM (Array (Array Code)) := do
-  let trees' := result.items.flatMap (·.info |>.toArray)
-  let infoTable : InfoTable := .ofInfoTrees trees'
-  let modrefs := Lean.Server.findModuleRefs (← getFileMap) trees'
-  let ids := build modrefs
+  let fileMap ← getFileMap
+  let env ← getEnv
+  let itemTrees : Array (Array AliasedInfoTree) := Id.run <| StateT.run' (s := ({} : BinderIds)) do
+    result.items.mapM fun item => do
+      let trees := item.info.toArray
+      let aliasedEnv ← AliasedEnv.ofTrees fileMap env trees
+      return trees.map fun tree => { tree, aliasedEnv }
+  let infoTable : InfoTable := .ofInfoTrees itemTrees.flatten
 
-  let ctx ← mkHighlightingContext (ids := ids) (definitionsPossible := true)
+  let ctx ← mkHighlightingContext (definitionsPossible := true)
     (suppressNamespaces := sortSuppress suppressNamespaces)
 
   let mut code : Array (Array Code) := #[]
@@ -408,19 +413,21 @@ partial def highlightFrontendResult' (result : Compat.Frontend.FrontendResult)
   let ((), headerSt) ← highlight' #[] result.headerSyntax true |>.run ctx |>.run infoTable |>.run (← HighlightState.ofMessages result.headerSyntax #[])
   code := code.push #[.highlighted <| Highlighted.fromOutput headerSt.output]
 
-  let text ← getFileMap
-  for cmd in result.items do
+  for cmd in result.items, trees in itemTrees do
     -- Messages positioned inside doc comments are re-attached to the rendered docstring's code
     -- rather than to the command's own tokens. See `DocMessage`.
-    let (docMsgs, cmdMsgs) := splitDocMessages text cmd.commandSyntax (Compat.messageLogArray cmd.messages)
+    let aliases := trees[0]?.map (·.aliasedEnv.aliases) |>.getD {}
+    let msgs := Compat.messageLogArray cmd.messages |>.map fun message => ({ message, aliases } : AliasedMessage)
+    let (docMsgs, cmdMsgs) := splitDocMessages fileMap cmd.commandSyntax msgs
     let st ← HighlightState.ofMessages cmd.commandSyntax cmdMsgs
-    let (hl, _) ← go cmd docMsgs |>.run ctx |>.run infoTable |>.run st
+    let (hl, _) ← go cmd trees docMsgs |>.run ctx |>.run infoTable |>.run st
     code := code.push hl
 
   return code
 where
 
-  go (res : Compat.Frontend.FrontendItem) (docMsgs : Array DocMessage) : HighlightM (Array Code) := do
+  go (res : Compat.Frontend.FrontendItem) (trees : Array AliasedInfoTree) (docMsgs : Array DocMessage) :
+      HighlightM (Array Code) := do
     if res.info.size > 1 then panic! s!"Command {res.commandSyntax.getKind} has {res.info.size} info trees, expected at most 1"
     let stx ←
       if let some t := res.info[0]? then
@@ -441,7 +448,7 @@ where
           if let some doc := Markdown.parse stx[1][0].getAtomVal then
             return #[.markdownModDoc doc]
 
-    highlight' (Option.map (#[·]) res.info[0]? |>.getD #[]) stx true
+    highlight' trees stx true
     let hl ← modifyGet fun (st : HighlightState) => (Highlighted.fromOutput st.output, {st with output := []})
     let hl ← hl.substM (m := HighlightM) fun str => do
       if str.endsWith "▲" then
@@ -605,7 +612,7 @@ where
       let s := Markdown.attrText src
       if isRelativeImagePath s then #[s] else #[]
     | .a _ _ _ xs | .em xs | .strong xs | .del xs | .u xs | .wikiLink _ xs => collectTexts xs
-    | .normal _ | .nullchar | .br _ | .softbr _ | .code _ | .entity _ | .latexMath _ | .latexMathDisplay _ => #[]
+    | .normal _ | .nullchar | .br _ | .softbr _ | .code _ | .entity _ | .latexMath _ | .latexMathDisplay _ | .html _ => #[]
 
   collectTexts (xs : Array Text) : Array String :=
     xs.foldl (fun acc t => acc ++ collectText t) #[]
