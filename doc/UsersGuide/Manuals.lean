@@ -19,7 +19,7 @@ htmlSplit := .never
 %%%
 
 Verso's {name}`Manual` genre can be used to write reference manuals, textbooks, or other book-like documents.
-It supports generating both HTML and PDFs via LaTeX, but the PDF support is relatively immature and untested compared to the HTML support.
+It can generate HTML, EPUB, and LaTeX for PDF builds.
 
 {docstring Manual}
 
@@ -54,6 +54,20 @@ Use {name}`HtmlAssets.combine` to combine multiple assets.
 {docstring Manual.HtmlAssets.combine}
 
 :::
+
+# EPUB Output
+%%%
+tag := "manual-epub"
+%%%
+
+Pass `--with-epub` to a manual's executable to write `book.epub` in its output directory.
+For an EPUB-only build, also pass `--without-html-multi` and `--without-html-single`.
+Use `--epub-language` to set a language tag such as `en-GB` or `fr`. The default is `en`.
+
+Each top-level section gets its own chapter file.
+EPUB uses its own stylesheet and omits the site's scripts, search interface, and code popups.
+The exporter reads local images from the manual's extra files and uses alternate text for remote images.
+Custom extensions should emit structured HTML. The exporter writes raw HTML strings as text.
 
 # Content Security Policy
 %%%

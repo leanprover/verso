@@ -242,6 +242,8 @@ public def HighlightHtmlM.VisibleProofStates.isVisible : HighlightHtmlM.VisibleP
   | .states xs, b, e => (b, e) ∈ xs
 
 public structure HighlightHtmlM.Options where
+  /-- Include proof-state controls and diagnostic popups in the rendered code. -/
+  interactive : Bool := true
   inlineProofStates : Bool := true
   visibleProofStates : VisibleProofStates := .none
   collapseGoals : CollapseGoals := .subsequent
@@ -608,8 +610,10 @@ public defmethod Highlighted.Goal.toHtml (exprHtml : expr → HighlightHtmlM g H
           <span class="prefix">{goalPrefix}</span><span class="type">{← exprHtml conclusion}</span>
         </span>
       }
-    let collapsePolicy := (← options).collapseGoals
+    let opts ← options
     let id ← uniqueId
+
+    let collapsePolicy := opts.collapseGoals
     pure html%{
       <span class="goal">
         { match name with
@@ -617,14 +621,22 @@ public defmethod Highlighted.Goal.toHtml (exprHtml : expr → HighlightHtmlM g H
              {hypsHtml}
              {conclHtml}
             }
-          | some n => html%{
+          | some n =>
+            if opts.interactive then html%{
               <span class="labeled-case" {...openAttr collapsePolicy index}>
                 <label class="case-label">
                   <input type="checkbox" id={id} {...openAttr collapsePolicy index}/>
                   <span for={id} class="goal-name">{n}</span>
                 </label>
-               {hypsHtml}
-               {conclHtml}
+                {hypsHtml}
+                {conclHtml}
+              </span>
+            }
+            else html%{
+              <span class="labeled-case">
+                <span class="case-label">{n}</span>
+                {hypsHtml}
+                {conclHtml}
               </span>
             }
         }
@@ -719,8 +731,11 @@ public partial defmethod Highlighted.normalize : Highlighted → Highlighted
 public partial defmethod Highlighted.toHtml : Highlighted → HighlightHtmlM g Html
   | .token t => t.toHtml
   | .text str | .unparsed str => pure html%{<span class="inter-text">{str}</span>}
-  | .span infos hl =>
-    if let some cls := spanClass infos then do
+  | .span infos hl => do
+    unless (← options).interactive do
+      return ← toHtml hl
+
+    if let some cls := spanClass infos then
       -- A span around a single token shares the token's extent, so the token's documentation
       -- and extra link targets become part of the span's hover, which shows all of the
       -- content for that extent in one place.
@@ -745,8 +760,9 @@ public partial defmethod Highlighted.toHtml : Highlighted → HighlightHtmlM g H
       panic! "No highlights!"
       --toHtml hl
   | .tactics info startPos endPos hl => do
-    if (← options).inlineProofStates then
-      let visibleStates := (← options).visibleProofStates
+    let opts ← options
+    if opts.interactive && opts.inlineProofStates then
+      let visibleStates := opts.visibleProofStates
       let checkedAttr :=
         if visibleStates.isVisible startPos endPos then #[("checked", "checked")] else #[]
       let id ← uniqueId (base := s!"tactic-state-{hash info}-{startPos}-{endPos}")
@@ -765,6 +781,9 @@ public partial defmethod Highlighted.toHtml : Highlighted → HighlightHtmlM g H
     else
       toHtml hl
   | .point s info => do
+    unless (← options).interactive do
+      return .empty
+
     let info ← info.toHtml [] 10 toHtml
     return html%{
       <span class={"verso-message " ++ s.«class»}>{info}</span>

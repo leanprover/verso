@@ -28,6 +28,7 @@ public import MultiVerso
 public import VersoManual.Basic
 public import VersoManual.TeX
 public import VersoManual.TeX.Config
+import VersoManual.Epub
 public import VersoManual.Html
 public import Verso.Output.Html.Hoist
 public import VersoManual.Html.Config
@@ -250,6 +251,10 @@ structure OutputConfig where
   emitTeX : Bool := false
   emitHtmlSingle : EmitHtml := .no
   emitHtmlMulti : EmitHtml := .immediately
+  /-- Write an EPUB alongside the other requested formats. -/
+  emitEpub : Bool := false
+  /-- Language tag for the EPUB metadata and chapters. -/
+  epubLanguage : String := "en"
   wordCount : Option System.FilePath := none
   draft : Bool := false
   /-- Be verbose while generating output -/
@@ -1026,6 +1031,10 @@ where
       | .error e => throw (↑ e)
     | ("--without-html-multi"::more) => opts { cfg with emitHtmlMulti := .no } more
 
+    | ("--with-epub"::more) => opts { cfg with emitEpub := true } more
+    | ("--without-epub"::more) => opts { cfg with emitEpub := false } more
+    | ("--epub-language"::language::more) => opts { cfg with epubLanguage := language } more
+
     | ("--with-word-count"::more) =>
       match requireFilename "--with-word-count" more with
       | .ok file more' _ => opts { cfg with wordCount := some file } more'
@@ -1055,6 +1064,16 @@ where
 
       emitHtml cfg.emitHtmlSingle .single cfg text traverseHtmlSingle emitHtmlSingle
       emitHtml cfg.emitHtmlMulti .multi cfg text traverseHtmlMulti emitHtmlMulti
+
+      if cfg.emitEpub then
+        let output := cfg.destination / "book.epub"
+        if cfg.verbose then
+          IO.println s!"Saving {output}"
+
+        let (part, state) ← traverseHtmlSingle cfg text
+        let remotes ← updateRemotes false cfg.remoteConfigFile (if cfg.verbose then IO.println else fun _ => pure ())
+        (Epub.write output cfg.epubLanguage (cfg.extraFiles ++ cfg.extraFilesHtml) part state
+          (cfg.linkTargets state remotes)).run remotes
 
       if let some wcFile := cfg.wordCount then
         if cfg.verbose then
