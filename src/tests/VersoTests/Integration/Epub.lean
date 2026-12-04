@@ -6,6 +6,7 @@ module
 
 public import VersoManual
 public meta import VersoManual
+meta import Illuminate
 import Errata
 
 namespace Verso.Integration.Epub
@@ -33,6 +34,10 @@ See {ref "nested"}[the next section] and {ref "title"}[the title page].
 [Download the handout](./notes/handout%20one.txt?download=1).
 
 [View the square](/images/square.svg#square).
+
+```diagram (cssWidth := "10em")
+Illuminate.Diagram.rect 30 20
+```
 
 ```lean
 def twice (n : Nat) : Nat :=
@@ -121,6 +126,7 @@ private def checkBook : IO Unit := IO.FS.withTempDir fun destination => do
   expectText opf "href=\"asset-1.svg\" media-type=\"image/svg+xml\""
   expectText opf "href=\"asset-2.txt\" media-type=\"text/plain\" fallback=\"fallback-1\""
   expectText opf "<itemref idref=\"asset-1\" linear=\"no\"/>"
+  expectText opf "href=\"asset-3.svg\" media-type=\"image/svg+xml\""
 
   let nav ← readEntry book "EPUB/nav.xhtml"
   expectText nav "epub:type=\"toc\""
@@ -134,11 +140,13 @@ private def checkBook : IO Unit := IO.FS.withTempDir fun destination => do
   expectText first "src=\"asset-1.svg#square\""
   expectText first "href=\"asset-2.txt\""
   expectText first "href=\"asset-1.svg#square\""
+  expectText first "<img src=\"asset-3.svg\" alt=\"Diagram\"/>"
   expectText first "<pre><code class=\"hl lean block\""
   expectText first "\n  <"
   expectText (← readEntry book "EPUB/asset-1.svg") "<rect"
   expectText (← readEntry book "EPUB/asset-2.txt") "A handout."
   expectText (← readEntry book "EPUB/asset-2.txt.xhtml") "<pre>A handout."
+  expectText (← readEntry book "EPUB/asset-3.svg") "<svg xmlns=\"http://www.w3.org/2000/svg\""
 
   let second ← readEntry book "EPUB/chapter-2.xhtml"
   expectText second "id=\"nested\""

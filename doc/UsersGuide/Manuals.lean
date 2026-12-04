@@ -69,6 +69,7 @@ EPUB uses its own stylesheet and omits the site's scripts, search interface, and
 The exporter packages local images and links to text, PDF, and ZIP files from the manual's extra files.
 It ignores URL queries on local assets and reports an error for unresolved local links.
 Remote images use their alternate text.
+Diagram blocks render as SVG images that work offline.
 Custom extensions should emit structured HTML. The exporter writes raw HTML strings as text.
 
 # Content Security Policy

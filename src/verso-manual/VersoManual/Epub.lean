@@ -91,6 +91,13 @@ private structure Asset where
   contents : ByteArray
   linkTitle : Option String := none
 
+private inductive AssetKey where
+  | file (path : String)
+  | diagram (svg : String)
+deriving BEq, Hashable
+
+private abbrev Assets := HashMap AssetKey Asset
+
 private def mediaType (ext : String) : Option String :=
   match ext with
   | "png" => some "image/png"
@@ -150,7 +157,7 @@ private def assetContents (files : List (System.FilePath × String)) (state : Tr
 
 /-- Assigns one archive path to each referenced local asset. -/
 private def addAsset (files : List (System.FilePath × String)) (state : TraverseState)
-    (urlPath : String) (image : Bool) : StateT (HashMap String Asset) IO String := do
+    (urlPath : String) (image : Bool) : StateT Assets IO String := do
   let path ← assetPath urlPath
   let ext := ((System.FilePath.mk path).extension.getD "").toLower
   let some mime := mediaType ext | throw <| IO.userError s!"Unsupported EPUB asset type: {urlPath}"
@@ -158,18 +165,28 @@ private def addAsset (files : List (System.FilePath × String)) (state : Travers
     throw <| IO.userError s!"Expected an EPUB image: {urlPath}"
 
   let name := (System.FilePath.mk path).fileName.getD path
-  let asset ← if let some asset := (← get)[path]? then pure asset else do
+  let key := AssetKey.file path
+  let asset ← if let some asset := (← get)[key]? then pure asset else do
     let contents ← assetContents files state path
-    pure { path := s!"asset-{(← get : HashMap String Asset).size + 1}.{ext}", mime, contents }
+    pure { path := s!"asset-{(← get : Assets).size + 1}.{ext}", mime, contents }
 
   let asset := if image then asset else { asset with linkTitle := some name }
-  modify (·.insert path asset)
+  modify (·.insert key asset)
   return asset.path
+
+/-- Packages the SVG emitted by the Manual diagram block. -/
+private def addDiagram (svg : String) : StateT Assets IO String := do
+  let key := AssetKey.diagram svg
+  if let some asset := (← get)[key]? then return asset.path
+
+  let path := s!"asset-{(← get : Assets).size + 1}.svg"
+  modify (·.insert key { path, mime := "image/svg+xml", contents := svg.toByteArray })
+  return path
 
 /-- Resolves links to either a chapter or a packaged asset. -/
 private def link (files : List (System.FilePath × String)) (state : TraverseState)
     (anchors : HashMap String String) (chapter url : String) :
-    StateT (HashMap String Asset) IO String := do
+    StateT Assets IO String := do
   if url.startsWith "//" then return "https:" ++ url
   if isExternal url then return url
 
@@ -186,7 +203,7 @@ private def link (files : List (System.FilePath × String)) (state : TraverseSta
   return (← addAsset files state path false) ++ fragment
 
 private def chapterBody (files : List (System.FilePath × String)) (state : TraverseState)
-    (anchors : HashMap String String) (chapter : Chapter) : StateT (HashMap String Asset) IO Html :=
+    (anchors : HashMap String String) (chapter : Chapter) : StateT Assets IO Html :=
   chapter.body.rewritePostM fun
     | h@(.element "a" attrs _) => do
       let some url := getAttr attrs "href" | return h
@@ -202,6 +219,11 @@ private def chapterBody (files : List (System.FilePath × String)) (state : Trav
       let path ← addAsset files state path true
       let src := if path.endsWith ".svg" then path ++ fragment else path
       return h.setAttribute "src" src |>.setAttribute "alt" alt
+    | h@(.element "div" attrs (.raw svg)) => do
+      if !hasClass attrs "diagram" || !svg.startsWith "<svg " then return h
+
+      let src ← addDiagram svg
+      return .element "div" attrs (element "img" #[("src", src), ("alt", "Diagram")])
     | h => pure h
 
 private def navigation (language : String) (chapters : Array Chapter) : Html :=
@@ -283,6 +305,8 @@ private def css : String :=
   "pre { white-space: pre-wrap; overflow-wrap: break-word; }
 code { font-family: monospace; }
 img { max-width: 100%; height: auto; }
+.diagram { max-width: 100%; }
+.diagram img { width: 100%; }
 .goal, .case-label, .hypothesis, .conclusion { display: block; }
 .hypothesis .colon::after { content: ' '; }
 .interaction .command::before { content: '$ '; }
