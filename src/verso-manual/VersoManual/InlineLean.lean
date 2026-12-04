@@ -118,7 +118,9 @@ meta instance : FromArgs LeanInlineConfig m := ⟨LeanInlineConfig.parse⟩
 end Config
 
 
-open Verso.Genre.Manual.InlineLean.Scopes (getScopes setScopes runWithOpenDecls runWithVariables)
+open Verso.Genre.Manual.InlineLean.Scopes
+  (getScopes setScopes getBinderIds setBinderIds runWithOpenDecls runWithVariables
+    runWithVariablesAndBinders)
 
 private meta def abbrevFirstLine (width : Nat) (str : String) : String :=
   let str := str.trimAsciiStart
@@ -169,20 +171,33 @@ meta def reportMessages {m} [Monad m] [MonadLog m] [MonadError m]
       logMessage {msg with isSilent := msg.isSilent || msg.severity != .error}
 
 /--
-Saves the messages of Lean code in a document under the code's name and reports them.
+Highlights the messages of Lean code that `leanOutput` blocks show, which are those that are not
+silent.
 
-The messages that are not silent are saved under `name?`, where `leanOutput` blocks find them. All
+`binderIds` and `trees` are those that the code is highlighted with, and the environment is the
+code's. The highlighted messages show the variable IDs of the highlighted code.
+-/
+meta def highlightOutputs (messages : MessageLog) (binderIds : BinderIds)
+    (trees : Array (Option InfoTree)) : DocElabM (List Highlighted.Message) := do
+  let shown := messages.toArray.filter (!·.isSilent)
+  (← aliasMessages binderIds trees shown).toList.mapM fun am => do
+    let head := if am.message.caption != "" then am.message.caption ++ ":\n" else ""
+    let msg ← highlightMessage am.message (aliases? := some am.aliases)
+    pure { msg with contents := .append #[.text head, msg.contents] }
+
+/--
+Saves the highlighted messages of Lean code in a document under the code's name and reports the
+messages.
+
+The highlighted messages `outputs` are saved under `name?`, where `leanOutput` blocks find them. All
 messages are then reported as `reportMessages` describes.
 -/
 meta def saveAndReportMessages
-    (name? : Option Name) (errorExpected : Bool) (blame : Syntax) (messages : MessageLog) :
+    (name? : Option Name) (errorExpected : Bool) (blame : Syntax) (messages : MessageLog)
+    (outputs : List Highlighted.Message) :
     DocElabM Unit := do
   if let some name := name? then
-    let msgs ← messages.toList.filter (!·.isSilent) |>.mapM fun (msg : Message) => do
-      let head := if msg.caption != "" then msg.caption ++ ":\n" else ""
-      let msg ← highlightMessage msg
-      pure { msg with contents := .append #[.text head, msg.contents] }
-    saveOutputs name msgs
+    saveOutputs name outputs
   reportMessages errorExpected blame messages
 
 def reconstructHighlight (docReconst : DocReconstruction g) (key : Export.Key) :=
@@ -294,11 +309,21 @@ with `elaborator` and `stx`.
 This is the main entry point to be used when elaborating inline terms and goals. It ensures that the
 current namespace and open declarations are in effect, that the saved tree's context records them,
 and that the section variables are elaborated at the right time and passed to `act`. The tree is
-pushed onto the document's info trees and is also returned so it can be used for highlighting.
+pushed onto the document's info trees.
+
+The returned tree is for highlighting. It also contains the binders of the section variables, so
+that highlighting with the document's binder IDs identifies them with the `variable` command's
+variables.
 -/
 meta def elabInlineLean (elaborator : Name) (stx : Syntax) (act : Array Expr → TermElabM α) :
-    TermElabM (α × InfoTree) :=
-  runWithOpenDecls <| withInlineLeanInfoTree elaborator stx <| runWithVariables act
+    TermElabM (α × InfoTree) := do
+  let ((result, binders), tree) ←
+    runWithOpenDecls <| withInlineLeanInfoTree elaborator stx <| runWithVariablesAndBinders act
+  let tree :=
+    match tree with
+    | .context ctx (.node info children) => .context ctx (.node info (binders ++ children))
+    | tree => tree
+  return (result, tree)
 
 /--
 Elaborates the term `stx` and applies `act` to the resulting expression, collecting the messages.
@@ -377,9 +402,12 @@ meta def elabLeanTerm [Literal k]
     EmbeddedLeanSyntax.save stx
     let (value?, tree, messages) ←
       elabTermCollectingMessages elaborator ref stx type? universes? act
-    saveAndReportMessages config.name config.error term messages
+    let binderIds ← getBinderIds
+    let outputs ←
+      if config.name.isSome then highlightOutputs messages binderIds #[some tree] else pure []
+    saveAndReportMessages config.name config.error term messages outputs
     let shown := messages.toArray.filter (!·.isSilent)
-    let hls ← highlight stx shown (PersistentArray.empty.push tree)
+    let (hls, _) ← highlightWithBinderIds binderIds stx shown (PersistentArray.empty.push tree)
     pure (value?, hls)
 
 meta def elabCommands [Literal k] (config : LeanBlockConfig) (str : TSyntax k)
@@ -460,6 +488,7 @@ meta def elabCommands [Literal k] (config : LeanBlockConfig) (str : TSyntax k)
         logErrorAt blame m!"Expected at least {minCmds} commands, but got {nonTerm.size} commands."
 
     let origEnv ← getEnv
+    let binderIds ← getBinderIds
     try
       setEnv cmdState.env
       setScopes cmdState.scopes
@@ -471,17 +500,22 @@ meta def elabCommands [Literal k] (config : LeanBlockConfig) (str : TSyntax k)
 
 
       let nonSilentMsgs := cmdState.messages.toArray.filter (!·.isSilent)
-      -- One batched highlighting pass shares caches between the whole block's commands.
-      let hlArr ← highlightMany cmds nonSilentMsgs cmdTrees
+      -- One batched highlighting pass shares caches between the whole block's commands. The binder
+      -- IDs of earlier blocks give section variables the IDs of their `variable` commands.
+      let (hlArr, binderIds') ← highlightManyWithBinderIds binderIds cmds nonSilentMsgs cmdTrees
         (includeUnparsed := true) (startPos? := some startPos)
+      setBinderIds binderIds'
       let hls := hlArr.foldl (· ++ ·) Highlighted.empty
 
       toHighlightedLeanContent config.show hls str
     finally
+      let outputs ←
+        if config.name.isSome then highlightOutputs cmdState.messages binderIds cmdTrees
+        else pure []
       if !config.keep then
         setEnv origEnv
 
-      saveAndReportMessages config.name config.error str cmdState.messages
+      saveAndReportMessages config.name config.error str cmdState.messages outputs
 
 where
   runCommand (act : Command.CommandElabM Unit) (stx : Syntax)
