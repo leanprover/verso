@@ -12,10 +12,11 @@ set_option doc.verso true
 /-!
 The fuzzer's oracles, which decide whether a fuzz run has failed. The semantic oracle compares the
 re-elaborating server's observations with those of a cold elaboration of the same text. The reuse
-oracle fails when the trace class `Elab.Verso.blocks` reports that a top-level block before the
-reuse oracle's bound was elaborated again. The language server oracle compares the responses to LSP
-requests with the surface document. The liveness oracle fails when the watchdog of an execution
-stops it.
+oracle fails when a new trace record of the trace class `Elab.Verso.blocks`, which gives a top-level
+block's outline and the time when it was elaborated, shows that a block of
+{lit}`requiredReusedBlocks` was elaborated again. The language server oracle compares the responses
+to LSP requests with the surface document. The liveness oracle fails when the watchdog of an
+execution stops it.
 -/
 
 namespace VersoGen.Fuzz
@@ -119,32 +120,43 @@ public def commandStart (blocks : Array BlockOutline) (editPos : String.Pos.Raw)
   (blocks.filterMap (·.range?) |>.map (·.start) |>.filter (· < editPos)).max?.getD 0
 
 /--
-The top-level block outlines described by the `Elab.Verso.blocks` messages in {name}`diags` that
-{name}`prev` doesn't contain.
+The top-level blocks of the outlines {name}`before` that the server must reuse after an edit whose
+first change is at {name}`editPos`: those with a range that end before {name}`editPos`.
+
+{name}`oneEdit` is true for an edit sequence of one LSP edit, after which the server elaborates the
+new document right after the old one. Otherwise, the server may elaborate an intermediate state that
+joins the block at {name}`commandStart` to the text after it, as an unclosed code block extends over
+an inserted line break, so that block is left out.
 -/
-def blocksElaboratedAgain (prev diags : Array TextDiagnostic) : Array BlockOutline :=
-  diags.filter (fun d => isBlocksTrace d && !prev.contains d) |>.flatMap (parseBlocksTrace ·.text)
+public def requiredReusedBlocks (before : Array BlockOutline) (editPos : String.Pos.Raw)
+    (oneEdit : Bool) : Array BlockOutline :=
+  -- The server reuses a block that ends before the edit even when the block's command changes,
+  -- since the whitespace of the command after its block isn't part of the block's syntax.
+  before.filter fun b => b.range?.isSome && b.stopPos < editPos &&
+    (oneEdit || b.startPos < commandStart before editPos)
 
 /--
-Applies the reuse oracle after an edit sequence, describing the violation if there is one.
+Applies the reuse oracle after an edit sequence or one of its LSP edits, describing the violation if
+there is one.
 
-A violation is a top-level block that was elaborated again and starts before the reuse oracle's
-bound. The bound is the earlier of {name}`commandStart` at {name}`editPos` in the block outlines
-{name}`before` and {name}`after` the sequence.
+A violation is a block of {name}`requiredReusedBlocks` with the range of a block that a new trace
+record reports: one that is in {name}`diags`, the diagnostics after the edit, and not in
+{name}`prev`, those before it. {name}`before` are the top-level block outlines before the edit, and
+{name}`text` is the text after it.
 -/
-public def reuseViolation? (text : String) (before after : Array BlockOutline)
-    (editPos : String.Pos.Raw) (prev diags : Array TextDiagnostic) : Option String :=
-  let bound := min (commandStart before editPos) (commandStart after editPos)
-  let early := blocksElaboratedAgain prev diags |>.filterMap (·.range?) |>.filter (·.start < bound)
+public def reuseViolation? (text : String) (before : Array BlockOutline) (editPos : String.Pos.Raw)
+    (oneEdit : Bool) (prev diags : Array TextDiagnostic) : Option String :=
+  let required := requiredReusedBlocks before editPos oneEdit
+  let early := blocksElaboratedAgain prev diags |>.filter fun b =>
+    required.any fun r => r.startPos == b.startPos && r.stopPos == b.stopPos
   if early.isEmpty then none
   else
     let fileMap := FileMap.ofString text
     let lineCol (p : Lean.Position) := s!"{p.line}:{p.column}"
-    let starts := early.map (lineCol ·.startPosition)
-    some s!"top-level blocks at {starts.toList} were elaborated again, but they start before the \
-      reuse oracle's bound at {lineCol (fileMap.toPosition bound)}. The bound is the start of the \
-      last top-level block that starts before {lineCol (fileMap.toPosition editPos)}, the first \
-      position that the edit sequence changed."
+    let starts := early.map (lineCol <| fileMap.toPosition ·.startPos)
+    some s!"top-level blocks at {starts.toList} were elaborated again, although the reuse oracle \
+      requires them to be reused: they end before {lineCol (fileMap.toPosition editPos)}, the \
+      first position that the edit changed."
 
 /--
 The step that an execution is at, for the verbose output and the liveness report. Edit sequences and
@@ -159,7 +171,10 @@ public inductive Step where
   | opening
   /-- Sending LSP edit {name}`edit` of the {name}`count` LSP edits of an edit sequence. -/
   | sending (sequence edit count : Nat)
-  /-- Waiting for the diagnostics after LSP edit {name}`edit`, which isn't the sequence's last. -/
+  /--
+  Waiting for the diagnostics after LSP edit {name}`edit`, which isn't the sequence's last. The LSP
+  edits of the reuse fault ({lit}`InjectedFault.reuse`) are sent at this step too.
+  -/
   | waiting (sequence edit count : Nat)
   /--
   Waiting for the diagnostics after the last LSP edit of edit sequence {name}`sequence`. The reuse
@@ -232,7 +247,14 @@ public inductive Failure where
   -/
   | semantic (sequence state : Nat) (atEnd : Bool) (text : String) (coldText? : Option String)
       (edits : Array Lsp.TextEdit) (differences : Array Difference)
-  /-- A top-level block that starts before the reuse oracle's bound was elaborated again. -/
+  /--
+  Blocks of {name}`requiredReusedBlocks` were elaborated again after edit sequence {name}`sequence`
+  or after one of its LSP edits.
+
+  {name}`detail` names the LSP edit when the reuse oracle found the violation by checking a single
+  LSP edit. It gives the lines and columns of the blocks' starts and of the first position that the
+  edit sequence or the LSP edit changed.
+  -/
   | reuse (sequence : Nat) (detail : String)
   /-- The responses to LSP requests disagree with the surface document after the edit sequence. -/
   | languageServer (sequence : Nat) (report : String)

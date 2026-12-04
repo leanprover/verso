@@ -324,15 +324,26 @@ public def command? (name : String) : Option CommandSpec := p.commands.find? (·
 def role? (name : String) : Option RoleSpec := p.roles.find? (·.name == name)
 
 /--
-Whether an inline is valid. Links and roles contain only text, emphasis, bold and inline code, and
-emphasis and bold don't nest in themselves.
+Whether a text inline's line breaks are valid: each line that they separate isn't empty and doesn't
+start or end with a space.
 -/
-def validInline (inEmph inBold inSpan : Bool) : Inline ι → Bool
-  | .text _ s => !s.isEmpty && !s.startsWith " " && !s.endsWith " "
-  | .emph _ c => !inEmph && !c.isEmpty && c.all (validInline true inBold inSpan)
-  | .bold _ c => !inBold && !c.isEmpty && c.all (validInline inEmph true inSpan)
+def validLineBreaks (s : String) : Bool :=
+  !s.startsWith "\n" && !s.endsWith "\n" && !s.contains "\n\n" && !s.contains " \n" &&
+    !s.contains "\n "
+
+/--
+Whether an inline is valid. Links and roles contain only text, emphasis, bold and inline code, and
+emphasis and bold don't nest in themselves. With {lit}`lineBreaks`, the inline may be a text inline
+with line breaks.
+-/
+def validInline (lineBreaks inEmph inBold inSpan : Bool) : Inline ι → Bool
+  | .text _ s =>
+    !s.isEmpty && !s.startsWith " " && !s.endsWith " " &&
+      (!s.contains '\n' || lineBreaks && validLineBreaks s)
+  | .emph _ c => !inEmph && !c.isEmpty && c.all (validInline false true inBold inSpan)
+  | .bold _ c => !inBold && !c.isEmpty && c.all (validInline false inEmph true inSpan)
   | .link _ c t =>
-    !inSpan && !c.isEmpty && c.all (validInline inEmph inBold true) &&
+    !inSpan && !c.isEmpty && c.all (validInline false inEmph inBold true) &&
     match t with
     | .url u => !u.isEmpty && !hasAnyOf u " )\n"
     | .ref n => !n.isEmpty
@@ -341,18 +352,21 @@ def validInline (inEmph inBold inSpan : Bool) : Inline ι → Bool
     match p.role? name with
     | none => false
     | some spec =>
-      if spec.inlineContent then !c.isEmpty && c.all (validInline inEmph inBold true)
+      if spec.inlineContent then !c.isEmpty && c.all (validInline false inEmph inBold true)
       else
         (if h : c.size = 1 then c[0] matches .code .. else false) &&
-        c.all (validInline inEmph inBold true)
+        c.all (validInline false inEmph inBold true)
   | .image _ alt url => !inSpan && !hasAnyOf alt " []\n" && !url.isEmpty
   | .code _ s =>
     !s.isEmpty && !s.startsWith " " && !s.endsWith " " && !s.any (· == '`') && !s.any (· == '\n')
   | .footnote _ n => !inSpan && !n.isEmpty
 
-/-- Whether some inlines are valid as a paragraph's contents. -/
-def validInlines (xs : Array (Inline ι)) : Bool :=
-  !xs.isEmpty && xs.all (p.validInline false false false)
+/--
+Whether some inlines are valid as the contents of a paragraph, a description list item's term or a
+footnote definition. With {lit}`lineBreaks`, their text inlines may contain line breaks.
+-/
+def validInlines (xs : Array (Inline ι)) (lineBreaks := false) : Bool :=
+  !xs.isEmpty && xs.all (p.validInline lineBreaks false false false)
 
 /--
 Whether no two neighboring blocks are description lists, which would be concretized as one
@@ -374,7 +388,7 @@ def validDef : Block ι → Bool
 public def validBlock (inDirective : Bool) (b : Block ι) : Bool :=
   let siblings (cs : Array (Block ι)) := !cs.isEmpty && nonAdjacentDescriptionLists cs
   match b with
-  | .para _ c => p.validInlines c
+  | .para _ c => p.validInlines c (lineBreaks := true)
   | .ul _ items | .ol _ items =>
     !items.isEmpty && items.all fun i => siblings i.blocks && i.blocks.all (validBlock inDirective)
   | .dl _ items =>
