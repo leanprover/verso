@@ -85,19 +85,11 @@ where
     | .seq nodes => nodes.attach.foldl (fun pages ⟨node, _⟩ => collect path pages node) pages
     | _ => pages
 
-/-- Turns links from the single-page traversal into links between chapter files. -/
-private def chapterLink (anchors : HashMap String String) (path url : String) : String := Id.run do
-  let url := if url.startsWith "/#" then (url.drop 1).toString else url
-  if url == "/" then return "title.xhtml"
-
-  let some fragment := url.dropPrefix? "#" | return url
-  let some target := anchors[System.Uri.unescapeUri fragment.toString]? | return url
-  return if path == target then url else target ++ url
-
-private structure Image where
+private structure Asset where
   path : String
   mime : String
   contents : ByteArray
+  linkTitle : Option String := none
 
 private def mediaType (ext : String) : Option String :=
   match ext with
@@ -106,10 +98,36 @@ private def mediaType (ext : String) : Option String :=
   | "jpg" | "jpeg" => some "image/jpeg"
   | "svg" => some "image/svg+xml"
   | "webp" => some "image/webp"
+  | "txt" => some "text/plain"
+  | "pdf" => some "application/pdf"
+  | "zip" => some "application/zip"
   | _ => none
 
-/-- Finds an image in the same input paths as the web build. -/
-private def imageContents (files : List (System.FilePath × String)) (state : TraverseState)
+private def isExternal (url : String) : Bool :=
+  url.startsWith "//" || (url.toSlice.takeWhile (· ∉ ['/', '?', '#'])).contains ':'
+
+/-- Splits a local URL into a site path and fragment. Queries do not address EPUB resources. -/
+private def splitUrl (url : String) : String × String :=
+  let path := url.toSlice.takeWhile (· ∉ ['?', '#'])
+  let fragment := url.toSlice.dropWhile (· != '#')
+  (path.toString, fragment.toString)
+
+/-- Resolves a site path without walking above the root of the configured files. -/
+private def assetPath (path : String) : IO String := do
+  let mut parts := #[]
+  for part in (System.Uri.unescapeUri path).splitOn "/" do
+    if part.contains '\\' || part.contains ':' || part.contains '\x00' ||
+        (parts.isEmpty && part == "..") then
+      throw <| IO.userError s!"Invalid EPUB asset path: {path}"
+    if part == ".." then
+      parts := parts.pop
+    else if part != "." && !part.isEmpty then
+      parts := parts.push part
+
+  return String.intercalate "/" parts.toList
+
+/-- Finds a resource in the same input paths as the web build. -/
+private def assetContents (files : List (System.FilePath × String)) (state : TraverseState)
     (path : String) : IO ByteArray := do
   if let some name := path.dropPrefix? "-verso-data/" then
     for file in state.extraDataFiles do
@@ -128,35 +146,51 @@ private def imageContents (files : List (System.FilePath × String)) (state : Tr
       if ← file.pathExists then
         return ← IO.FS.readBinFile file
 
-  throw <| IO.userError s!"EPUB image not found: {path}"
+  throw <| IO.userError s!"EPUB asset not found: {path}"
 
-/-- Assigns one archive path to each referenced local image. -/
-private def addImage (files : List (System.FilePath × String)) (state : TraverseState)
-    (url : String) : StateT (HashMap String Image) IO String := do
-  let path := System.Uri.unescapeUri ((url.dropPrefix? "/").map (·.toString) |>.getD url)
-  let parts := (path.splitOn "/").filter (· != ".")
-  if parts.any (fun p => p.isEmpty || p == ".." || p.contains '\\' || p.contains '\x00') then
-    throw <| IO.userError s!"Invalid EPUB image path: {url}"
-
-  let path := String.intercalate "/" parts
-  if let some image := (← get)[path]? then return image.path
-
+/-- Assigns one archive path to each referenced local asset. -/
+private def addAsset (files : List (System.FilePath × String)) (state : TraverseState)
+    (urlPath : String) (image : Bool) : StateT (HashMap String Asset) IO String := do
+  let path ← assetPath urlPath
   let ext := ((System.FilePath.mk path).extension.getD "").toLower
-  let some mime := mediaType ext | throw <| IO.userError s!"Unsupported EPUB image type: {url}"
-  let contents ← imageContents files state path
-  let name := s!"image-{(← get : HashMap String Image).size + 1}.{ext}"
-  modify (·.insert path { path := name, mime, contents })
-  return name
+  let some mime := mediaType ext | throw <| IO.userError s!"Unsupported EPUB asset type: {urlPath}"
+  if image && !mime.startsWith "image/" then
+    throw <| IO.userError s!"Expected an EPUB image: {urlPath}"
 
-private def isExternal (url : String) : Bool :=
-  url.startsWith "//" || ((url.splitOn "/").headD "").contains ':'
+  let name := (System.FilePath.mk path).fileName.getD path
+  let asset ← if let some asset := (← get)[path]? then pure asset else do
+    let contents ← assetContents files state path
+    pure { path := s!"asset-{(← get : HashMap String Asset).size + 1}.{ext}", mime, contents }
+
+  let asset := if image then asset else { asset with linkTitle := some name }
+  modify (·.insert path asset)
+  return asset.path
+
+/-- Resolves links to either a chapter or a packaged asset. -/
+private def link (files : List (System.FilePath × String)) (state : TraverseState)
+    (anchors : HashMap String String) (chapter url : String) :
+    StateT (HashMap String Asset) IO String := do
+  if url.startsWith "//" then return "https:" ++ url
+  if isExternal url then return url
+
+  let (path, fragment) := splitUrl url
+  if path.isEmpty || path == "/" then
+    if fragment.isEmpty || fragment == "#" then
+      return if path == "/" then "title.xhtml" else chapter
+
+    let id := System.Uri.unescapeUri (fragment.drop 1).toString
+    let some target := anchors[id]?
+      | throw <| IO.userError s!"EPUB link in {chapter} has no target: {url}"
+    return if chapter == target then fragment else target ++ fragment
+
+  return (← addAsset files state path false) ++ fragment
 
 private def chapterBody (files : List (System.FilePath × String)) (state : TraverseState)
-    (anchors : HashMap String String) (chapter : Chapter) : StateT (HashMap String Image) IO Html :=
+    (anchors : HashMap String String) (chapter : Chapter) : StateT (HashMap String Asset) IO Html :=
   chapter.body.rewritePostM fun
     | h@(.element "a" attrs _) => do
       let some url := getAttr attrs "href" | return h
-      return h.setAttribute "href" (chapterLink anchors chapter.path url)
+      return h.setAttribute "href" (← link files state anchors chapter.path url)
     | h@(.element "img" attrs _) => do
       let alt := (getAttr attrs "alt").getD ""
       let some url := getAttr attrs "src" | return .text alt
@@ -164,8 +198,10 @@ private def chapterBody (files : List (System.FilePath × String)) (state : Trav
       -- Use the alternate text for remote images so the chapter works offline.
       if isExternal url then return .text alt
 
-      let path ← addImage files state url
-      return h.setAttribute "src" path |>.setAttribute "alt" alt
+      let (path, fragment) := splitUrl url
+      let path ← addAsset files state path true
+      let src := if path.endsWith ".svg" then path ++ fragment else path
+      return h.setAttribute "src" src |>.setAttribute "alt" alt
     | h => pure h
 
 private def navigation (language : String) (chapters : Array Chapter) : Html :=
@@ -179,9 +215,25 @@ private def navigation (language : String) (chapters : Array Chapter) : Html :=
 private def manifestItem (id path mime : String) (attrs : Array (String × String) := #[]) : Html :=
   element "item" (#[ ("id", id), ("href", path), ("media-type", mime) ] ++ attrs)
 
+private def fallbackPath (asset : Asset) : String := asset.path ++ ".xhtml"
+
+/-- Builds a reading-system fallback for a linked file that is not a content document. -/
+private def assetFallback (language : String) (asset : Asset) : Option Html := do
+  let title ← asset.linkTitle
+  if asset.mime == "image/svg+xml" then none else
+    let body :=
+      if asset.mime.startsWith "image/" then
+        element "img" #[("src", asset.path), ("alt", title)]
+      else if let some text := if asset.mime == "text/plain" then String.fromUTF8? asset.contents else none then
+        textElement "pre" text
+      else
+        textElement "p" s!"Find this file at EPUB/{asset.path} inside the EPUB archive."
+
+    some (xhtml language title (.seq #[textElement "h1" title, body]))
+
 /-- Builds the OPF package with the book metadata, file list, and reading order. -/
 private def package (title language : String) (authors : List String) (modified : String)
-    (chapters : Array Chapter) (images : Array Image) : Html :=
+    (chapters : Array Chapter) (assets : Array Asset) : Html :=
   let id := s!"urn:verso:{hash (title, authors)}"
   let metadata := element "metadata" #[("xmlns:dc", "http://purl.org/dc/elements/1.1/")] <|
     #[textElement "dc:identifier" id #[("id", "book-id")],
@@ -191,12 +243,30 @@ private def package (title language : String) (authors : List String) (modified 
 
   let xhtmlMime := "application/xhtml+xml"
   let chapterItems := chapters.mapIdx fun i c => manifestItem s!"chapter-{i}" c.path xhtmlMime
-  let imageItems := images.mapIdx fun i image => manifestItem s!"image-{i}" image.path image.mime
+  let (assetItems, assetRefs) := Id.run do
+    let mut items := #[]
+    let mut refs := #[]
+    for (asset, i) in assets.zipIdx do
+      let id := s!"asset-{i}"
+      let mut attrs := #[]
+
+      -- Hyperlink targets belong in the spine. Foreign documents need a fallback.
+      if asset.linkTitle.isSome then
+        refs := refs.push (element "itemref" #[("idref", id), ("linear", "no")])
+        if asset.mime != "image/svg+xml" then
+          let fallback := s!"fallback-{i}"
+          items := items.push (manifestItem fallback (fallbackPath asset) xhtmlMime)
+          attrs := #[("fallback", fallback)]
+
+      items := items.push (manifestItem id asset.path asset.mime attrs)
+
+    return (items, refs)
+
   let manifest := element "manifest" (children :=
     #[manifestItem "nav" "nav.xhtml" xhtmlMime #[("properties", "nav")],
-      manifestItem "css" "book.css" "text/css"] ++ chapterItems ++ imageItems)
-  let spine := element "spine" (children := chapters.mapIdx fun i _ =>
-    element "itemref" #[("idref", s!"chapter-{i}")])
+      manifestItem "css" "book.css" "text/css"] ++ chapterItems ++ assetItems)
+  let chapterRefs := chapters.mapIdx fun i _ => element "itemref" #[("idref", s!"chapter-{i}")]
+  let spine := element "spine" (children := chapterRefs ++ assetRefs)
 
   element "package" #[("xmlns", "http://www.idpf.org/2007/opf"),
     ("version", "3.0"), ("unique-identifier", "book-id")] #[metadata, manifest, spine]
@@ -244,25 +314,29 @@ public def write (output : System.FilePath) (language : String)
     pure chapters : StateT (Verso.Code.Hover.State Html) _ (Array Chapter)).run .empty
 
   let anchors := anchorPages chapters
-  let (contents, images) ← (chapters.mapM fun chapter => do
+  let (contents, assets) ← (chapters.mapM fun chapter => do
     let body ← chapterBody files state anchors chapter
     let path := "EPUB/" ++ chapter.path
     return (path, (renderXml (xhtml language chapter.title body)).toByteArray)).run {}
 
-  let images := (images.toArray.map (·.2)).qsort (fun a b => a.path < b.path)
+  let assets := (assets.toArray.map (·.2)).qsort (fun a b => a.path < b.path)
   let now ← Std.Time.DateTime.now
   let utc := Std.Time.DateTime.ofTimestampWithZone now.toTimestamp .UTC
   let modified := utc.format "uuuu-MM-dd'T'HH:mm:ss'Z'"
+
+  let fallbacks := assets.filterMap fun asset => do
+    let body ← assetFallback language asset
+    return ("EPUB/" ++ fallbackPath asset, (renderXml body).toByteArray, Verso.Zip.CompressionMethod.deflate)
 
   -- The EPUB container requires an uncompressed mimetype entry at the start of the ZIP.
   let entries := #[
     ("mimetype", "application/epub+zip".toByteArray, Verso.Zip.CompressionMethod.store),
     ("META-INF/container.xml", (renderXml container).toByteArray, .deflate),
-    ("EPUB/book.opf", (renderXml (package text.titleString language authors modified chapters images)).toByteArray, .deflate),
+    ("EPUB/book.opf", (renderXml (package text.titleString language authors modified chapters assets)).toByteArray, .deflate),
     ("EPUB/nav.xhtml", (renderXml (navigation language chapters)).toByteArray, .deflate),
     ("EPUB/book.css", css.toByteArray, .deflate)
   ] ++ contents.map (fun (path, bytes) => (path, bytes, .deflate)) ++
-    images.map (fun image => ("EPUB/" ++ image.path, image.contents, .deflate))
+    assets.map (fun asset => ("EPUB/" ++ asset.path, asset.contents, .deflate)) ++ fallbacks
 
   if let some dir := output.parent then
     IO.FS.createDirAll dir

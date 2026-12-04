@@ -28,7 +28,11 @@ tag := "first"
 
 See {ref "nested"}[the next section] and {ref "title"}[the title page].
 
-![A square](/images/square.svg)
+![A square](/images/square.svg?version=1#square)
+
+[Download the handout](./notes/handout%20one.txt?download=1).
+
+[View the square](/images/square.svg#square).
 
 ```lean
 def twice (n : Nat) : Nat :=
@@ -63,14 +67,16 @@ case right
 ```
 :::::::
 
-/-- Builds a book with chapters, cross-references, highlighted code, and an image. -/
+/-- Builds a book with chapters, cross-references, highlighted code, and assets. -/
 private def buildFixture (destination : System.FilePath) : IO System.FilePath := do
-  let source := destination / "square.svg"
-  IO.FS.createDirAll destination
-  IO.FS.writeFile source
-    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><rect width=\"10\" height=\"10\"/></svg>"
+  let image := destination / "square.svg"
+  let notes := destination / "notes"
+  IO.FS.createDirAll notes
+  IO.FS.writeFile image
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><rect id=\"square\" width=\"10\" height=\"10\"/></svg>"
+  IO.FS.writeFile (notes / "handout one.txt") "A handout.\n"
 
-  let cfg : RenderConfig := { destination, extraFiles := [(source, "images/square.svg")] }
+  let cfg : RenderConfig := { destination, extraFiles := [(image, "images/square.svg"), (notes, "notes")] }
   let args := ["--without-html-multi", "--with-epub", "--epub-language", "en-US"]
   let code ← manualMain doc.toPart args (config := cfg) (extensionImpls := extension_impls%)
   unless code == 0 do
@@ -112,7 +118,9 @@ private def checkBook : IO Unit := IO.FS.withTempDir fun destination => do
   expectText opf "<dc:creator>A &amp; B</dc:creator>"
   expectText opf "<dc:language>en-US</dc:language>"
   expectText opf "<spine><itemref idref=\"chapter-0\"/><itemref idref=\"chapter-1\"/><itemref idref=\"chapter-2\"/>"
-  expectText opf "href=\"image-1.svg\" media-type=\"image/svg+xml\""
+  expectText opf "href=\"asset-1.svg\" media-type=\"image/svg+xml\""
+  expectText opf "href=\"asset-2.txt\" media-type=\"text/plain\" fallback=\"fallback-1\""
+  expectText opf "<itemref idref=\"asset-1\" linear=\"no\"/>"
 
   let nav ← readEntry book "EPUB/nav.xhtml"
   expectText nav "epub:type=\"toc\""
@@ -123,10 +131,14 @@ private def checkBook : IO Unit := IO.FS.withTempDir fun destination => do
   expectText first "xml:lang=\"en-US\""
   expectText first "href=\"chapter-2.xhtml#nested\""
   expectText first "href=\"title.xhtml#title\""
-  expectText first "src=\"image-1.svg\""
+  expectText first "src=\"asset-1.svg#square\""
+  expectText first "href=\"asset-2.txt\""
+  expectText first "href=\"asset-1.svg#square\""
   expectText first "<pre><code class=\"hl lean block\""
   expectText first "\n  <"
-  expectText (← readEntry book "EPUB/image-1.svg") "<rect"
+  expectText (← readEntry book "EPUB/asset-1.svg") "<rect"
+  expectText (← readEntry book "EPUB/asset-2.txt") "A handout."
+  expectText (← readEntry book "EPUB/asset-2.txt.xhtml") "<pre>A handout."
 
   let second ← readEntry book "EPUB/chapter-2.xhtml"
   expectText second "id=\"nested\""
@@ -159,5 +171,26 @@ private def checkBook : IO Unit := IO.FS.withTempDir fun destination => do
 @[test]
 def exportsManual : Errata.Test := do
   checkBook
+
+#docs (Manual) brokenLink "Broken EPUB link" :=
+:::::::
+[Missing handout](/missing.txt).
+:::::::
+
+private def checkMissingAsset : IO Unit := IO.FS.withTempDir fun destination => do
+  let error ← try
+    let args := ["--without-html-multi", "--with-epub"]
+    let _ ← manualMain brokenLink.toPart args (config := { destination })
+      (extensionImpls := extension_impls%)
+    pure ""
+  catch e =>
+    pure e.toString
+
+  expectText error "EPUB asset not found: missing.txt"
+
+/-- Rejects a local link whose target is missing. -/
+@[test]
+def rejectsMissingAsset : Errata.Test := do
+  checkMissingAsset
 
 end Verso.Integration.Epub

@@ -66,7 +66,9 @@ Use `--epub-language` to set a language tag such as `en-GB` or `fr`. The default
 
 Each top-level section gets its own chapter file.
 EPUB uses its own stylesheet and omits the site's scripts, search interface, and code popups.
-The exporter reads local images from the manual's extra files and uses alternate text for remote images.
+The exporter packages local images and links to text, PDF, and ZIP files from the manual's extra files.
+It ignores URL queries on local assets and reports an error for unresolved local links.
+Remote images use their alternate text.
 Custom extensions should emit structured HTML. The exporter writes raw HTML strings as text.
 
 # Content Security Policy
