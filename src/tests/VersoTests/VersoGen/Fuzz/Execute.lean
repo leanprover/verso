@@ -123,9 +123,9 @@ def fixedSeeds : Test := do
     strategies_ne_nil := by simp, sizes := smallOnly (2...=4) (1...=1),
     sizes_weighted := by simp [smallOnly, SizeEntry.weighted] }
   result "minimal, intermediate states" do passes "minimal-intermediate" waiting 3
-  -- The fuzz run of seed 16 adds a code block to the first item of a list in a list item, after the
-  -- item's paragraph, which must be reused.
-  result "minimal, an edit in a list in a list item" do passes "minimal-nested" waiting 16
+  -- The fuzz run of seed 204 adds a paragraph to the first item of a list in a directive in a list
+  -- item, after the item's code block, which must be reused.
+  result "minimal, an edit in a list in a list item" do passes "minimal-nested" waiting 204
 
 /--
 The fuzz run of seed 5 in the minimal genre profile, with four top-level blocks and one edit. A

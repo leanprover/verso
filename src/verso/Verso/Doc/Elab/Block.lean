@@ -99,40 +99,48 @@ Reports the trace record ({name}`Concrete.BlockElabOutline`) of a child of a lis
 description list, a block quote, or an item of a list or a description list in the trace class
 {lit}`Elab.Verso.blocks`, at the range of the child's text.
 
-The language server reports a reused child's record again unchanged, so the record's time is that
-of the elaboration that produced it.
+The record has the child's place in the order of elaboration, {name}`place`. The language server
+reports a reused child's record again unchanged, so the record's time is that of the elaboration
+that produced it.
 -/
-def traceChildRecord (stx : Syntax) : DocElabM Unit := do
+def traceChildRecord (stx : Syntax) (place : Nat) : DocElabM Unit := do
   if ← isTracingEnabledFor `Elab.Verso.blocks then
     let msg ← Concrete.BlockOutline.describeElaborated (← getFileMap) stx (blockChild := true)
+      (place? := some place)
     let ref := match Concrete.BlockOutline.blockTextRange? stx with
       | some r => Syntax.atom (.synthetic r.start r.stop) ""
       | none => stx
     withRef ref do trace[Elab.Verso.blocks] msg
 
 /--
-Elaborates the children of a list, a description list, a block quote, or an item of a list or a
-description list with {name}`Incremental.elabChildrenUsing`. Each child that has a snapshot of its
-own reports its trace record in it.
+Elaborates the children of a list, a description list, a block quote, a directive, or an item of a
+list or a description list with {name}`Incremental.elabChildrenByPriority`, by descending
+{name}`priority`. Each child that has a snapshot of its own reports its trace record in it.
 -/
 public def Incremental.elabChildrenWithTraceRecords (children : Array Syntax)
     (act : Syntax → DocElabM Term)
-    (nonIncremental : Syntax → DocElabM Bool := fun _ => pure false) : DocElabM (Array Term) := do
+    (nonIncremental : Syntax → DocElabM Bool := fun _ => pure false)
+    (priority : Syntax → DocElabM Nat := fun _ => pure 0) : DocElabM (Array Term) := do
   let traced := (← Incremental.unusedBundle?).isSome
-  Incremental.elabChildrenUsing children (nonIncremental := nonIncremental) fun stx => do
-    if traced then traceChildRecord stx
-    act stx
+  Incremental.elabChildrenByPriority children (nonIncremental := nonIncremental)
+    (priority := priority) fun stx place => do
+      if traced then traceChildRecord stx place
+      act stx
 
 /--
-Elaborates {name}`blocks` in order, as {lit}`blocks.mapM elabBlock` does, and in the language server
-reuses the blocks before an edit with {name}`Incremental.elabChildrenUsing`.
+Elaborates {name}`blocks` as {lit}`blocks.mapM elabBlock` does, and in the language server reuses the
+blocks before an edit with {name}`Incremental.elabChildrenByPriority`. The blocks are elaborated by
+descending {name}`priority` and in source order among equal priorities, and their terms are
+returned in source order.
 
 Each block that has a snapshot of its own reports its trace record in it.
 -/
-public def Incremental.elabChildren (blocks : Array VersoBlock) :
+public def Incremental.elabChildren (blocks : Array VersoBlock)
+    (priority : VersoBlock → DocElabM Nat := fun _ => pure 0) :
     DocElabM (Array (TSyntax `term)) :=
   Incremental.elabChildrenWithTraceRecords (blocks.map (·.raw)) (elabBlock ⟨·⟩)
     (nonIncremental := fun stx => return !(← hasIncrementalExpander ⟨stx⟩))
+    (priority := (priority ⟨·⟩))
 
 /-- The opening line of the directive {name}`stx` as syntax, or {name}`stx` for another block. -/
 def directiveOpeningLine (stx : Syntax) : Syntax :=
@@ -161,8 +169,9 @@ public def Incremental.ChildrenThen.elab (c : ChildrenThen) (stx : Syntax) : Doc
         attribute `incremental` to `{.ofConstName candidate}`."
     -- Hovers in the children find their definitions after the environment is set back.
     let elabChildren :=
-      if c.withoutModifyingEnv then withSaveInfoContext <| Incremental.elabChildren c.children
-      else Incremental.elabChildren c.children
+      if c.withoutModifyingEnv then
+        withSaveInfoContext <| Incremental.elabChildren c.children c.priority
+      else Incremental.elabChildren c.children c.priority
     let terms ← match PartialDirectiveView.of ⟨stx⟩ with
       | some _ => Incremental.withNarrowedReuse directiveOpeningLine stx elabChildren
       | none => elabChildren

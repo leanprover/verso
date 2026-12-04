@@ -292,6 +292,11 @@ public structure BlockElabOutline where
   /-- Whether the top-level block is a null node given by error recovery. -/
   recovered : Bool := false
   /--
+  The place of the child in the order in which its parent's children are elaborated, counted from
+  0, or {name}`none` for a top-level block.
+  -/
+  place? : Option Nat := none
+  /--
   The outlines of the outermost block syntax nodes in the syntax of the top-level block or child
   that the record describes.
   -/
@@ -317,12 +322,13 @@ description list, a block quote, or an item of a list or a description list.
 
 The text is the block's trace record ({name}`BlockElabOutline`) as a pretty-printed JSON value.
 {name}`text` is the source text of the syntax. {name}`blockChild` says whether the syntax is such a
-child, and {name}`recovered` says whether it is a null node given by error recovery.
+child, and {name}`recovered` says whether it is a null node given by error recovery. {name}`place?`
+is a child's place in the order of elaboration.
 -/
 public def BlockOutline.describeElaborated (text : FileMap) (stx : Syntax) (blockChild := false)
-    (recovered := false) : IO String := do
+    (recovered := false) (place? : Option Nat := none) : IO String := do
   let trace : BlockElabOutline := {
     elaborated := ← elaborationTime, hasMissing := stx.hasMissing, nested := blockChild, recovered,
-    blocks := BlockOutline.ofSyntax text stx
+    place?, blocks := BlockOutline.ofSyntax text stx
   }
   return (toJson trace).pretty

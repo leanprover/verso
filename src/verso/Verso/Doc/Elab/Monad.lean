@@ -175,7 +175,7 @@ public structure DocElabContext where
   The snapshot bundle for the children of the block that is being elaborated, in the language
   server.
 
-  {lit}`Incremental.elabChildrenUsing` reports the children through the bundle and reuses the
+  {lit}`Incremental.elabChildrenByPriority` reports the children through the bundle and reuses the
   children of its old snapshot. {lit}`elabBlock` gives the bundle only to the block's expanders that
   have the attribute {lit}`incremental`.
   -/
@@ -1298,22 +1298,27 @@ public structure Incremental.ChildrenThen where
   toResult : Term → DocElabM Term
   cleanup : DocElabM Unit
   withoutModifyingEnv : Bool
+  priority : VersoBlock → DocElabM Nat
 
 /--
 Makes an incremental directive's result: the blocks {name}`children` are elaborated after the
 expander returns, and {name}`toResult` turns them into the directive's term.
 
-After an edit, the children before it are reused if the directive's opening line is unchanged.
-{name}`toResult` receives a term for the array of the children's blocks. It runs after the children
-each time the directive is elaborated, also when every child is reused. {name}`cleanup` runs
-afterwards in any case, like a {lit}`finally` block, and is for undoing the expander's changes to
-the elaboration state. When {name}`withoutModifyingEnv` is true, the changes to the environment that
-the children and {name}`toResult` make are discarded before {name}`cleanup` runs.
+The children are elaborated by descending {name}`priority`, in source order among equal priorities.
+{name}`priority` may depend only on a child's syntax and on the state before the children. After an
+edit, the children are reused along the order of elaboration, up to the first child that changed or
+moved, if the directive's opening line is unchanged. {name}`toResult` receives a term for the array
+of the children's blocks in source order. It runs after the children each time the directive is
+elaborated, also when every child is reused. {name}`cleanup` runs afterwards in any case, like a
+{lit}`finally` block, and is for undoing the expander's changes to the elaboration state. When
+{name}`withoutModifyingEnv` is true, the changes to the environment that the children and
+{name}`toResult` make are discarded before {name}`cleanup` runs.
 -/
 public def Incremental.elabChildrenThen (children : Array VersoBlock)
     (toResult : Term → DocElabM Term) (cleanup : DocElabM Unit := pure ())
-    (withoutModifyingEnv := false) : ChildrenThen :=
-  { children, toResult, cleanup, withoutModifyingEnv }
+    (withoutModifyingEnv := false) (priority : VersoBlock → DocElabM Nat := fun _ => pure 0) :
+    ChildrenThen :=
+  { children, toResult, cleanup, withoutModifyingEnv, priority }
 
 /--
 The type of an incremental directive's expander, which returns the result of

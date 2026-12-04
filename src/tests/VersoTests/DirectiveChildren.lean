@@ -16,7 +16,7 @@ set_option doc.verso true
 
 /-!
 Tests of the elaboration and reuse of the children of incremental directives, also of directives
-that parse error recovery left partial.
+that parse error recovery left partial and of directives with priorities.
 
 The tests elaborate {lit}`#docs` documents with Lean's incremental command loop under the options of
 the language server. A child whose {lit}`stamp` role logs the same time before and after an edit was
@@ -540,5 +540,235 @@ Hint: Additional diagnostic information may be available using the `set_option d
 @[directive]
 public meta def unparsed : IncrementalDirectiveExpanderOf Unparsed
   | _, contents => return Incremental.elabChildrenThen contents concat
+
+/-! # Children in Priority Order -/
+
+/-- A code block that defines each of its lines as a constant and logs a stamp at its contents. -/
+@[code_block]
+public meta def plant : CodeBlockExpanderOf Unit
+  | (), str => do
+    for line in str.getVersoCodeBlock.splitOn "\n" do
+      unless line.isEmpty do defineZero line.toName
+    logInfoAt str m!"stamped at {← IO.monoNanosNow}"
+    ``(Verso.Doc.Block.code $(quote str.getVersoCodeBlock))
+
+/-- Priority 1 for a code block {name}`plant`, and 0 for every other block. -/
+meta def plantsFirst (b : Lean.Doc.VersoBlock) : DocElabM Nat :=
+  return if (Lean.Doc.CodeBlockView.of b).any (·.name?.any (·.getId == `plant)) then 1 else 0
+
+/-- A directive that elaborates its {name}`plant` blocks first. -/
+@[directive]
+public meta def plantsEarly : IncrementalDirectiveExpanderOf Unit
+  | (), contents => return Incremental.elabChildrenThen contents concat (priority := plantsFirst)
+
+/--
+A {name}`plantsEarly` with {lit}`withoutModifyingEnv` that logs whether {lit}`ash` is defined in
+{lit}`toResult` and in its cleanup.
+-/
+@[directive]
+public meta def plantsScoped : IncrementalDirectiveExpanderOf Unit
+  | (), contents => do
+    let logAsh (stage : String) := do
+      logInfo m!"{stage}: ash is defined: {(← getEnv).contains `ash}"
+    let toResult (xs : Term) := do logAsh "after the children"; concat xs
+    return Incremental.elabChildrenThen contents toResult (cleanup := logAsh "cleanup")
+      (withoutModifyingEnv := true) (priority := plantsFirst)
+
+/-- A code block that does what {name}`plant` does, under a different name of the same length. -/
+@[code_block]
+public meta def plank : CodeBlockExpanderOf Unit
+  | (), str => plant () str
+
+/--
+Prose P1, code C1, prose P2, code C2 and prose P3 in {name}`plantsEarly`, where P1 uses
+{name}`used` and C2 defines {lit}`elm`; the other parameters change each child's text or C1's name.
+-/
+meta def fiveEarly (p1 := "Oaks") (c1 := "birch") (p2 := "covers the stones") (c2 := "elm")
+    (p3 := "in October") (used := "elm") (c1Name := "plant") : String :=
+  docs s!":::plantsEarly\n{p1} \{stamp}[] grow beside \{use}[{used}] trees.\n\n\
+    ```{c1Name}\n{c1}\n```\n\nMoss \{stamp}[] {p2}.\n\n```plant\n{c2}\n```\n\n\
+    Leaves \{stamp}[] fall {p3}.\n:::\n"
+
+/-- The children of {name}`fiveEarly`, each with a piece of text on its stamp's line. -/
+meta def fiveParts : List (String × String) :=
+  [("P1", "grow beside"), ("C1", "birch"), ("P2", "Moss"), ("C2", "elm\n"), ("P3", "Leaves")]
+
+/-- The line of the first occurrence of {name}`part` in {name}`text`. -/
+meta def lineOf (text part : String) : Nat :=
+  ((FileMap.ofString text).toPosition (text.find part).offset).line
+
+/-- The rest of a message that starts with {name}`start` on the line of {name}`part`. -/
+meta def messageOn? (messages : Array (Position × String)) (text part start : String) :
+    Option String :=
+  messages.findSome? fun (p, m) =>
+    if p.line == lineOf text part then (m.dropPrefix? start).map (·.copy) else none
+
+/-- The time of the stamp on the line of the first occurrence of {name}`part` in {name}`text`. -/
+meta def stampTime? (messages : Array (Position × String)) (text part : String) : Option Nat :=
+  (messageOn? messages text part "stamped at ").bind (·.toNat?)
+
+/- Children are elaborated by descending priority, and `toResult` receives them in source order. -/
+/--
+info: order of elaboration: [C1, C2, P1, P2, P3]
+value in source order: true
+-/
+#test_msgs in
+run_cmd do
+  let text := fiveEarly
+  let (messages, _) ← elabEdit text text
+  let times := fiveParts.filterMap fun (name, part) => (name, ·) <$> stampTime? messages text part
+  let order := times.toArray.qsort (·.2 < ·.2) |>.map (·.1)
+  let some (_, value) := messages.find? (·.2.contains "Block.concat") | logInfo "no value"
+  -- `{use}[elm]` elaborates to an empty inline, so `elm` in the value is C2's code.
+  let pieces := ["Oaks", "birch", "Moss", "elm", "Leaves"]
+  let positions := pieces.map fun p => (value.find p).offset
+  let inOrder := pieces.all (fun p => value.contains p) && decide (positions.Pairwise (· < ·))
+  logInfo m!"order of elaboration: {order}\nvalue in source order: {inOrder}"
+
+/- A paragraph uses a constant that a later code block with a higher priority defines. -/
+/--
+info: language server: [elm is defined: true]
+command line: [elm is defined: true]
+-/
+#test_msgs in
+run_cmd do
+  let text := fiveEarly
+  let (_, messages) ← elabEdit text text
+  let defined (messages : List String) := messages.filter (·.startsWith "elm is defined")
+  logInfo m!"language server: {defined (messages.map (·.2)).toList}\n\
+    command line: {defined ((← elabCommandLine text).map (·.2)).toList}"
+
+/-- The children of {name}`fiveEarly` with the same stamp in {name}`before` and {name}`after`. -/
+meta def reusedAmong (before after : Array (Position × String)) (old new : String) : List String :=
+  fiveParts.filterMap fun (name, part) =>
+    if sameStamp before after old new part then some name else none
+
+/-- The children of {name}`fiveEarly` that an edit from {name}`old` to {name}`new` reuses. -/
+meta def reusedOfFive (old new : String) : CommandElabM (List String) := do
+  let (before, after) ← elabEdit old new
+  return reusedAmong before after old new
+
+/- Children elaborated as C1, C2, P1, P2, P3 are reused along that order. -/
+/--
+info: edit in P3: reused [P1, C1, P2, C2]
+edit in C2: reused [C1]
+edit in C1: reused []
+edit in P2, changing its length: reused [C1]
+edit in P1, changing its length: reused []
+-/
+#test_msgs in
+run_cmd do
+  let old := fiveEarly
+  let edits := [("P3", fiveEarly (p3 := "in the fall")), ("C2", fiveEarly (c2 := "elm\nyew")),
+    ("C1", fiveEarly (c1 := "birch\nhazel")),
+    ("P2, changing its length", fiveEarly (p2 := "covers the old stones")),
+    ("P1, changing its length", fiveEarly (p1 := "Tall oaks"))]
+  let mut out := #[]
+  for (what, new) in edits do
+    out := out.push s!"edit in {what}: reused {← reusedOfFive old new}"
+  logInfo ("\n".intercalate out.toList)
+
+/- A code block in place of P3 comes after C2 in the order, so C1 and C2 are reused. -/
+/-- info: reused [C1, C2] -/
+#test_msgs in
+run_cmd do
+  let new := fiveEarly.replace "Leaves {stamp}[] fall in October." "```plant\nash\n```"
+  logInfo m!"reused {← reusedOfFive fiveEarly new}"
+
+/- Renaming C1 at the same length moves it after P1 in the order, as on the command line. -/
+/--
+info: P1: birch is defined: false
+same as the command line: true
+-/
+#test_msgs in
+run_cmd do
+  let (old, new) := (fiveEarly (used := "birch"), fiveEarly (used := "birch") (c1Name := "plank"))
+  let (_, after) ← elabEdit old new
+  let reference := messageOn? after new "grow beside" "birch is defined: "
+  logInfo m!"P1: birch is defined: {reference.getD "no message"}\n\
+    same as the command line: {← sameAsCommandLine after new}"
+
+/-- {name}`reusedOfFive`, and whether the messages are on the lines of a fresh elaboration. -/
+meta def reusedOfFiveWithLines (old new : String) : CommandElabM (List String × Bool) := do
+  let (before, after) ← elabEdit old new
+  let fresh := toSnapshotTree (← elabInput new none).initialSnap
+  waitForAll fresh
+  let sameLines := withoutTimes after == withoutTimes (← reportedAt fresh)
+  return (reusedAmong before after old new, sameLines)
+
+/- An edit of the same length in P1 reuses C1 and C2 when the later children keep their lines. -/
+/--
+info: a space in P1 replaced by a line break: reused [], same lines: true
+P1 split into two paragraphs: reused [], same lines: true
+a word in P1 replaced by a word of the same length: reused [C1, C2], same lines: true
+-/
+#test_msgs in
+run_cmd do
+  let edits := [
+    ("a space in P1 replaced by a line break", fiveEarly.replace "grow beside" "grow\nbeside"),
+    -- The replacement has the length of `grow beside`.
+    ("P1 split into two paragraphs", fiveEarly.replace "grow beside" "grow.\n\nNear"),
+    ("a word in P1 replaced by a word of the same length",
+      fiveEarly.replace "grow beside" "grow around")]
+  let mut out := #[]
+  for (what, new) in edits do
+    let (reused, sameLines) ← reusedOfFiveWithLines fiveEarly new
+    out := out.push s!"{what}: reused {reused}, same lines: {sameLines}"
+  logInfo ("\n".intercalate out.toList)
+
+/- An unclosed directive with priorities elaborates and reuses its children in their order. -/
+/--
+info: P1: elm is defined: true
+reused [P1, C1, P2, C2]
+same as the command line: true
+-/
+#test_msgs in
+run_cmd do
+  let unclosed (p3 : String) := (fiveEarly (p3 := p3)).replace s!"{p3}.\n:::\n" s!"{p3}.\n"
+  let (old, new) := (unclosed "in October", unclosed "in the fall")
+  let (before, after) ← elabEdit old new
+  let reference := messageOn? after new "grow beside" "elm is defined: "
+  logInfo m!"P1: elm is defined: {reference.getD "no message"}\n\
+    reused {reusedAmong before after old new}\n\
+    same as the command line: {← sameAsCommandLine after new}"
+
+/--
+Prose that uses {lit}`elm`, code that defines {lit}`elm`, prose that defines {lit}`ash` and code
+that defines {lit}`fir` in {name}`plantsScoped`, whose closer follows {name}`gap`, then a paragraph
+that uses {lit}`ash` and {lit}`elm`.
+-/
+meta def fourScoped (gap : String) : String :=
+  docs s!":::plantsScoped\nOaks \{stamp}[] grow beside \{use}[elm] trees.\n\n\
+    ```plant\nelm\n```\n\nMoss \{stamp}[] covers the \{define}[ash] stones.\n\n\
+    ```plant\nfir\n```\n{gap}:::\n\nLeaves \{stamp}[] fall near \{use}[ash] \{use}[elm] trees.\n"
+
+/-
+With priorities and `withoutModifyingEnv`, a child sees an earlier child's definition in the order,
+`toResult` sees every child's, and none remains after the directive, also when every child is
+reused.
+-/
+/--
+info: first paragraph: elm is defined: [true, true]
+every child reused: true
+after the children: ash is defined: [true, true]
+cleanup: ash is defined: [false, false]
+after the directive: ash is defined: [false, false], elm is defined: [false, false]
+-/
+#test_msgs in
+run_cmd do
+  -- The blank line before the closing delimiter changes the directive and none of its children.
+  let (old, new) := (fourScoped "", fourScoped "\n")
+  let (before, after) ← elabEdit old new
+  let reused := ["Oaks", "elm\n", "Moss", "fir"].all (sameStamp before after old new ·)
+  let both (f : Array (Position × String) → String → Option String) :=
+    [f before old, f after new].map (·.getD "no message")
+  let logged (stage : String) := both fun messages _ =>
+    messages.findSome? (·.2.dropPrefix? s!"{stage}: ash is defined: " |>.map (·.copy))
+  logInfo m!"first paragraph: elm is defined: {both (messageOn? · · "Oaks" "elm is defined: ")}\n\
+    every child reused: {reused}\n\
+    after the children: ash is defined: {logged "after the children"}\n\
+    cleanup: ash is defined: {logged "cleanup"}\n\
+    after the directive: ash is defined: {both (messageOn? · · "Leaves" "ash is defined: ")}, \
+      elm is defined: {both (messageOn? · · "Leaves" "elm is defined: ")}"
 
 end Verso.Tests.DirectiveChildren

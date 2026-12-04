@@ -14,7 +14,7 @@ import all Verso.Doc.Elab.Incremental
 set_option doc.verso true
 
 /-!
-Tests of {name}`Verso.Doc.Elab.Incremental.runChildren` and {lit}`elabChildrenUsing`, which run
+Tests of {name}`Verso.Doc.Elab.Incremental.runChildren` and {lit}`elabChildrenByPriority`, which run
 children and report each through a snapshot of its own. The language server waits on every child's
 snapshot task, so a task that never finishes keeps the language server from completing its
 elaboration of the file. A failure means that a child's snapshot is missing, wrong or never
@@ -475,8 +475,8 @@ def counting (runs : IO.Ref Nat) (failing : String := "") (fail : Exception := .
   return quote stx.getAtomVal
 
 /--
-Runs {name}`elabChildrenUsing` on atoms with the names {name}`names` and the action {name}`act`, and
-returns the snapshot of the children and the terms or the exception.
+Runs {name}`elabChildrenByPriority` on atoms with the names {name}`names` and the action
+{name}`act`, and returns the snapshot of the children and the terms or the exception.
 
 The bundle is new, and its old snapshot is {name}`old?`. The children run in a block that ends at a
 parse error when {name}`inParseErrorRecovery` is true.
@@ -489,7 +489,8 @@ def runBlockChildrenWith (names : Array String) (act : Syntax → Verso.Doc.Elab
   let new ← IO.Promise.new
   let old? := old?.map fun old =>
     { stx := .missing, val := .finished none (DynamicSnapshot.ofTyped old) }
-  let res ← runDoc { old?, new } (elabChildrenUsing (names.map mkAtom) act nonIncremental)
+  let res ← runDoc { old?, new }
+    (elabChildrenByPriority (names.map mkAtom) (fun stx _ => act stx) nonIncremental)
     inParseErrorRecovery
   let some dyn := new.result?.get
     | throw <| .userError "the snapshot of the children wasn't resolved"
@@ -560,7 +561,7 @@ changed, doesn't.
 def blockChildPromisesUnusedBundle: Test := do
   let runs ← IO.mkRef 0
   let withChildren (stx : Syntax) : Verso.Doc.Elab.DocElabM Term := do
-    discard <| elabChildrenUsing #[mkAtom "inner"] (counting runs)
+    discard <| elabChildrenByPriority #[mkAtom "inner"] fun stx _ => counting runs (stx := stx)
     return quote stx.getAtomVal
   let (old, _) ← runBlockChildrenWith #["a"] withChildren
   let some oldInner :=
@@ -579,7 +580,7 @@ them is cancelled.
 def blockChildNonIncrementalAfterChildren : Test := do
   let runs ← IO.mkRef 0
   let withChildren (stx : Syntax) : Verso.Doc.Elab.DocElabM Term := do
-    discard <| elabChildrenUsing #[mkAtom "inner"] (counting runs)
+    discard <| elabChildrenByPriority #[mkAtom "inner"] fun stx _ => counting runs (stx := stx)
     return quote stx.getAtomVal
   let (old, _) ← runBlockChildrenWith #["a"] withChildren
   let some oldInner :=
@@ -665,7 +666,7 @@ def blockChildEarlyInfo : Test := do
     markingChild stx
   let block : CommandChild := { stx := mkAtom "block", desc := "block", act _ bundle? := do
     discard <| liftTermElabM do
-      (elabChildrenUsing atoms act).run
+      (elabChildrenByPriority atoms fun stx _ => act stx).run
         { (default : Verso.Doc.Elab.DocElabContext) with snap? := bundle? } {} default }
   let new ← IO.Promise.new
   let run ← IO.asTask <| runCommand { old? := none, new } (runChildren { old? := none, new }
@@ -722,8 +723,8 @@ def startWith (children : Array CommandChild) (old? : Option CommandChildrenSnap
   return (parent, run)
 
 /--
-Starts {name}`elabChildrenUsing` on {name}`children` with {name}`act` in a task of its own, with a
-new bundle whose old snapshot is {name}`old?`. Returns the snapshot of the children once it is
+Starts {name}`elabChildrenByPriority` on {name}`children` with {name}`act` in a task of its own,
+with a new bundle whose old snapshot is {name}`old?`. Returns the snapshot of the children once it is
 resolved, and the task.
 -/
 def startBlockChildren (children : Array Syntax) (act : Syntax → Verso.Doc.Elab.DocElabM Term)
@@ -732,7 +733,8 @@ def startBlockChildren (children : Array Syntax) (act : Syntax → Verso.Doc.Ela
   let new ← IO.Promise.new
   let old? := old?.map fun old =>
     { stx := .missing, val := .finished none (DynamicSnapshot.ofTyped old) }
-  let run ← IO.asTask (prio := .dedicated) <| runDoc { old?, new } (elabChildrenUsing children act)
+  let run ← IO.asTask (prio := .dedicated) <|
+    runDoc { old?, new } (elabChildrenByPriority children fun stx _ => act stx)
   let some dyn ← waitInTime new.result?
     | throw <| .userError "the snapshot of the children wasn't resolved"
   let some parent := dyn.toTyped? BlockChildrenSnapshot
@@ -742,17 +744,19 @@ def startBlockChildren (children : Array Syntax) (act : Syntax → Verso.Doc.Ela
 /--
 A child of a command with the atom {name}`name` as its syntax, which stands for a top-level block.
 It runs {name}`before`, stops if it is cancelled and {name}`checksInterrupt` is true, and then
-elaborates the block's children {name}`children` with {name}`act`.
+elaborates the block's children {name}`children` with {name}`act` by the priorities
+{name}`priority`.
 -/
 def blockChild (name : String) (children : Array Syntax) (act : Syntax → Verso.Doc.Elab.DocElabM Term)
-    (before : IO Unit := pure ()) (checksInterrupt := true) : CommandChild where
+    (before : IO Unit := pure ()) (checksInterrupt := true)
+    (priority : Syntax → Verso.Doc.Elab.DocElabM Nat := fun _ => pure 0) : CommandChild where
   stx := mkAtom name
   desc := name
   act _ bundle? := do
     before
     if checksInterrupt then liftCoreM Core.checkInterrupted
     discard <| liftTermElabM do
-      (elabChildrenUsing children act).run
+      (elabChildrenByPriority children (fun stx _ => act stx) (priority := priority)).run
         { (default : Verso.Doc.Elab.DocElabContext) with snap? := bundle?, candidate? := some `test }
         {} default
 
@@ -795,6 +799,43 @@ def interruptedBeforeChildren : Test := do
     gate.resolve ()
 
 /--
+After an edit in a child of a top-level block whose children are elaborated by priority, a version
+that is interrupted before it reaches the block's children leaves them to the next version. The next
+version reuses the children before the edited one in the order of elaboration, not in source order.
+
+The versions are held as in {name}`interruptedBeforeChildren`.
+-/
+@[test]
+def interruptedBeforeChildrenByPriority : Test := do
+  -- The child `z` comes last in source order and is elaborated first: `z`, `a`, `b`.
+  let priority (stx : Syntax) : Verso.Doc.Elab.DocElabM Nat :=
+    return if stx.getAtomVal == "z" then 1 else 0
+  let children (edited suffix : String) :=
+    atoms (["a", "b", "z"].map fun c => if c == edited then c ++ suffix else c)
+  for (edited, elaborated) in [("a", 2), ("b", 1)] do
+    result s!"an edit in {edited}" do
+      let (first, second, third) := (← IO.mkRef 0, ← IO.mkRef 0, ← IO.mkRef 0)
+      let (old, _) ←
+        runWith #[blockChild "b0" (children edited "") (counting first) (priority := priority)]
+      let (started, gate, reached) := (← IO.Promise.new, ← IO.Promise.new, ← IO.Promise.new)
+      try
+        let (v1, run1) ← startWith (old? := some old) #[blockChild "b1" (children edited "1")
+          (counting second) (pauseAt started gate) (priority := priority)]
+        discard <| waitInTime started.result?
+        let (_, run2) ← startWith (old? := some v1) #[blockChild "b2" (children edited "2")
+          (counting third) (priority := priority) do
+            reached.resolve ()
+            discard <| waitInTime run1]
+        discard <| waitInTime reached.result?
+        gate.resolve ()
+        discard <| waitInTime run1
+        discard <| waitInTime run2
+        assertTrue ((← second.get) == 0) "the second version wasn't interrupted before its children"
+        assertBEq elaborated (← third.get)
+      finally
+        gate.resolve ()
+
+/--
 The children that a version interrupted before its block's children passes on are cancelled when the
 next version's block doesn't run children.
 -/
@@ -830,7 +871,7 @@ def item (runs : IO.Ref Nat) (before : Syntax → IO Unit := fun _ => pure ()) (
   before stx
   Core.checkInterrupted
   withNarrowedReuse (·[0]) stx do
-    discard <| elabChildrenUsing stx[1].getArgs (counting runs)
+    discard <| elabChildrenByPriority stx[1].getArgs fun child _ => counting runs (stx := child)
   return quote stx[0].getAtomVal
 
 /-- The syntax of an item with the marker {name}`marker` and the children {name}`children`. -/
@@ -978,7 +1019,7 @@ def itemWithWork (runs : IO.Ref Nat) (work : Syntax → IO Unit) (stx : Syntax) 
   withNarrowedReuse (·[0]) stx do
     work stx
     Core.checkInterrupted
-    discard <| elabChildrenUsing stx[1].getArgs (counting runs)
+    discard <| elabChildrenByPriority stx[1].getArgs fun stx _ => counting runs (stx := stx)
   return quote stx[0].getAtomVal
 
 /--
@@ -1053,7 +1094,8 @@ def heldVersionStopsAfterTakeOver : Test := do
       pauseAt started gate
       return false
     discard <| liftTermElabM do
-      (elabChildrenUsing (atoms ["a", "b", "c1"]) (counting second) nonIncremental).run
+      (elabChildrenByPriority (atoms ["a", "b", "c1"]) (fun stx _ => counting second (stx := stx))
+          nonIncremental).run
         { (default : Verso.Doc.Elab.DocElabContext) with
           snap? := bundle?, candidate? := some `test }
         {} default }
@@ -1149,8 +1191,8 @@ def heldRecoveredVersionStopsAfterTakeOver : Test := do
 /--
 A version whose top-level block asks for its unused bundle once the next version has taken over the
 children that the block received gets an interrupt, and doesn't elaborate any child. Without an
-unused bundle, the block elaborates its children without snapshots, as {lit}`elabChildrenUsing`
-does.
+unused bundle, the block elaborates its children without snapshots, as
+{lit}`elabChildrenByPriority` does.
 -/
 @[test]
 def unusedBundleAfterTakeOver : Test := do
@@ -1214,7 +1256,7 @@ the old tree and reuses its own child.
 def noTreeAfterChangedChild : Test := do
   let runs ← IO.mkRef 0
   let withChildren (stx : Syntax) : Verso.Doc.Elab.DocElabM Term := do
-    discard <| elabChildrenUsing #[mkAtom "inner"] (counting runs)
+    discard <| elabChildrenByPriority #[mkAtom "inner"] fun stx _ => counting runs (stx := stx)
     return quote stx.getAtomVal
   let (old, _) ← runBlockChildrenWith #["a", "b"] withChildren
   runs.set 0
@@ -1230,7 +1272,7 @@ def unrunChildrenTreesCancelled : Test := do
   let runs ← IO.mkRef 0
   let withChildren (stx : Syntax) : Verso.Doc.Elab.DocElabM Term := do
     if stx.getAtomVal == "x" then throw (.error .missing "x failed")
-    discard <| elabChildrenUsing #[mkAtom "inner"] (counting runs)
+    discard <| elabChildrenByPriority #[mkAtom "inner"] fun stx _ => counting runs (stx := stx)
     return quote stx.getAtomVal
   let (old, _) ← runBlockChildrenWith #["a", "b", "c"] withChildren
   let oldInner (i : Nat) := (old.children[i]?.bind (·.inner)).bind fun t =>
