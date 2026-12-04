@@ -671,7 +671,7 @@ private meta def topLevelBlockChild (b : VersoBlock) : Incremental.CommandChild 
   -- recovered syntax are reported as children.
   nonIncremental := do
     if (recoveredBlockSyntax? b).isSome then return false
-    return !(← hasIncrementalExpander b)
+    return !(← hasIncrementalExpander b) && !(← hasIncrementalPartCommand b)
 
 /-
 Elaborates a top-level block that isn't the document's last. The elaborator doesn't have a

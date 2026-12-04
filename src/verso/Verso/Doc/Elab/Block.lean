@@ -9,6 +9,7 @@ meta import Verso.Doc.Elab.Monad
 public import Verso.Doc.Elab.Incremental
 public import Lean.DocString.Syntax
 import Verso.Doc.Concrete.BlockOutline
+import Verso.Doc.PartialDirectiveView
 import Verso.Doc.Elab.Inline
 
 namespace Verso.Doc.Elab
@@ -24,10 +25,26 @@ set_option backward.privateInPublic false
 
 /-- Records the delimiters of a block that has both, so that each hover mentions the other. -/
 def decorateClosing : BlockView → DocElabM Unit
-  | .directive v => closes v.opener v.closer
+  | .directive v => unless v.closer.raw.isMissing do closes v.opener v.closer
   | .codeblock v => closes v.openFence v.closeFence
   | .metadata v => closes v.opener v.closer
   | _ => pure ()
+
+/--
+The view of a block, also of a directive that parse error recovery left partial.
+
+A partial directive's view has {name}`Syntax.missing` in place of a missing name or closing
+delimiter.
+-/
+public def blockView? (stx : Syntax) : Option BlockView :=
+  BlockView.of ⟨stx⟩ <|> (PartialDirectiveView.of ⟨stx⟩).map fun v =>
+    let name : Ident := match v.openingLine with
+      | .named name _ => name
+      | .nameMissing => ⟨.missing⟩
+    .directive {
+      stx := v.stx, opener := v.opener, name := name, args := v.openingLine.args
+      content := v.content
+      closer := v.closer?.getD ⟨.missing⟩ }
 
 
 /--
@@ -59,7 +76,7 @@ public partial def elabBlock (block : VersoBlock) : DocElabM (TSyntax `term) := 
         withRef stxNew <|
           elabBlock ⟨stxNew⟩
     | none =>
-      let some view := BlockView.of ⟨stx⟩
+      let some view := blockView? stx
         | throwUnexpected stx
       decorateClosing view
       let exp ← blockExpandersFor kind
@@ -120,3 +137,72 @@ public def Incremental.elabChildren (blocks : Array VersoBlock) :
     DocElabM (Array (TSyntax `term)) :=
   Incremental.elabChildrenWithTraceRecords (blocks.map (·.raw)) (elabBlock ⟨·⟩)
     (nonIncremental := fun stx => return !(← hasIncrementalExpander ⟨stx⟩))
+
+/--
+The opening line of the directive {name}`stx` as syntax, with its opening delimiter, or
+{name}`none` for another block.
+-/
+def directiveOpeningLine (stx : Syntax) : Option Syntax :=
+  (PartialDirectiveView.of ⟨stx⟩).map fun v => match v.openingLine with
+    | .named name args => mkNullNode #[v.opener, name, mkNullNode args]
+    | .nameMissing => mkNullNode #[v.opener, .missing, mkNullNode]
+
+/--
+Elaborates the children described by {name}`c` with {name}`elabChildren` and returns the term made by
+{name}`ChildrenThen.toResult`, restoring the environment afterwards when
+{name}`ChildrenThen.withoutModifyingEnv` is true.
+-/
+def Incremental.ChildrenThen.elabUsing (c : ChildrenThen)
+    (elabChildren : DocElabM (Array Term)) : DocElabM Term := do
+  let env ← getEnv
+  try
+    -- Hovers in the children and in the result find their definitions after the environment is set
+    -- back.
+    let result := do c.toResult (← ``(#[$(← elabChildren),*]))
+    if c.withoutModifyingEnv then withSaveInfoContext result else result
+  finally
+    if c.withoutModifyingEnv then setEnv env
+
+/--
+Elaborates the children described by {name}`c` as those of the block {name}`stx`, as
+{name}`Incremental.elabChildrenThen` describes, and returns the term made by
+{name}`ChildrenThen.toResult`.
+
+A part command that calls this function to elaborate a directive's children incrementally must have
+the attribute {lit}`incremental`.
+-/
+public def Incremental.ChildrenThen.elab (c : ChildrenThen) (stx : Syntax) : DocElabM Term := do
+  try
+    let some candidate := (← readThe DocElabContext).candidate?
+      | throwError m!"`Incremental.ChildrenThen.elab` runs only in an expander or a part command \
+          that has the attribute `incremental`"
+    unless ← isIncrementalElab candidate do
+      throwError m!"`{.ofConstName candidate}` elaborates children with \
+        `Incremental.ChildrenThen.elab` and doesn't have the attribute `incremental`. Add the \
+        attribute `incremental` to `{.ofConstName candidate}`."
+    c.elabUsing do
+      if (PartialDirectiveView.of ⟨stx⟩).isSome then
+        Incremental.withNarrowedReuse directiveOpeningLine stx (Incremental.elabChildren c.children)
+      else Incremental.elabChildren c.children
+  finally
+    c.cleanup
+
+/--
+The directive expander that runs {name}`expander` and then elaborates the children described by its
+result.
+
+Outside of a directive's elaboration, as for a caller of {name}`directiveExpandersFor`, the children
+run without a snapshot bundle.
+-/
+public def IncrementalDirectiveExpander.toDirectiveExpander
+    (expander : IncrementalDirectiveExpander) : DirectiveExpander :=
+  fun args blocks => do
+    let some stx := (← readThe DocElabContext).directive?
+      | withTheReader DocElabContext ({ · with snap? := none }) do
+          let children ← expander args blocks
+          try return #[← children.elabUsing (Incremental.elabChildren children.children)]
+          finally children.cleanup
+    let children ← withTheReader DocElabContext ({ · with snap? := none }) (expander args blocks)
+    -- A reused child keeps what it observed, so the children don't observe the directive's syntax.
+    withTheReader DocElabContext ({ · with directive? := none }) do
+      return #[← children.elab stx]

@@ -9,7 +9,7 @@ public import Verso
 meta import Lean.Elab.Frontend
 meta import Lean.Language.Lean.Util
 meta import Verso
-meta import VersoTests.Incremental.DocsCommandSnapshots
+public meta import VersoTests.Incremental.DocsCommandSnapshots
 meta import VersoTests.Incremental.Progress
 public meta import VersoTests.Incremental.Children.ReuseWatch
 
@@ -73,6 +73,35 @@ public meta def sameStamp (before after : Array (Position × String)) (old new p
   match stampOn before old part, stampOn after new part with
   | some s, some s' => s == s'
   | _, _ => false
+
+/--
+Elaborates {name}`text` with the old snapshots {name}`old?` and the trace class
+{lit}`Elab.Verso.blocks`. Returns the state and the messages that the snapshots report.
+-/
+meta def elabStep (text : String) (old? : Option IncrementalState) :
+    CommandElabM (IncrementalState × Array (Position × String)) := do
+  let st ← elabInputWith ((← serverOptions).setBool `trace.Elab.Verso.blocks true) text old?
+  let tree := toSnapshotTree st.initialSnap
+  waitForAll tree
+  return (st, ← reportedAt tree)
+
+/--
+Elaborates {name}`normal`, then {name}`broken`, then {name}`normal` again, each with the snapshots
+of the elaboration before it. Reports whether error recovery gave a top-level block of
+{name}`broken` as a null node. Also reports whether the children on the lines of {name}`parts` were
+reused when the parse error appeared and when it disappeared.
+-/
+public meta def acrossRecovery (normal broken : String) (parts : List String) :
+    CommandElabM String := do
+  let (st0, m0) ← elabStep normal none
+  let (st1, m1) ← elabStep broken (some st0)
+  let (_, m2) ← elabStep normal (some st1)
+  let recovered := m1.any fun (_, m) =>
+    (Verso.Doc.Concrete.ReuseMeasure.blockElabOutline? m).any (·.recovered)
+  let reused (before after : Array (Position × String)) (old new : String) :=
+    parts.all (sameStamp before after old new ·)
+  return s!"recovered {recovered}, reused when the error appears {reused m0 m1 normal broken}, \
+    when it disappears {reused m1 m2 broken normal}"
 
 /--
 Elaborates {name}`old` and then {name}`new` with the old snapshots, and returns the messages that
@@ -336,6 +365,11 @@ run_cmd do
   let reused := after.filter fun (_, m) => m.startsWith "stamped at" && before.any (·.2 == m)
   logInfo m!"first item reused: {sameStamp before after old new "Oaks"}, \
     stamps reused: {reused.size}, same lines: {withoutTimes after == withoutTimes fresh}"
+
+/-- Throws an exception that the elaboration of a block passes on to its container. -/
+@[role]
+public meta def throwPostponementException : RoleExpanderOf Unit
+  | (), _ => throwPostpone
 
 /--
 Resolves the first promise of {name}`untilCancelledPromises`, runs until its elaboration is

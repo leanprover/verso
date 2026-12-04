@@ -12,6 +12,10 @@ namespace VersoGen.Genre
 
 open VersoGen.Doc.SurfaceDoc VersoGen.Random VersoGen.Text Plausible
 
+/-- Whether the arguments are one positional string, as {lit}`aside` and {lit}`topic` require. -/
+def oneString (args : Array Verso.Doc.Concrete.ArgOutline) : Bool :=
+  args matches #[.anon .str]
+
 /-- A line of lorem ipsum text. -/
 private def textLine : LoremGen String := do words (← Gen.choose Nat 3 8 (by decide)).val
 
@@ -57,13 +61,16 @@ public def minimalProfile : GenreProfile where
   directives := [
     { name := "note",
       contains := BlockKind.exceptDefinitions },
-    { name := "aside", args := quoted Lorem.title, contains := [.para, .ul, .ol, .code],
-      mayNest := false }
+    { name := "aside", args := quoted Lorem.title, acceptsArgs := oneString,
+      contains := [.para, .ul, .ol, .code], mayNest := false },
+    { name := "topic", args := quoted Lorem.title, acceptsArgs := oneString,
+      contains := BlockKind.exceptDefinitions }
   ]
   codeBlocks := [{ name := "plain", content := plainContent }]
   commands := [{ name := "separator" }]
   roles := [
     { name := "highlight" },
+    { name := "inTopic" },
     { name := "term", inlineContent := false, code := do return bareWord (← Lorem.word) |>.toLower }
   ]
   metadata := [

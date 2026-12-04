@@ -9,6 +9,8 @@ public import Lean.Data.Position
 public import Lean.DocString.Syntax
 public import Std.Time.Zoned
 public import Std.Time.Format
+public import Verso.Doc.PartialDirectiveView
+import Lean.DocString.View
 
 set_option doc.verso true
 
@@ -137,9 +139,59 @@ public def isBlockKind (k : SyntaxNodeKind) : Bool :=
 
 end BlockOutline
 
+open Lean.Doc (ArgView ArgValView)
+
+/-- The kind of an argument's value. -/
+public inductive ArgValKind where
+  /-- A string literal. -/
+  | str
+  /-- An identifier. -/
+  | name
+  /-- A numeric literal. -/
+  | num
+deriving Inhabited, Repr, BEq, ToJson, FromJson
+
+/-- An argument on a directive's opening line, with the kind of its value. -/
+public inductive ArgOutline where
+  /-- A positional argument. -/
+  | anon (val : ArgValKind)
+  /-- A named argument. -/
+  | named (name : Name) (val : ArgValKind)
+  /-- A flag, which is on when it is written with {lit}`+`. -/
+  | flag (name : Name) (isOn : Bool)
+deriving Inhabited, Repr, BEq, ToJson, FromJson
+
+/-- The outline of an argument, or {name}`none` when parse error recovery left out a piece of it. -/
+public def ArgOutline.of? (arg : TSyntax ``Lean.Doc.Parser.arg) : Option ArgOutline := do
+  let kind (val : TSyntax ``Lean.Doc.Parser.argVal) : Option ArgValKind :=
+    ArgValView.of val |>.map fun
+      | .str .. => .str
+      | .name .. => .name
+      | .num .. => .num
+  match ← ArgView.of arg with
+  | .anon (val := val) .. => return .anon (← kind val)
+  | .named (name := x) (val := val) .. => return .named x.getId (← kind val)
+  | .flag (name := x) (isOn := isOn) .. => return .flag x.getId isOn
+
+/-- The outline of a directive's opening line. -/
+public structure OpeningLineOutline where
+  /-- The directive's name, or {name}`none` when parse error recovery left it out. -/
+  name? : Option Name
+  /-- The complete arguments, in order. -/
+  completeArgs : Array ArgOutline
+deriving Inhabited, Repr, BEq, ToJson, FromJson
+
+/-- The outline of the opening line of the directive {name}`v`. -/
+public def OpeningLineOutline.of (v : PartialDirectiveView) : OpeningLineOutline :=
+  match v.openingLine with
+  | .named name args =>
+    { name? := some name.getId, completeArgs := args.filterMap ArgOutline.of? }
+  | .nameMissing => { name? := none, completeArgs := #[] }
+
 /--
 The outline of a block syntax node: its kind, source range, block size, digest, whether it contains
-{name}`Syntax.missing`, and the outlines of the outermost block syntax nodes in it.
+{name}`Syntax.missing`, a directive's opening line, and the outlines of the outermost block syntax
+nodes in it.
 -/
 public structure BlockOutline where
   /-- The node's syntax kind. -/
@@ -161,6 +213,8 @@ public structure BlockOutline where
   digest : String
   /-- Whether the node's syntax contains {name}`Syntax.missing`. -/
   hasMissing : Bool
+  /-- The opening line of a directive, or {name}`none` for a node that isn't a directive. -/
+  openingLine? : Option OpeningLineOutline := none
   /-- The outlines of the outermost block syntax nodes in the node. -/
   children : Array BlockOutline := #[]
 deriving Inhabited, Repr, BEq, ToJson, FromJson
@@ -190,7 +244,8 @@ where
       startPosition := text.toPosition r.start, stopPosition := text.toPosition r.stop
     }
     { kind := stx.getKind, range?, size := 1 + children.foldl (· + ·.size) 0,
-      digest := digestOf stx textRange?, hasMissing := stx.hasMissing, children }
+      digest := digestOf stx textRange?, hasMissing := stx.hasMissing,
+      openingLine? := (PartialDirectiveView.of ⟨stx⟩).map OpeningLineOutline.of, children }
 
 /-- The position of the node's first character, or 0 if it has no range. -/
 public def startPos (b : BlockOutline) : String.Pos.Raw := (b.range?.map (·.start)).getD 0

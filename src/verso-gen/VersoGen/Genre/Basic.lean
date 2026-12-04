@@ -6,6 +6,7 @@ Author: David Thrane Christiansen
 module
 public import VersoGen.Random.Lorem
 public import VersoGen.Doc.Basic
+public import Verso.Doc.Concrete.BlockOutline
 
 set_option doc.verso true
 
@@ -233,6 +234,8 @@ public structure DirectiveSpec where
   name : String
   /-- A generator of valid arguments. -/
   args : LoremGen String := pure ""
+  /-- Whether the directive's argument parser accepts the arguments. -/
+  acceptsArgs : Array Verso.Doc.Concrete.ArgOutline → Bool := (·.isEmpty)
   /-- The kinds of surface document blocks that the directive may contain. -/
   contains : List BlockKind
   /-- Whether the directive may occur inside another directive. -/
