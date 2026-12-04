@@ -25,14 +25,21 @@ open VersoGen.Edit VersoGen.TextEdit Verso.Doc.Concrete.ReuseMeasure
 
 open Verso.Doc.Concrete (BlockOutline)
 
+/--
+The options of language servers whose reuse is measured: {option}`trace.Elab.reuse` and the trace
+class `Elab.Verso.blocks`.
+-/
+public def reuseTraceOptions : Array String :=
+  #["-Dtrace.Elab.reuse=true", "-Dtrace.Elab.Verso.blocks=true"]
+
 /-- Whether a diagnostic is a {lit}`reuse stopped` message of {option}`trace.Elab.reuse`. -/
-def isReuseStopped (d : TextDiagnostic) : Bool := d.text.startsWith "reuse stopped"
+public def isReuseStopped (d : TextDiagnostic) : Bool := d.text.startsWith "reuse stopped"
 
 /-- Whether a diagnostic is a message of {option}`trace.Elab.Verso.blocks`. -/
-def isBlocksTrace (d : TextDiagnostic) : Bool := d.text.startsWith tracePrefix
+public def isBlocksTrace (d : TextDiagnostic) : Bool := d.text.startsWith tracePrefix
 
 /-- The block outlines of the top-level blocks that diagnostics describe, in document order. -/
-def blockOutlines (diags : Array TextDiagnostic) : Array BlockOutline :=
+public def blockOutlines (diags : Array TextDiagnostic) : Array BlockOutline :=
   diags.filter isBlocksTrace
     |>.flatMap (parseBlocksTrace ·.text) |>.qsort (·.startPos < ·.startPos)
 
@@ -85,6 +92,14 @@ public structure ColdComparison where
   /-- The diagnostics of the cold elaboration that the session lacks. -/
   onlyCold : Array String := #[]
 deriving BEq, Repr, Inhabited
+
+/--
+Diagnostics as compared in a cold comparison and by the semantic oracle. The {lit}`reuse stopped`
+messages are left out. The messages of `Elab.Verso.blocks` keep the digests of the blocks' text and
+lose the elaboration times.
+-/
+public def comparableDiagnostics (diags : Array TextDiagnostic) : Array TextDiagnostic :=
+  diags.filter (!isReuseStopped ·) |>.map fun d => { d with text := stripElaborationTime d.text }
 
 /--
 The cold comparison of the session's diagnostics {name}`warm` with the diagnostics {name}`cold` of a
@@ -236,7 +251,7 @@ of their labels are an error, which names {name}`path`.
 public def reuseReport (root path : System.FilePath) (seqs : EditSequences)
     (opts : ReuseOptions := {}) : IO ReuseReport := do
   IO.ofExcept <| seqs.checkLabels path
-  withServer root #["-Dtrace.Elab.reuse=true", "-Dtrace.Elab.Verso.blocks=true"] fun server => do
+  withServer root reuseTraceOptions fun server => do
     let doc ← server.openDoc path seqs.base
     let mut diags ← doc.diagnostics
     let mut blocks := blockOutlines diags
@@ -266,12 +281,10 @@ public def reuseReport (root path : System.FilePath) (seqs : EditSequences)
       diags := diags'
     let mut cold? := none
     if opts.cold then
-      -- The times at which blocks were elaborated differ between the two elaborations.
-      let untimed (d : TextDiagnostic) := { d with text := stripElaborationTime d.text }
-      let warm := (← doc.diagnostics).filter (!isReuseStopped ·) |>.map untimed
+      let warm := comparableDiagnostics (← doc.diagnostics)
       doc.close
       doc.reopen text
-      let cold := (← doc.diagnostics).filter (!isReuseStopped ·) |>.map untimed
+      let cold := comparableDiagnostics (← doc.diagnostics)
       cold? := some (ColdComparison.of warm cold)
     return { baseTotal, baseErrors, sequences, cold? }
 

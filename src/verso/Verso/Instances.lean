@@ -11,6 +11,7 @@ public import Lean.Data.Position
 public import Lean.Message
 public import Lean.Data.Lsp
 public import Lean.Elab.Tactic.Doc
+import all Lean.Data.Lsp.BasicAux
 meta import Verso.Instances.Deriving
 
 open Lean
@@ -41,6 +42,12 @@ deriving instance Quote for MessageSeverity
 deriving instance Quote for Lsp.Position
 
 deriving instance Quote for Lsp.Range
+
+public section
+
+deriving instance ReflBEq, LawfulBEq for Lsp.Position
+
+end
 
 deriving instance Quote for BinderInfo
 deriving instance ToJson for BinderInfo

@@ -29,7 +29,8 @@ golden file is a change in the server's reuse, which is reviewed whether it is b
 -/
 
 open Lean Errata Verso.Doc.Concrete.ReuseMeasure VersoGen.Doc VersoGen.Doc.SurfaceDoc
-  VersoGen.Genre VersoGen.Random VersoGen.TextEdit VersoGen.Edit VersoGen.Server
+  VersoGen.Doc.SurfaceDoc.Unidentified VersoGen.Genre VersoGen.Random VersoGen.TextEdit
+  VersoGen.Edit VersoGen.Edit.Unidentified VersoGen.Server
 
 open Verso.Doc.Concrete (BlockOutline BlockElabOutline)
 
@@ -232,28 +233,25 @@ def reuseStoppedIsNew : Test := do
 A document with top-level paragraphs, a directive that contains a list, a list whose first item has
 two paragraphs, and a description list. {lit}`reuseCases` lists its block sizes.
 -/
-def reuseDoc : Part := {
-  title := "Reuse"
-  blocks := #[
+def reuseDoc : Part := .mk "Reuse" (blocks := #[
     para "Oaks grow slowly over many years.",
     para "Birches grow faster than oaks.",
     .directive "note" "" #[para "Mycelium spreads through the soil.",
       para "Fungi link the roots of nearby trees.",
-      .ul #[#[para "Threads carry sugar from tree to tree."],
-        #[para "Mushrooms appear after the rain."]]],
+      .ul #[.mk #[para "Threads carry sugar from tree to tree."],
+        .mk #[para "Mushrooms appear after the rain."]]],
     para "Maples glow red in the fall.",
-    .ul #[#[para "Leaves lose their green as the days grow short.",
+    .ul #[.mk #[para "Leaves lose their green as the days grow short.",
         para "Poplars stand bare for months."],
-      #[para "Pines keep their needles all year."]],
-    .dl #[(#[.text "Sap"], #[para "Sap rises in the trunk each spring."])],
+      .mk #[para "Pines keep their needles all year."]],
+    .dl #[.mk #[.text "Sap"] #[para "Sap rises in the trunk each spring."]],
     para "Seeds sprout when the ground warms."
-  ]
-}
+  ])
 
 /-- The edit sequence of one edit at a path on {name}`reuseDoc`. -/
 def pathCase (path : List Nat) (e : Edit) (split : SplitStrategy := .wholeHunks) :
     Except String EditSequences := do
-  (← pathScript minimalProfile reuseDoc [(⟨path, e⟩, split)]).sequences
+  (← pathScript minimalProfile reuseDoc [(.mk path e, split)]).sequences
 
 /-- Where an insertion goes, by the first line that starts with some text. -/
 inductive Site where
