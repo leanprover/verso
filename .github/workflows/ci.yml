@@ -203,6 +203,10 @@ jobs:
                   done
                   exit "$failed"
 
+            - name: Check the terminology dictionary
+              run: |
+                  lake run Verso.Internal.dictionary check --all-approved
+
             # RELEASE_NOTES_BASE is what keeps this working against the shallow checkout above:
             # HEAD^1 is the base branch for both pull_request and merge_group runs, and is one
             # of the two commits that are fetched.

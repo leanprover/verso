@@ -600,6 +600,25 @@ script versoMain (args) do
       return 1
   (← getWorkspace).evalLeanFile file (#["--run", file] ++ rest.toArray)
 
+/--
+A dictionary of technical terms used in the Verso source code.
+
+This is an internal tool used while developing Verso to make sure our terminology and APIs don't
+become inconsistent.
+
+Use `lake run Verso.Internal.dictionary COMMAND ARGS...` to query and maintain the dictionary, which
+is stored in `dictionary.jsonl` at the project root.
+
+Use `lake run Verso.Internal.dictionary --help` for an explanation of the commands and workflow.
+
+Use the `--file` option on the command line to select another dictionary file.
+-/
+script Verso.Internal.dictionary (args) do
+  let ws ← getWorkspace
+  let tool := ws.root.dir / "scripts" / "dictionary.lean"
+  let file := ws.root.dir / "dictionary.jsonl"
+  ws.evalLeanFile tool (#["--run", tool.toString, "--file", file.toString] ++ args.toArray)
+
 private def leanOptionArgs (m : Module) : Array String := Id.run do
   let opts := Module.leanOptions m
   let vals := Lean.LeanOptions.values opts
