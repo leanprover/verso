@@ -76,9 +76,10 @@ structural edits in five steps:
    ranges of the text.
 3. The replacements are split into changes that an editor might send
    over LSP: whole replacements, like a paste; the new text typed a
-   few characters at a time; or a short piece of nonsense inserted
-   first and removed after the replacement, which leaves the document
-   with syntax errors in between.
+   few characters at a time; a short piece of nonsense inserted first
+   and removed after the replacement, which leaves the document with
+   syntax errors in between; or a typo, a piece of text inserted and
+   removed again before the replacement.
 4. If the edit has a permutation seed, the order of the split
    replacements is shuffled based on it.
 5. The replacements become LSP text edits.

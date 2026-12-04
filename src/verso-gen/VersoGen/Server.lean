@@ -5,6 +5,8 @@ Author: David Thrane Christiansen
 -/
 module
 public import VersoGen.Server.Basic
+public import VersoGen.Server.Basic.Lemmas
 public import VersoGen.Server.Reuse
 public import VersoGen.Server.Expectations
 public import VersoGen.Server.Check
+public import VersoGen.Server.Check.Lemmas

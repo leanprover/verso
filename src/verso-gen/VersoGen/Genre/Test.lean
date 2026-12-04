@@ -74,6 +74,22 @@ public meta def term : RoleExpanderOf Unit
     let contents ← contents.mapM elabInline
     ``(Verso.Doc.Inline.concat #[$contents,*])
 
+/-- The number of uses of the role {lit}`elaborationCount` that this process has elaborated. -/
+meta initialize elaborationCountRef : IO.Ref Nat ← IO.mkRef 0
+
+/--
+Inserts the number of uses of this role that the process has elaborated, this use included, in
+place of its contents.
+
+After an edit before a use, the language server elaborates the use again and inserts a larger
+number than an elaboration from scratch, with the same messages.
+-/
+@[role]
+public meta def elaborationCount : RoleExpanderOf Unit
+  | (), _ => do
+    let count ← elaborationCountRef.modifyGet fun n => (n + 1, n + 1)
+    ``(Verso.Doc.Inline.text $(quote (toString count)))
+
 /-- Shows its contents as a code block. -/
 @[code_block]
 public meta def plain : CodeBlockExpanderOf Unit

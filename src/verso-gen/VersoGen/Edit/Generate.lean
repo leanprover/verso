@@ -10,7 +10,8 @@ set_option doc.verso true
 
 namespace VersoGen.Edit
 
-open VersoGen.Doc.SurfaceDoc VersoGen.Genre VersoGen.Random VersoGen.Text Plausible
+open VersoGen.Doc.SurfaceDoc VersoGen.Doc.SurfaceDoc.Unidentified VersoGen.Genre VersoGen.Random
+  VersoGen.Text Plausible
 
 /-- A generated block, with the definitions of the link and footnote labels that it uses. -/
 public structure Generated where
@@ -147,23 +148,23 @@ public partial def genBlock (p : GenreProfile) (params : Params) (dirDepth depth
   match kind with
   | .ul | .ol =>
     let s ← sizes
-    let mut items := #[]
+    let mut items : Array Item := #[]
     let mut defs := #[]
     for _ in 0...(← chooseIn s.listItems s.listItems_le) do
       let (cs, ds) ← children (← chooseIn s.itemBlocks s.itemBlocks_le) allBlocks dirDepth
-      items := items.push cs
+      items := items.push (.mk cs)
       defs := defs ++ ds
     return { block := if kind == .ul then .ul items else .ol items, defs }
   | .dl =>
     let s ← sizes
-    let mut items := #[]
+    let mut items : Array DescItem := #[]
     let mut defs := #[]
     for _ in 0...(← chooseIn s.descriptionItems s.descriptionItems_le) do
       let term ← Lorem.words (← Gen.choose Nat 1 3 (by decide)).val
       let term := bareWords term
       let term := if term.isEmpty then "lorem" else term
       let (cs, ds) ← children (← chooseIn s.itemBlocks s.itemBlocks_le) allBlocks dirDepth
-      items := items.push (#[.text term], cs)
+      items := items.push (.mk #[.text term] cs)
       defs := defs ++ ds
     return { block := .dl items, defs }
   | .blockquote =>
@@ -182,7 +183,9 @@ public partial def genBlock (p : GenreProfile) (params : Params) (dirDepth depth
   | .code =>
     if h : p.codeBlocks = [] then paragraph else
     let spec ← Gen.elements p.codeBlocks (List.length_pos_iff.mpr h)
-    return { block := .code spec.name (← spec.args) (← spec.content.generate params) }
+    let args ← spec.args
+    let lines := (← spec.content.generate params).map Unidentified.Line.mk
+    return { block := .code spec.name args lines }
   | .command =>
     if h : p.commands = [] then paragraph else
     let spec ← Gen.elements p.commands (List.length_pos_iff.mpr h)
