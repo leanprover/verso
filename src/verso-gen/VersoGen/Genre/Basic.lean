@@ -21,6 +21,9 @@ open VersoGen.Doc.SurfaceDoc VersoGen.Random
 
 open Lean
 
+attribute [local grind →] Array.sizeOf_lt_of_mem
+attribute [local grind! .] ItemOf.sizeOf_blocks_lt DescItemOf.sizeOf_blocks_lt
+
 /--
 The ranges of the numbers of children of generated containers. Each range includes both ends.
 -/
@@ -175,15 +178,31 @@ public structure Params where
 deriving ToJson, FromJson, Repr, Inhabited
 
 /-- A replacement of some lines of a code block's contents. -/
-public structure LineEdit where
+public structure LineEdit (ι : Type) where
   /-- What the edit does, for people reading edit scripts. -/
   label : String
   /-- The first replaced line. -/
   start : Nat
   /-- The number of replaced lines. -/
   count : Nat
-  lines : Array String
+  lines : Array (Line ι)
 deriving ToJson, FromJson, BEq, Repr, Inhabited
+
+/--
+A position in a code block's contents with the proof state that Lean's language server shows there.
+-/
+public structure ProofStateSite where
+  /-- The line, counted from 0 in the contents. -/
+  line : Nat
+  /-- The position in the line's text. -/
+  pos : String.Pos.Raw
+  /--
+  The proof state's goals in the form of the {lit}`goals` of a response to {lit}`$/lean/plainGoal`.
+  Each goal is its case name, if it has one, and its hypotheses on lines of their own, followed by
+  its target after {lit}`⊢ `.
+  -/
+  goals : Array String
+deriving BEq, Repr, Inhabited
 
 /--
 The generator of a kind of code block's contents, as lines of text, and the edits that keep the
@@ -195,12 +214,18 @@ public structure CodeBlockContent where
   The edits that are valid for some contents. Each edit is a generator that runs when the edit is
   chosen, and it gives {name}`none` when the edit doesn't fit the contents.
   -/
-  edits : Params → Array String → List (LoremGen (Option LineEdit))
+  -- Node IDs are assigned when an edit is chosen.
+  edits : Params → Array String → List (LoremGen (Option (LineEdit Unit)))
   /--
   The proofs in some contents, as the line where each declaration's header ends and the proof's
   last line. Lean's language server reports a folding range for each proof that spans lines.
   -/
   proofs : Array String → Array (Nat × Nat) := fun _ => #[]
+  /--
+  Positions in some contents where Lean's language server shows a proof state, with that proof
+  state.
+  -/
+  proofStates : Array String → Array ProofStateSite := fun _ => #[]
 deriving Inhabited
 
 /-- A directive that generated documents may use. -/
@@ -302,78 +327,75 @@ def role? (name : String) : Option RoleSpec := p.roles.find? (·.name == name)
 Whether an inline is valid. Links and roles contain only text, emphasis, bold and inline code, and
 emphasis and bold don't nest in themselves.
 -/
-def validInline (inEmph inBold inSpan : Bool) : Inline → Bool
-  | .text s => !s.isEmpty && !s.startsWith " " && !s.endsWith " "
-  | .emph c => !inEmph && !c.isEmpty && c.all (validInline true inBold inSpan)
-  | .bold c => !inBold && !c.isEmpty && c.all (validInline inEmph true inSpan)
-  | .link c t =>
+def validInline (inEmph inBold inSpan : Bool) : Inline ι → Bool
+  | .text _ s => !s.isEmpty && !s.startsWith " " && !s.endsWith " "
+  | .emph _ c => !inEmph && !c.isEmpty && c.all (validInline true inBold inSpan)
+  | .bold _ c => !inBold && !c.isEmpty && c.all (validInline inEmph true inSpan)
+  | .link _ c t =>
     !inSpan && !c.isEmpty && c.all (validInline inEmph inBold true) &&
     match t with
     | .url u => !u.isEmpty && !hasAnyOf u " )\n"
     | .ref n => !n.isEmpty
-  | .role name _ c =>
+  | .role _ name _ c =>
     !inSpan &&
     match p.role? name with
     | none => false
     | some spec =>
       if spec.inlineContent then !c.isEmpty && c.all (validInline inEmph inBold true)
       else
-        (if h : c.size = 1 then c[0] matches .code _ else false) &&
+        (if h : c.size = 1 then c[0] matches .code .. else false) &&
         c.all (validInline inEmph inBold true)
-  | .image alt url => !inSpan && !hasAnyOf alt " []\n" && !url.isEmpty
-  | .code s =>
+  | .image _ alt url => !inSpan && !hasAnyOf alt " []\n" && !url.isEmpty
+  | .code _ s =>
     !s.isEmpty && !s.startsWith " " && !s.endsWith " " && !s.any (· == '`') && !s.any (· == '\n')
-  | .footnote n => !inSpan && !n.isEmpty
+  | .footnote _ n => !inSpan && !n.isEmpty
 
 /-- Whether some inlines are valid as a paragraph's contents. -/
-def validInlines (xs : Array Inline) : Bool :=
+def validInlines (xs : Array (Inline ι)) : Bool :=
   !xs.isEmpty && xs.all (p.validInline false false false)
 
 /--
 Whether no two neighboring blocks are description lists, which would be concretized as one
 description list.
 -/
-def nonAdjacentDescriptionLists (bs : Array Block) : Bool :=
+def nonAdjacentDescriptionLists (bs : Array (Block ι)) : Bool :=
   (bs.zip (bs.extract 1)).all fun (a, b) => !(a matches .dl .. && b matches .dl ..)
 
 /-- Whether a block is a valid link or footnote definition. -/
-def validDef : Block → Bool
-  | .linkDef name url =>
+def validDef : Block ι → Bool
+  | .linkDef _ name url =>
     p.linkDefs && !name.isEmpty && !name.startsWith "^" && !hasAnyOf name " []\n" &&
     !url.isEmpty && !url.any (· == '\n')
-  | .footnoteDef name c =>
+  | .footnoteDef _ name c =>
     p.footnoteDefs && !name.isEmpty && !hasAnyOf name " []\n" && p.validInlines c
   | _ => false
 
 /-- Whether a block is valid. {lit}`inDirective` says whether it is inside a directive. -/
-public def validBlock (inDirective : Bool) (b : Block) : Bool :=
-  let siblings (cs : Array Block) := !cs.isEmpty && nonAdjacentDescriptionLists cs
+public def validBlock (inDirective : Bool) (b : Block ι) : Bool :=
+  let siblings (cs : Array (Block ι)) := !cs.isEmpty && nonAdjacentDescriptionLists cs
   match b with
-  | .para c => p.validInlines c
-  | .ul items | .ol items =>
-    !items.isEmpty && items.all fun cs => siblings cs && cs.all (validBlock inDirective)
-  | .dl items =>
+  | .para _ c => p.validInlines c
+  | .ul _ items | .ol _ items =>
+    !items.isEmpty && items.all fun i => siblings i.blocks && i.blocks.all (validBlock inDirective)
+  | .dl _ items =>
     !items.isEmpty &&
-      items.attach.all fun ⟨(term, bs), _⟩ =>
+      items.attach.all fun ⟨⟨_, term, bs⟩, _⟩ =>
         p.validInlines term && siblings bs && bs.attach.all fun ⟨c, _⟩ => validBlock inDirective c
-  | .blockquote bs => siblings bs && bs.all (validBlock inDirective)
-  | .directive name _ bs =>
+  | .blockquote _ bs => siblings bs && bs.all (validBlock inDirective)
+  | .directive _ name _ bs =>
     match p.directive? name with
     | none => false
     | some spec =>
       (!inDirective || spec.mayNest) && !bs.isEmpty && bs.all (spec.contains.contains ·.kind) &&
       bs.all (validBlock true) && nonAdjacentDescriptionLists bs
-  | .code name _ lines => (p.codeBlock? name).isSome && !lines.isEmpty
-  | .command name _ => (p.command? name).isSome
+  | .code _ name _ lines => (p.codeBlock? name).isSome && !lines.isEmpty
+  | .command _ name _ => (p.command? name).isSome
   | .linkDef .. | .footnoteDef .. => false
 termination_by b
-decreasing_by
-  all_goals
-    try have := Array.sizeOf_lt_of_mem ‹_ ∈ items›
-    grind [Array.sizeOf_lt_of_mem ‹_ ∈ _›]
+decreasing_by all_goals grind
 
 /-- Whether a part is valid. Link and footnote definitions occur only among parts' blocks. -/
-def validPart (part : Part) : Bool :=
+def validPart (part : Part ι) : Bool :=
   let fields := part.metadata.map (·.1)
   !part.title.isEmpty && !part.title.any (· == '\n') &&
   fields.all (fun f => p.metadata.any (·.name == f)) &&
@@ -381,13 +403,13 @@ def validPart (part : Part) : Bool :=
   part.blocks.all (fun b => p.validDef b || p.validBlock false b) &&
   nonAdjacentDescriptionLists part.blocks &&
   part.subParts.all validPart
-decreasing_by have := Array.sizeOf_lt_of_mem ‹_ ∈ part.subParts›; cases part; grind
+decreasing_by cases part; grind
 
 /--
 Whether a document is valid: its parts and blocks are valid, every label that is used has a
 definition, and no two definitions have the same label.
 -/
-public def valid (doc : Part) : Bool :=
+public def valid (doc : Part ι) : Bool :=
   let refs := doc.refs
   let defs := doc.defs
   p.validPart doc &&
