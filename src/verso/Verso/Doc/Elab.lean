@@ -13,6 +13,7 @@ public import Verso.Doc.Elab.Inline
 public meta import Verso.Doc.Elab.Inline
 public import Verso.Doc.Elab.Block
 public meta import Verso.Doc.Elab.Block
+public meta import Verso.Doc.PartialDirectiveView
 
 namespace Verso.Doc.Elab
 
@@ -48,33 +49,49 @@ public meta def _root_.Lean.Doc.Parser.Inline.bold.expand : InlineExpander
     ``(Inline.bold #[$[$(← v.content.mapM elabInline)],*])
   | _ => throwUnsupportedSyntax
 
-meta def parseArgVal (val : TSyntax ``Lean.Doc.Parser.argVal) : DocElabM ArgVal := do
+meta def parseArgVal? (val : TSyntax ``Lean.Doc.Parser.argVal) : Option ArgVal :=
   match ArgValView.of val with
-  | some (.str s _) => pure <| .str s
-  | some (.name x) => pure <| .name x
-  | some (.num n _) => pure <| .num n
-  | none => throwErrorAt val "Can't decode argument value '{repr val}'"
+  | some (.str s _) => some <| .str s
+  | some (.name x) => some <| .name x
+  | some (.num n _) => some <| .num n
+  | none => none
 
-public meta def parseArgs (argStx : TSyntaxArray ``Lean.Doc.Parser.arg) :
+/--
+The arguments {name}`argStx` as values for an expander's argument parser.
+
+An argument that parse error recovery left incomplete is an error, or is left out when
+{name}`completeOnly` is true.
+-/
+public meta def parseArgs (argStx : TSyntaxArray ``Lean.Doc.Parser.arg) (completeOnly := false) :
     DocElabM (Array Arg) := do
   let mut argVals := #[]
+  let parseArgVal (v : TSyntax ``Lean.Doc.Parser.argVal) : DocElabM (Option ArgVal) := do
+    match parseArgVal? v with
+    | some val => return some val
+    | none =>
+      if completeOnly then return none
+      else throwErrorAt v "Can't decode argument value '{repr v}'"
   for arg in argStx do
     match ArgView.of arg with
     | some (.anon (val := v) ..) =>
-      argVals := argVals.push (.anon (← parseArgVal v))
+      let some v ← parseArgVal v | continue
+      argVals := argVals.push (.anon v)
     | some (.named (parens := none) (name := x) (val := v) ..) => do
+      let some val ← parseArgVal v | continue
       -- A named argument without parentheses is the deprecated spelling.
       let src := (← getFileMap).source
       if let some ⟨s, e⟩ := x.raw.getRange? (canonicalOnly := true) then
         if let some ⟨s', e'⟩ := v.raw.getRange? (canonicalOnly := true) then
           let hint ← MessageData.hint m!"Replace with the updated syntax:" #[s!"({s.extract src e} := {s'.extract src e'})"] (ref? := some arg)
           logWarningAt arg m!"Deprecated named argument syntax for `{x}`{hint}"
-      argVals := argVals.push (.named arg x (← parseArgVal v))
+      argVals := argVals.push (.named arg x val)
     | some (.named (parens := some _) (name := x) (val := v) ..) =>
-      argVals := argVals.push (.named arg x (← parseArgVal v))
+      let some v ← parseArgVal v | continue
+      argVals := argVals.push (.named arg x v)
     | some (.flag (name := x) (isOn := isOn) ..) =>
       argVals := argVals.push (.flag arg x isOn)
-    | none => throwErrorAt arg "Can't decode argument '{repr arg}'"
+    | none =>
+      unless completeOnly do throwErrorAt arg "Can't decode argument '{repr arg}'"
   pure argVals
 
 open Lean.Parser.Term in
@@ -213,21 +230,21 @@ public meta def recoveredBlockSyntax? (cmd : VersoBlock) : Option (Array VersoBl
 Elaborates a top-level block that isn't a null node, or one piece of a top-level block's recovered
 syntax.
 
-The part commands for the block's kind are tried first, without the context's snapshot bundle. When
-each of them rejects the block, it is elaborated with {name}`elabBlock` and added to the current
-part.
+The part commands for the block's kind are tried first, and only the incremental ones receive the
+context's snapshot bundle. When each of them rejects the block, it is elaborated with
+{name}`elabBlock` and added to the current part.
 -/
 public meta def elabTopLevelBlockSyntax (cmd : VersoBlock) : PartElabM Unit :=
   withTraceNode `Elab.Verso.part (fun _ => pure m!"Part modification {cmd}") <|
   withRef cmd <| withFreshMacroScope <| do
   match cmd.raw with
   | stx@(.node _ kind _) =>
-    let some view := BlockView.of ⟨stx⟩
+    let some view := blockView? stx
       | fallback cmd
     let exp ← partCommandsFor kind
     for e in exp do
       try
-        withTheReader DocElabContext ({ · with snap? := none }) <| withFreshMacroScope <| e view
+        withFreshMacroScope <| e view
         return
       catch
         | ex@(.internal id) =>
@@ -548,13 +565,27 @@ public meta def _root_.Lean.Doc.Parser.Block.codeblock.expand : BlockExpander
   | _ =>
     throwUnsupportedSyntax
 
+/--
+Elaborates a directive, also one that parse error recovery left partial.
+
+A directive with a name runs its expander on its complete arguments, and a directive without a name
+elaborates its blocks in order.
+-/
 @[block_expander Lean.Doc.Parser.Block.directive, incremental]
 public meta def _root_.Lean.Doc.Parser.Block.directive.expand : BlockExpander
   | .directive v => do
-    let args ← parseArgs v.args
-    let (resolvedName, exp) ← registeredExtensionExpanders
-      "directive" "@[directive]" registeredDirectiveNames directiveExpandersFor
-      isDirectiveExpanderTargetType v.name
-    extensionResult .block "Directive" v.name resolvedName exp fun e => e args v.content
+    let some view := PartialDirectiveView.of v.stx | throwUnsupportedSyntax
+    match view.openingLine with
+    | .named name args =>
+      let args ← parseArgs args (completeOnly := true)
+      let (resolvedName, exp) ← registeredExtensionExpanders
+        "directive" "@[directive]" registeredDirectiveNames
+        directiveExpandersFor isDirectiveExpanderTargetType name
+      withTheReader DocElabContext ({ · with directive? := some v.stx }) <|
+        extensionResult .block "Directive" name resolvedName exp fun e => e args view.content
+    | .nameMissing =>
+      let genre := (← readThe DocElabContext).genreSyntax
+      let children ← Incremental.elabChildren view.content
+      ``(Block.concat (genre := $(⟨genre⟩)) #[$children,*])
   | _ =>
     throwUnsupportedSyntax

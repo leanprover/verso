@@ -332,4 +332,9 @@ run_cmd do
   logInfo m!"first item reused: {sameStamp before after old new "Oaks"}, \
     stamps reused: {reused.size}, same lines: {withoutTimes after == withoutTimes fresh}"
 
+/-- Throws an exception that the elaboration of a block passes on to its container. -/
+@[role]
+public meta def stall : RoleExpanderOf Unit
+  | (), _ => throwPostpone
+
 end Verso.Tests.BlockChildren

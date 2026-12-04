@@ -52,18 +52,19 @@ theorem blockViolations_eq_empty_iff {before : Array BlockOutline} {editPos : St
 /--
 There are no violations by children exactly when a trace record unchanged from {name}`prev` reports
 each required child with its range and kind. When children are required as
-{name}`childViolations` describes, the required children are those of
-{name}`requiredReusedChildren` that aren't among {name}`childrenAtParseError`, and otherwise those
-of {name}`requiredAcrossStates`.
+{name}`childViolations` describes, children at a parse error and children that differ in an
+intermediate state aren't required; otherwise the required children are those of
+{name}`requiredAcrossStates`.
 -/
 theorem childViolations_eq_empty_iff {before : Array BlockOutline} {editPos : String.Pos.Raw}
     {oneEdit waited lspEdit : Bool} {prev diags : Array Server.TextDiagnostic}
-    {states : Array (Array Lean.Syntax)} :
-    childViolations before editPos oneEdit waited lspEdit prev diags states = #[] ↔
+    {intermediate : Array (Array Server.TextDiagnostic)} {states : Array (Array Lean.Syntax)} :
+    childViolations before editPos oneEdit waited lspEdit prev diags intermediate states = #[] ↔
       ∀ r ∈ (if oneEdit || waited || lspEdit && (blockRecordAt? prev editPos).isSome &&
             (newBlockRecord? prev diags editPos).isSome then
           requiredReusedChildren before (Server.blocksElaboratedAgain prev diags) editPos
-            (excluded := fun r => (childrenAtParseError prev diags editPos).any (sameChild r))
+            (excluded := fun r => (childrenAtParseError prev diags editPos).any (sameChild r) ||
+              changedInIntermediate intermediate r)
         else requiredAcrossStates before prev diags editPos states),
         ∃ c ∈ Server.childrenReused prev diags,
           r.startPos = c.startPos ∧ r.stopPos = c.stopPos ∧ r.kind = c.kind := by
@@ -76,15 +77,18 @@ the range of a block of {name}`requiredReusedBlocks`, and there are no violation
 -/
 theorem reuseViolation?_eq_none_iff {text : String} {before : Array BlockOutline}
     {editPos : String.Pos.Raw} {oneEdit lspEdit waited : Bool}
-    {prev diags : Array Server.TextDiagnostic} {states : Array (Array Lean.Syntax)} :
-    reuseViolation? text before editPos oneEdit prev diags lspEdit waited states = none ↔
+    {prev diags : Array Server.TextDiagnostic} {intermediate : Array (Array Server.TextDiagnostic)}
+    {states : Array (Array Lean.Syntax)} :
+    reuseViolation? text before editPos oneEdit prev diags lspEdit waited intermediate states =
+        none ↔
       (∀ b ∈ Server.blocksElaboratedAgain prev diags,
         ∀ r ∈ requiredReusedBlocks before editPos oneEdit,
           ¬(r.startPos = b.startPos ∧ r.stopPos = b.stopPos)) ∧
       ∀ r ∈ (if oneEdit || waited || lspEdit && (blockRecordAt? prev editPos).isSome &&
             (newBlockRecord? prev diags editPos).isSome then
           requiredReusedChildren before (Server.blocksElaboratedAgain prev diags) editPos
-            (excluded := fun r => (childrenAtParseError prev diags editPos).any (sameChild r))
+            (excluded := fun r => (childrenAtParseError prev diags editPos).any (sameChild r) ||
+              changedInIntermediate intermediate r)
         else requiredAcrossStates before prev diags editPos states),
         ∃ c ∈ Server.childrenReused prev diags,
           r.startPos = c.startPos ∧ r.stopPos = c.stopPos ∧ r.kind = c.kind := by

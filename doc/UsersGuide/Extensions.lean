@@ -106,3 +106,101 @@ In addition to the constructors of {name Verso.ArgParse}`ArgParse`, the {name}`A
 {docstring Verso.ArgParse.named'}
 
 {docstring Verso.ArgParse.namedD'}
+
+# Incremental Directives
+%%%
+tag := "incremental-directives"
+%%%
+
+In the language server, an edit inside an incremental {tech}[directive] reuses the child blocks before the edit, with their messages and hovers.
+An edit inside a directive that isn't incremental elaborates the whole directive again.
+A directive whose expander elaborates its contents with {name Verso.Doc.Elab.elabBlock}`elabBlock` can be made incremental.
+
+## Writing an Incremental Directive
+%%%
+tag := "writing-incremental-directives"
+%%%
+
+An incremental directive's expander has the type {name Verso.Doc.Elab.IncrementalDirectiveExpanderOf}`IncrementalDirectiveExpanderOf` and returns the result of {name Verso.Doc.Elab.Incremental.elabChildrenThen}`Incremental.elabChildrenThen`.
+This directive puts its contents in a block quote:
+
+```lean -keep
+open Verso.Doc.Elab in
+@[directive]
+def quotation : IncrementalDirectiveExpanderOf Unit
+  | (), contents =>
+    return Incremental.elabChildrenThen contents fun xs =>
+      ``(Verso.Doc.Block.blockquote $xs)
+```
+
+{docstring Verso.Doc.Elab.Incremental.elabChildrenThen}
+
+{docstring Verso.Doc.Elab.IncrementalDirectiveExpanderOf}
+
+The expander doesn't elaborate the blocks that it passes to {name Verso.Doc.Elab.Incremental.elabChildrenThen}`Incremental.elabChildrenThen`.
+The attribute `@[directive_expander]` accepts an {name Verso.Doc.Elab.IncrementalDirectiveExpander}`IncrementalDirectiveExpander`, which receives its arguments unparsed.
+
+## Undoing Changes After the Children
+%%%
+tag := "incremental-directives-after"
+%%%
+
+This directive elaborates the Lean code in its contents with the option `pp.all`, and restores the Lean scopes in its cleanup action:
+
+```lean -keep
+open Verso.Doc.Elab Verso.Genre.Manual.InlineLean.Scopes in
+@[directive]
+def ppAll : IncrementalDirectiveExpanderOf Unit
+  | (), contents => do
+    let scopes ← getScopes
+    let some scope := scopes.head?
+      | throwError "There are no Lean scopes"
+    let opts := scope.opts.setBool `pp.all true
+    setScopes ({ scope with opts } :: scopes)
+    return Incremental.elabChildrenThen contents
+      (fun xs => ``(Verso.Doc.Block.concat $xs))
+      (cleanup := setScopes scopes)
+```
+
+A directive whose children's definitions are only for its own contents, such as an example, passes `withoutModifyingEnv := true`.
+
+## Part Commands
+%%%
+tag := "incremental-part-commands"
+%%%
+
+A part command with the attribute `incremental` elaborates a directive's children incrementally with {name Verso.Doc.Elab.Incremental.ChildrenThen.elab}`Incremental.ChildrenThen.elab`.
+It follows three rules:
+ * It decides whether it accepts the block before it calls {name Verso.Doc.Elab.Incremental.ChildrenThen.elab}`Incremental.ChildrenThen.elab`.
+ * It doesn't change link definitions, footnote definitions or the part's state before the children are elaborated, because a reused child keeps what it read of them.
+ * It adds its block with {name Verso.Doc.Elab.PartElabM.elabAndAddBlock}`elabAndAddBlock`.
+
+This part command adds the directive `fold` to the current part:
+
+```lean -keep
+open Lean Elab Verso.Doc.Elab PartElabM in
+@[part_command Lean.Doc.Parser.Block.directive, incremental]
+def fold : PartCommand
+  | .directive v => do
+    unless v.name.getId == `fold do throwUnsupportedSyntax
+    let children :=
+      Incremental.elabChildrenThen v.content fun xs =>
+        ``(Verso.Doc.Block.concat $xs)
+    elabAndAddBlock (liftDocElabM (children.elab v.stx))
+  | _ => throwUnsupportedSyntax
+```
+
+## While a Directive Is Being Typed
+%%%
+tag := "incremental-directives-partial"
+%%%
+
+While a directive's syntax is incomplete, Verso elaborates as much of it as the parser recovered:
+ * When the closing `:::` is missing, the expander runs on the blocks that were parsed.
+ * When the opening line has a parse error, the parser often discards the directive's name, for instance while a string argument lacks its closing quotation mark.
+   The contents are then elaborated as blocks in order, as if there were no directive around them.
+ * When the name is kept and an argument is incomplete, the expander runs if its argument parser accepts the complete arguments.
+   Otherwise, the contents aren't elaborated until the opening line is complete.
+
+In each case, errors from the directive's own code aren't reported, and its children report their messages.
+A directive that isn't incremental is elaborated in the same way.

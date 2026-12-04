@@ -177,9 +177,10 @@ block_extension Block.displayOnly where
 
 /-- Indicates code that is to be displayed in tutorials, but not extracted or run. -/
 @[directive]
-meta def displayOnly : Elab.DirectiveExpanderOf Unit
+meta def displayOnly : Elab.IncrementalDirectiveExpanderOf Unit
   | (), contents => do
-    ``(Block.other Block.displayOnly #[$(← contents.mapM Elab.elabBlock),*])
+    return Elab.Incremental.elabChildrenThen contents fun xs =>
+      ``(Block.other Block.displayOnly $xs)
 
 block_extension Block.codeOnly where
   traverse _ _ _ _ := pure none
@@ -188,9 +189,9 @@ block_extension Block.codeOnly where
 
 /-- Indicates code that is to be extracted and run from tutorials, but not rendered to HTML. -/
 @[directive]
-meta def codeOnly : Elab.DirectiveExpanderOf Unit
+meta def codeOnly : Elab.IncrementalDirectiveExpanderOf Unit
   | (), contents => do
-    ``(Block.other Block.codeOnly #[$(← contents.mapM Elab.elabBlock),*])
+    return Elab.Incremental.elabChildrenThen contents fun xs => ``(Block.other Block.codeOnly $xs)
 
 section
 open Verso.Code.External

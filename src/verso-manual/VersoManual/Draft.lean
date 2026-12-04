@@ -63,6 +63,6 @@ meta def draft : RoleExpanderOf Unit
 
 /-- Hide draft-only content when in not in draft mode -/
 @[directive draft]
-meta def draftBlock : DirectiveExpanderOf Unit
+meta def draftBlock : IncrementalDirectiveExpanderOf Unit
   | (), contents => do
-    ``(Verso.Doc.Block.other Block.draft #[$[$(← contents.mapM elabBlock)],*])
+    return Incremental.elabChildrenThen contents fun xs => ``(Verso.Doc.Block.other Block.draft $xs)

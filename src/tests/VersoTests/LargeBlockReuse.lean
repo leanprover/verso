@@ -16,7 +16,8 @@ Tests that a reused top-level block that is compiled in chunks keeps its chunks.
 auxiliary definitions that contain the elements of a block's large arrays, and the block's
 definition refers to them. A reused block restores the environment that was saved after it, so its
 chunks must be part of that environment. After an edit in a late item of a large list, the items
-before it are reused, and the list's chunks are made again when the list is compiled.
+before it are reused, and the list's chunks are made again when the list is compiled. The same holds
+for the children of a large incremental directive.
 
 A failure means that after an edit that reuses the large block, the document differs from a fresh
 elaboration of the same text, or can't be evaluated. The tests elaborate documents with Lean's
@@ -34,6 +35,13 @@ public meta def stamp : Verso.Doc.Elab.RoleExpanderOf Unit
   | (), _ => do
     logInfo m!"stamped at {← IO.monoNanosNow}"
     ``(Verso.Doc.Inline.concat #[])
+
+/-- A directive whose value is its children's blocks, which are reused after an edit. -/
+@[directive]
+public meta def forest : Verso.Doc.Elab.IncrementalDirectiveExpanderOf Unit
+  | (), contents =>
+    return Verso.Doc.Elab.Incremental.elabChildrenThen contents
+      fun xs => ``(Verso.Doc.Block.concat $xs)
 
 /--
 Elaborates {name}`input` as commands in the current environment, reusing the results of the
@@ -105,6 +113,20 @@ meta def editedLargeList : String :=
   largeList.replace "Tree number 940 grows" "Tree number 940 grew"
 
 /--
+The directive {name}`forest` with 950 paragraphs, whose array of blocks is compiled in chunks. The
+first paragraph has the role {lit}`stamp`.
+-/
+meta def largeDirective : String := Id.run do
+  let mut out := ":::forest\nTree number 0 {stamp}[] grows in the forest.\n\n"
+  for i in 1...950 do
+    out := out ++ s!"Tree number {i} grows in the forest.\n\n"
+  return out ++ ":::\n"
+
+/-- {name}`largeDirective` with an edit in its paragraph number 940. -/
+meta def editedLargeDirective : String :=
+  largeDirective.replace "Tree number 940 grows" "Tree number 940 grew"
+
+/--
 Checks the elaboration of {name}`new` that reuses that of {name}`old`. Both texts contain a large
 list. The stamp in the list's first item keeps its time, and the result equals a fresh elaboration's,
 chunks included.
@@ -163,3 +185,27 @@ run_cmd do
     #docs (Verso.Doc.Genre.none) trees \"Trees\" :=\n:::::::\n" ++ list ++
     "Leaves change color in the fall.\n:::::::\n"
   checkReused (docs largeList) (docs editedLargeList) `trees
+
+/-
+After an edit in one of the last children of a large incremental directive that is the last
+top-level block of a `#doc` document, the children before it are reused, and the directive is
+compiled in chunks.
+-/
+/-- info: reused: true, chunks: true, same as a fresh elaboration: true -/
+#test_msgs in
+run_cmd do
+  let doc (directive : String) :=
+    "open Verso.Tests.LargeBlockReuse\n\n#doc (Verso.Doc.Genre.none) \"Trees\" =>\n\n" ++ directive
+  checkReused (doc largeDirective) (doc editedLargeDirective) (docName (← getMainModule))
+
+/-
+After an edit in one of the last children of a large incremental directive in a `#docs` document,
+the children before it are reused, and the directive is compiled in chunks.
+-/
+/-- info: reused: true, chunks: true, same as a fresh elaboration: true -/
+#test_msgs in
+run_cmd do
+  let docs (directive : String) := "open Verso.Tests.LargeBlockReuse\n\n\
+    #docs (Verso.Doc.Genre.none) trees \"Trees\" :=\n:::::::\n" ++ directive ++
+    "Leaves change color in the fall.\n:::::::\n"
+  checkReused (docs largeDirective) (docs editedLargeDirective) `trees

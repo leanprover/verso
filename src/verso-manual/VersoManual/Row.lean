@@ -60,7 +60,7 @@ The `align` argument controls vertical alignment within the row, accepting `"top
 `"bottom"`. It is only meaningful for HTML output.
 -/
 @[directive]
-meta def row : DirectiveExpanderOf RowConfig
+meta def row : IncrementalDirectiveExpanderOf RowConfig
   | config, stxs => do
     let alignItems ←
       match config.align with
@@ -68,5 +68,5 @@ meta def row : DirectiveExpanderOf RowConfig
       | "middle" => pure "center"
       | "bottom" => pure "flex-end"
       | other    => throwError "Expected 'top', 'middle', or 'bottom' for 'align', got {repr other}"
-    let args ← stxs.mapM elabBlock
-    ``(Verso.Doc.Block.other (Block.row $(quote alignItems)) #[ $[ $args ],* ])
+    return Incremental.elabChildrenThen stxs fun xs =>
+      ``(Verso.Doc.Block.other (Block.row $(quote alignItems)) $xs)

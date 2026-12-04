@@ -7,6 +7,7 @@ module
 import Std.Data.HashMap
 import Std.Data.HashSet
 
+import Lean.Compiler.IR.CompilerM
 import Lean.Elab.DeclUtil
 import Lean.Meta.Reduce
 import Lean.DocString.Syntax
@@ -187,6 +188,9 @@ public structure DocElabContext where
   until one doesn't reject it. Only the candidate that ran a block's children reuses them.
   -/
   candidate? : Option Name := none
+
+  /-- The syntax of the directive whose expanders are running. -/
+  directive? : Option Syntax := none
 
   /--
   Whether the syntax that is being elaborated ends at a parse error.
@@ -919,7 +923,9 @@ The candidate sees the context's snapshot bundle only when its declaration has t
 {lit}`incremental`. A candidate that rejects the block after it ran children leaves their snapshots,
 messages and state in place, and the next candidate runs its children without a bundle.
 -/
-def withCandidate (declName : Name) (act : DocElabM α) : DocElabM α :=
+def withCandidate [Monad m] [MonadEnv m] [MonadLiftT IO m] [MonadLiftT BaseIO m] [MonadOptions m]
+    [MonadReaderOf DocElabContext m] [MonadWithReaderOf DocElabContext m]
+    (declName : Name) (act : m α) : m α :=
   withTheReader DocElabContext ({ · with candidate? := some declName }) do
   if ← isIncrementalElab declName then act
   else
@@ -996,11 +1002,17 @@ initialize partCommandAttr : KeyedDeclsAttribute PartCommand ←
 
 unsafe def partCommandsForUnsafe (x : Name) : PartElabM (Array PartCommand) := do
   let expanders := partCommandAttr.getEntries (← getEnv) x
-  return expanders.map (·.value) |>.toArray
+  return expanders.map (fun e view => withCandidate e.declName (e.value view)) |>.toArray
 
+/--
+The part commands for the syntax kind {name}`x`, in the order in which they are tried.
+
+Each part command runs with its declaration name as the context's
+{name}`DocElabContext.candidate?`, and with the context's snapshot bundle only when it has the
+attribute {lit}`incremental`.
+-/
 @[implemented_by partCommandsForUnsafe]
 public opaque partCommandsFor (x : Name) : PartElabM (Array PartCommand)
-
 
 private def addExpanderEntry (entries : NameMap (Array Name)) (key value : Name) :
     NameMap (Array Name) :=
@@ -1279,15 +1291,161 @@ public abbrev DirectiveExpander := Array Arg → Array VersoBlock → DocElabM (
 
 public abbrev DirectiveExpanderOf α := α → Array VersoBlock → DocElabM Term
 
+/-- The result of an incremental directive expander, made by {lit}`Incremental.elabChildrenThen`. -/
+public structure Incremental.ChildrenThen where
+  private mk ::
+  children : Array VersoBlock
+  toResult : Term → DocElabM Term
+  cleanup : DocElabM Unit
+  withoutModifyingEnv : Bool
 
-initialize directiveExpanderAttr : KeyedDeclsAttribute DirectiveExpander ←
-  mkDocExpanderAttribute `directive_expander ``DirectiveExpander "Indicates that this function is used to implement a given directive" `directiveExpanderAttr
+/--
+Makes an incremental directive's result: the blocks {name}`children` are elaborated after the
+expander returns, and {name}`toResult` turns them into the directive's term.
+
+After an edit, the children before it are reused if the directive's opening line is unchanged.
+{name}`toResult` receives a term for the array of the children's blocks. It runs after the children
+each time the directive is elaborated, also when every child is reused. {name}`cleanup` runs
+afterwards in any case, like a {lit}`finally` block, and is for undoing the expander's changes to
+the elaboration state. When {name}`withoutModifyingEnv` is true, the changes to the environment that
+the children and {name}`toResult` make are discarded before {name}`cleanup` runs.
+-/
+public def Incremental.elabChildrenThen (children : Array VersoBlock)
+    (toResult : Term → DocElabM Term) (cleanup : DocElabM Unit := pure ())
+    (withoutModifyingEnv := false) : ChildrenThen :=
+  { children, toResult, cleanup, withoutModifyingEnv }
+
+/--
+The type of an incremental directive's expander, which returns the result of
+{name}`Incremental.elabChildrenThen`.
+
+The expander runs before the children each time the directive is elaborated. A reused child keeps
+what it observed, so the changes that the expander makes to the state that the children observe must
+depend only on the state before the directive and on the directive's opening line.
+-/
+public abbrev IncrementalDirectiveExpanderOf α :=
+  α → Array VersoBlock → DocElabM Incremental.ChildrenThen
+
+/--
+An {name}`IncrementalDirectiveExpanderOf` that receives its arguments unparsed, for the attribute
+{lit}`directive_expander`.
+-/
+public abbrev IncrementalDirectiveExpander :=
+  Array Arg → Array VersoBlock → DocElabM Incremental.ChildrenThen
 
 public def toDirective {α : Type} [FromArgs α DocElabM]
     (expander : α → Array VersoBlock → DocElabM Term) : DirectiveExpander :=
   fun args blocks => do
     let v ← ArgParse.parse args
     return #[← expander v blocks]
+
+/-- The incremental directive expander that parses the arguments of {name}`expander`. -/
+public def toIncrementalDirective {α : Type} [FromArgs α DocElabM]
+    (expander : α → Array VersoBlock → DocElabM Incremental.ChildrenThen) :
+    IncrementalDirectiveExpander :=
+  fun args blocks => do expander (← ArgParse.parse args) blocks
+
+/-- The name of {lit}`IncrementalDirectiveExpander.toDirectiveExpander`, from a later module. -/
+def toDirectiveExpanderName : Name := `Verso.Doc.Elab.IncrementalDirectiveExpander.toDirectiveExpander
+
+/--
+The directive expander {lit}`IncrementalDirectiveExpander.toDirectiveExpander e`, given the
+expression {name}`e` of an incremental directive expander.
+-/
+def toDirectiveExpanderExpr (e : Expr) : CoreM Expr := do
+  unless (← getEnv).contains toDirectiveExpanderName do
+    throwError m!"An incremental directive expander needs `{toDirectiveExpanderName}`, which isn't \
+      imported"
+  return mkApp (mkConst toDirectiveExpanderName) e
+
+unsafe def mkDirectiveExpanderAttrUnsafe : IO (KeyedDeclsAttribute DirectiveExpander) := do
+  let tableRef ← IO.mkRef ({} : KeyedDeclsAttribute.Table DirectiveExpander)
+  let ext ← registerScopedEnvExtension {
+    name := `Verso.Doc.Elab.directiveExpanderAttr
+    mkInitial := return KeyedDeclsAttribute.mkStateOfTable (← tableRef.get)
+    ofOLeanEntry := fun _ entry => do
+      let ctx ← read
+      match ctx.env.evalConstCheck DirectiveExpander ctx.opts ``DirectiveExpander
+          entry.declName with
+      | .ok value => return { toOLeanEntry := entry, value, isBuiltin := false }
+      | .error ex => throw (IO.userError ex)
+    addEntry := fun s e => s.insert e
+    toOLeanEntry := (·.toOLeanEntry)
+  }
+  let defn := {
+    name := `directive_expander
+    descr := "Indicates that this function is used to implement a given directive"
+    valueTypeName := ``DirectiveExpander
+  }
+  return { defn, tableRef, ext }
+
+@[implemented_by mkDirectiveExpanderAttrUnsafe]
+opaque mkDirectiveExpanderAttr : IO (KeyedDeclsAttribute DirectiveExpander)
+
+/--
+The name of the declarations generated for the incremental directive expander {name}`declName`,
+without their macro scopes.
+-/
+def incrementalExpanderPrefix (declName : Name) : Name := declName ++ `directiveExpander
+
+/--
+The directive expanders registered with the attribute {lit}`directive_expander`, keyed by directive
+name.
+-/
+initialize directiveExpanderAttr : KeyedDeclsAttribute DirectiveExpander ← mkDirectiveExpanderAttr
+
+/--
+Adds a directive expander that runs the incremental directive expander {name}`declName`, and returns
+its name.
+-/
+def addIncrementalExpanderDecl (declName : Name) : AttrM Name := do
+  let n ← mkFreshUserName (incrementalExpanderPrefix declName)
+  let decl := Declaration.defnDecl {
+    name := n, levelParams := [], type := mkConst ``DirectiveExpander,
+    value := ← toDirectiveExpanderExpr (mkConst declName), hints := .opaque, safety := .safe
+  }
+  addDecl decl
+  if (← getEnv).header.isModule then
+    modifyEnv (markMeta · n)
+  compileDecl decl
+  incrementalAttr.setTag n
+  return n
+
+unsafe initialize registerBuiltinAttribute {
+  name := `directive_expander,
+  descr := "Indicates that this function is used to implement a given directive",
+  applicationTime := .afterCompilation,
+  add declName stx kind := do
+    ensureAttrDeclIsMeta `directive_expander declName kind
+    let key ← realizeGlobalConstNoOverloadWithInfo (← Attribute.Builtin.getIdent stx)
+    -- A declaration that depends on `sorry` isn't registered, and its only message is the one about
+    -- `sorry`.
+    if (IR.getSorryDep (← getEnv) declName).isSome then return
+    let type := (← getConstInfo declName).type
+    let registered ←
+      if type.isConstOf ``DirectiveExpander then pure declName
+      else if type.isConstOf ``IncrementalDirectiveExpander then addIncrementalExpanderDecl declName
+      else
+        throwError m!"`{.ofConstName declName}` has type{indentExpr type}\nbut a directive \
+          expander has type `DirectiveExpander` or `IncrementalDirectiveExpander`"
+    let value ← evalConstCheck DirectiveExpander ``DirectiveExpander registered
+    directiveExpanderAttr.ext.add { key, declName := registered, value, isBuiltin := false } kind
+  -- Erasing the attribute from an incremental expander erases each declaration generated for it.
+  erase declName := do
+    let s := directiveExpanderAttr.ext.getState (← getEnv)
+    let registered := s.table.fold (init := (#[] : Array Name)) fun names _ entries =>
+      entries.foldl (init := names) fun names e =>
+        if s.declNames.contains e.declName && !names.contains e.declName &&
+            (e.declName == declName ||
+              e.declName.eraseMacroScopes == incrementalExpanderPrefix declName)
+        then names.push e.declName
+        else names
+    if registered.isEmpty then
+      throwError m!"Cannot erase attribute `directive_expander`: `{.ofConstName declName}` does \
+        not have this attribute"
+    let s ← registered.foldlM (fun s n => s.erase `directive_expander n) s
+    modifyEnv fun env => directiveExpanderAttr.ext.modifyState env fun _ => s
+}
 
 syntax (name := directive) "directive " (ident)? : attr
 
@@ -1310,17 +1468,24 @@ unsafe initialize registerBuiltinAttribute {
 
     let n ← mkFreshUserName <| declName ++ `directive
 
-    let ((e, t), _) ← Meta.MetaM.run (ctx := {}) (s := {}) do
-      let e ← Meta.mkAppM ``toDirective #[.const declName []]
-      let e ← instantiateMVars e
-      let t ← Meta.inferType e
+    -- An expander whose result is `Incremental.ChildrenThen` becomes an incremental directive.
+    let incremental :=
+      match (← Meta.MetaM.run' (Meta.whnfR (← getConstInfo declName).type)).getForallBody with
+      | .app _ (.const ``Incremental.ChildrenThen _) => true
+      | _ => false
 
+    let ((e, t), _) ← Meta.MetaM.run (ctx := {}) (s := {}) do
+      let wrapper := if incremental then ``toIncrementalDirective else ``toDirective
+      let e ← Meta.mkAppM wrapper #[.const declName []]
+      let e ← instantiateMVars e
 
       match_expr e with
       | toDirective ty _ _ => saveSignature n ty
+      | toIncrementalDirective ty _ _ => saveSignature n ty
       | _ => pure ()
 
-      pure (e, t)
+      let e ← if incremental then toDirectiveExpanderExpr e else pure e
+      pure (e, ← Meta.inferType e)
 
     let decl := Declaration.defnDecl {
       name := n,
@@ -1340,8 +1505,9 @@ unsafe initialize registerBuiltinAttribute {
     addDocStringCore' n (← findSimpleDocString? (← getEnv) declName)
 
     -- The block expander for directives runs the generated declaration as a candidate, so the
-    -- declaration has the attribute `incremental` when the user's expander has it.
-    if incrementalAttr.hasTag (← getEnv) declName then incrementalAttr.setTag n
+    -- declaration has the attribute `incremental` when the user's expander has it or is
+    -- incremental.
+    if incrementalAttr.hasTag (← getEnv) declName || incremental then incrementalAttr.setTag n
 
     modifyEnv fun env =>
       directiveExpanderExt.addEntry env (directiveName, n)

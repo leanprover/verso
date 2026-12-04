@@ -12,7 +12,7 @@ import all VersoGen.Fuzz.Oracle
 import all VersoGen.Fuzz.Run
 import all VersoGen.Server.Basic
 import Lean.Server.Test.Runner
-import VersoTests.VersoGen.BlockOutline
+import all VersoTests.VersoGen.BlockOutline
 import VersoTests.VersoGen.Helpers
 
 set_option doc.verso true
@@ -30,7 +30,7 @@ open Verso.Doc.Concrete (BlockOutline)
 
 open Lean.Server.Test.Runner.Client (Hyp InteractiveGoal MsgEmbed)
 
-open Verso.Tests.VersoGen.BlockOutline (outline traceMessage)
+open Verso.Tests.VersoGen.BlockOutline (outline recoveredOutline traceMessage)
 
 namespace Verso.Tests.VersoGen.Fuzz
 
@@ -427,7 +427,8 @@ def reuseOracleChildren : Test := do
 /--
 Tests that the children before the edit must be reused at the end of an edit sequence of more LSP
 edits when the fuzzer waited for the diagnostics after each of them. The last top-level block that
-starts before the edit may still be elaborated again.
+starts before the edit may still be elaborated again, and so may a child that differs in one of the
+intermediate states.
 -/
 @[test]
 def reuseOracleWaitedSequence : Test := do
@@ -446,6 +447,11 @@ def reuseOracleWaitedSequence : Test := do
     assertTrue (check (childTraces list unchanged #[first])).isSome "a violation"
   result "a paragraph before the edited list in an item is a violation" do
     assertTrue (check (childTraces list unchanged #[para])).isSome "a violation"
+  result "an item that differs in an intermediate state isn't a violation" do
+    let changed := { list with children := #[{ first with digest := "changed" }, second, third] }
+    assertBEq none (reuseViolation? text blocks editPos false prev
+      (#[blockTrace list "10:01"] ++ childTraces list unchanged #[first]) (waited := true)
+      (intermediate := #[#[blockTrace changed "10:00"]]))
   result "the top-level block right before the edit isn't a violation" do
     let paragraphs ← outline threeParagraphs
     let some (first, second, third) :=
@@ -617,15 +623,17 @@ def requiredChildrenPrefix : Test := do
     let after := { list with children := #[first, changed, third] }
     assertBEq #[first.startPos] (starts after)
 
-/--
-Tests that the reuse oracle doesn't require any child of a list in a directive. A directive's
-expander may elaborate its blocks without a bundle.
--/
+/-- Tests that the reuse oracle requires a directive's children before the edit, at every depth. -/
 @[test]
 def requiredChildrenDirective : Test := do
-  let text := ":::note\n* Oaks grow.\n\n* Moss spreads in October.\n:::\n"
+  let text := ":::note\nOaks grow.\n\n* Moss spreads.\n\n* Leaves fall in October.\n:::\n"
   let blocks ← outline text
-  assertBEq #[] (requiredReusedChildren blocks blocks (text.find "October").offset)
+  let some directive := blocks[0]? | failHere "no directive"
+  let some para := directive.children[0]? | failHere "the directive has no paragraph"
+  let some item := directive.children[1]?.bind (·.children[0]?)
+    | failHere "the directive has no list with an item"
+  assertBEq #[para.startPos, item.startPos]
+    ((requiredReusedChildren blocks blocks (text.find "October").offset).map (·.startPos))
 
 /--
 The reuse oracle's check after an edit sequence of several LSP edits that the fuzzer didn't wait
@@ -755,6 +763,74 @@ def reuseOracleUnwaitedParentPath : Test := do
   result "the item before it is apart from the list in a state" do
     assertTrue (check middle #[blocks, blocks]).isSome "a violation"
     assertBEq none (check middle #[blocks, ← apart middle, blocks])
+
+/--
+Tests that the reuse oracle's rule for edit sequences that the fuzzer didn't wait between requires
+the children of a directive before the edited child, whose closing delimiter moves in every state.
+It doesn't require them when the directive's arguments differ in an intermediate state.
+-/
+@[test]
+def reuseOracleUnwaitedDirective : Test := do
+  let text := ":::aside \"Ferns\"\nOaks grow.\n\nMoss spreads.\n\nLeaves fall in October.\n:::\n"
+  let some directive := (← outline text)[0]? | failHere "no directive"
+  let some oaks := directive.children[0]? | failHere "no paragraph"
+  let editPos := (text.find "October").offset + "October"
+  let typed (s : String) := text.replace "October" s!"October{s}"
+  let prev := #[blockTrace directive "10:00"] ++
+    childTraces directive (directive.children.flatMap (·.flatten)) #[]
+  let texts := #[text, typed "x", typed "xy"]
+  result "reused children before the edit aren't a violation" do
+    assertBEq none (← checkUnwaited texts editPos prev directive #[])
+  result "a child before the edited child that is elaborated again is a violation" do
+    assertTrue (← checkUnwaited texts editPos prev directive #[oaks]).isSome "a violation"
+  result "arguments that differ in an intermediate state" do
+    -- The argument has the same length in every state.
+    let renamed := (typed "x").replace "Ferns" "Herbs"
+    assertBEq none
+      (← checkUnwaited #[text, renamed, typed "xy"] editPos prev directive #[oaks])
+
+/-- The starts of the children that the reuse oracle requires after an edit at {lit}`October`. -/
+def requiredInDirective (text : String) : TestM (Array String.Pos.Raw) := do
+  let some directive ← recoveredOutline text | failHere "no directive"
+  let editPos := (text.find "October").offset
+  return (requiredReusedChildren #[directive] #[directive] editPos).map (·.startPos)
+
+/-- A directive with the opening line {name}`opener` and two paragraphs. -/
+def twoParagraphsIn (opener : String) : String :=
+  s!"{opener}\nOaks grow.\n\nLeaves fall in October.\n:::\n"
+
+/-- Tests which children of partial directives the reuse oracle requires. -/
+@[test]
+def requiredChildrenPartialDirective : Test := do
+  let oaks (text : String) := #[(text.find "Oaks").offset]
+  result "closing delimiter missing" do
+    let text := ":::note\nOaks grow.\n\nLeaves fall in October.\n"
+    assertBEq (oaks text) (← requiredInDirective text)
+  -- The `{` after the name is an error on the opening line, which loses the name.
+  result "name missing" do
+    let text := twoParagraphsIn ":::note {oak"
+    assertBEq (oaks text) (← requiredInDirective text)
+  result "note with a named argument without a value" do
+    let text := twoParagraphsIn ":::note (tree := "
+    assertBEq (oaks text) (← requiredInDirective text)
+  result "aside with a title and a flag without a name" do
+    let text := twoParagraphsIn ":::aside \"Ferns\" +"
+    assertBEq (oaks text) (← requiredInDirective text)
+  result "aside with a named argument without a value instead of a title" do
+    assertBEq #[] (← requiredInDirective (twoParagraphsIn ":::aside (title := "))
+
+/-- Tests that the reuse oracle requires children only of directives that accept their arguments. -/
+@[test]
+def requiredChildrenDirectiveArguments : Test := do
+  result "aside with a title" do
+    let text := twoParagraphsIn ":::aside \"Ferns\""
+    assertBEq #[(text.find "Oaks").offset] (← requiredInDirective text)
+  result "note with a title" do
+    assertBEq #[] (← requiredInDirective (twoParagraphsIn ":::note \"Ferns\""))
+  result "aside without a title" do
+    assertBEq #[] (← requiredInDirective (twoParagraphsIn ":::aside"))
+  result "a name that isn't a directive of a genre profile" do
+    assertBEq #[] (← requiredInDirective (twoParagraphsIn ":::grove"))
 
 /-! # The Semantic Oracle -/
 

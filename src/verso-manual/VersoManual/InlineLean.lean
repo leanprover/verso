@@ -577,7 +577,7 @@ meta def inst : RoleExpanderOf LeanBlockConfig
 Elaborates the contained document in a new section.
 -/
 @[directive_expander leanSection]
-meta def leanSection : DirectiveExpander
+meta def leanSection : IncrementalDirectiveExpander
   | args, contents => do
     let name? ← ArgParse.run ((some <$> .positional `name .string) <|> pure none) args
     let scopes ← getScopes
@@ -594,13 +594,14 @@ meta def leanSection : DirectiveExpander
     -- so that local macros and scoped attributes defined inside are properly deactivated on exit.
     for _ in headers do
       Lean.pushScope
-    let result ← contents.mapM elabBlock
     -- Pop the scopes we pushed (both the scope list and the scoped extensions)
-    let scopes ← getScopes
-    setScopes (scopes.drop headers.length)
-    for _ in headers do
-      Lean.popScope
-    return result
+    let popScopes : DocElabM Unit := do
+      let scopes ← getScopes
+      setScopes (scopes.drop headers.length)
+      for _ in headers do
+        Lean.popScope
+    return Incremental.elabChildrenThen contents (fun xs => ``(Block.concat $xs))
+      (cleanup := popScopes)
 
 private def getClass : MessageSeverity → String
   | .error => "error"
