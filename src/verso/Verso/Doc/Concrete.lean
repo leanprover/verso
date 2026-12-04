@@ -62,6 +62,10 @@ and whether the block's syntax contains `Syntax.missing`. It also gives each blo
 kind, source range, block size, a digest of its source text, and whether the node's syntax contains
 `Syntax.missing`. The block size of a block syntax node is the number of block syntax nodes in its
 syntax, including itself. List items and description list items count as blocks.
+
+In the language server, the class also traces each child of a list, a description list, a block
+quote, or an item of a list or a description list that is elaborated, and the JSON value of such a
+child has its field `nested` set.
 -/
 initialize registerTraceClass `Elab.Verso.blocks
 
@@ -408,8 +412,12 @@ meta initialize originalCatParserExt : EnvExtension CategoryParserFn ← registe
 Performs `PartElabM.run` with state gathered from `docStateExt` and `partStateExt`, and then updates
 the state in those environment extensions with any modifications. Also replaces the default command
 parser in case `act` wants to parse commands (such as within an embedded code block).
+
+`act` runs with the snapshot bundle `snap?` in its context.
 -/
-private meta def runPartElabInEnv (act : PartElabM a) : Command.CommandElabM a := do
+private meta def runPartElabInEnv (act : PartElabM a)
+    (snap? : Option (Language.SnapshotBundle Language.DynamicSnapshot) := none) :
+    Command.CommandElabM a := do
   let env ← getEnv
   let versoCmdFn := categoryParserFnExtension.getState env
   let versoEnv := docEnvironmentExt.getState env
@@ -417,7 +425,7 @@ private meta def runPartElabInEnv (act : PartElabM a) : Command.CommandElabM a :
   try
     modifyEnv (fun env => categoryParserFnExtension.setState env <| originalCatParserExt.getState env)
     let (result, docState', partState') ← Command.runTermElabM fun _ => do
-      PartElabM.run versoEnv.ctx versoEnv.docState versoEnv.partState act
+      PartElabM.run { versoEnv.ctx with snap? } versoEnv.docState versoEnv.partState act
     modifyEnv (docEnvironmentExt.setState · {versoEnv with docState := docState', partState := partState'})
     return result
   finally
@@ -446,18 +454,71 @@ private meta def startDoc (ctx : DocElabContext) (title: StrLit) : Command.Comma
   runPartElabInEnv <| do
     PartElabM.setTitle titleString (← titleParts.mapM (elabInline ⟨·⟩))
 
-private meta def runVersoBlock (block : VersoBlock) : Command.CommandElabM Unit := do
+/--
+Runs {name}`children` in order without snapshots.
+
+A child runs on its syntax without trailing whitespace, which is also the reference for its
+messages, and its elaboration errors are suppressed only when the command's are and the child's
+syntax contains {name}`Syntax.missing`. An exception in a child is logged and the next child runs,
+while an interrupt stops the sequence and is rethrown.
+-/
+private meta def runChildrenInOrder (children : Array Incremental.CommandChild) :
+    Command.CommandElabM Unit :=
+  for c in children do
+    let key := c.stx.unsetTrailing
+    withReader (fun ctx => { ctx with
+        ref := key, suppressElabErrors := ctx.suppressElabErrors && key.hasMissing }) do
+      withLogging <| c.act key none
+
+/--
+Elaborates a top-level block, and reports the block's children through the snapshot bundle
+{name}`snap?` when there is one.
+
+The pieces of a block's recovered syntax ({name}`recoveredBlockSyntax?`) are the block's children,
+and a piece's elaboration errors are suppressed only when the block's are and the piece contains
+{name}`Syntax.missing` or is the last piece, which ends at the parse error. After an edit that turns
+a block into a null node with one piece of recovered syntax, or the reverse, the children of the old
+block or piece are matched with those of the new piece or block.
+-/
+private meta def runVersoBlock (block : VersoBlock)
+    (snap? : Option (Language.SnapshotBundle Language.DynamicSnapshot) := none) :
+    Command.CommandElabM Unit := do
+  let recovered? := recoveredBlockSyntax? block
   if ← isTracingEnabledFor `Elab.Verso.blocks then
     -- The time in the message distinguishes a newly elaborated block's message from the unchanged
     -- copy that the language server reports again for a reused command. The message is reported at
     -- the range of the block's text, and at the block's syntax when that text has no range.
-    let msg ← BlockOutline.describeElaborated (← getFileMap) block
+    let msg ← BlockOutline.describeElaborated (← getFileMap) block (recovered := recovered?.isSome)
     let ref := match BlockOutline.blockTextRange? block with
       | some r => Syntax.atom (.synthetic r.start r.stop) ""
       | none => block.raw
     withRef ref do trace[Elab.Verso.blocks] msg
   let name ← runPartElabInEnv PartElabM.nextBlockDefinitionName
-  runPartElabInEnv <| elabTopLevelBlock name block
+  let some recovered := recovered?
+    | runPartElabInEnv (snap? := snap?) <| elabTopLevelBlock name block
+  let saved ← runPartElabInEnv <| startTopLevelBlock block
+  let suppress := (← read).suppressElabErrors
+  let children := recovered.mapIdx fun i b =>
+    -- The last piece ends at the parse error.
+    let inParseErrorRecovery := i + 1 == recovered.size
+    let child : Incremental.CommandChild := {
+      stx := b.raw, desc := "recovered block"
+      -- Every piece is elaborated again, since the suppression of its errors depends on the number
+      -- of pieces.
+      reusable := false
+      act stx snap? :=
+        withReader ({ · with
+          suppressElabErrors := suppress && (stx.hasMissing || inParseErrorRecovery) }) <|
+        runPartElabInEnv (snap? := snap?) <|
+        withTheReader DocElabContext ({ · with declName := name, inParseErrorRecovery }) <|
+        elabTopLevelBlockSyntax ⟨stx⟩
+    }
+    child
+  match snap? with
+  | some snap =>
+    Incremental.runChildren snap "recovered syntax" children (wrapOld := recovered.size == 1)
+  | none => runChildrenInOrder children
+  runPartElabInEnv <| endTopLevelBlock saved
 
 /--
 {lit}`chunked_document% e` elaborates {lit}`e` and moves the large arrays in the result into
@@ -595,7 +656,12 @@ before it.
 private meta def topLevelBlockChild (b : VersoBlock) : Incremental.CommandChild where
   stx := b.raw
   desc := "block"
-  act stx := runVersoBlock ⟨stx⟩
+  act stx snap? := runVersoBlock ⟨stx⟩ snap?
+  -- A null node given by error recovery receives a bundle, through which the pieces of its
+  -- recovered syntax are reported as children.
+  nonIncremental := do
+    if (recoveredBlockSyntax? b).isSome then return false
+    return !(← hasIncrementalExpander b)
 
 /-
 Elaborates a top-level block that isn't the document's last. The elaborator doesn't have a
@@ -634,9 +700,10 @@ public meta def elabVersoLastBlock : Command.CommandElab
     if let some snap := (← read).snap? then
       let finish : Incremental.CommandChild := {
         stx := b.raw, reusable := false, desc := "finish"
-        act _ := do
+        act _ _ := do
           updatePos b
           finishModuleDoc
+        nonIncremental := pure true
       }
       Incremental.runChildren snap "last top-level block" #[topLevelBlockChild b, finish]
     else
@@ -646,22 +713,6 @@ public meta def elabVersoLastBlock : Command.CommandElab
       withLogging <| runVersoBlock b
       finishModuleDoc
   | _ => throwUnsupportedSyntax
-
-/--
-Runs {name}`children` in order without snapshots, each on its syntax without trailing whitespace,
-which is also the reference for its messages.
-
-A child's elaboration errors are suppressed only when the command's errors are suppressed and the
-child's syntax contains {name}`Syntax.missing`. An exception in a child is logged and the next child
-runs, while an interrupt stops the sequence and is rethrown.
--/
-private meta def runChildrenInOrder (children : Array Incremental.CommandChild) :
-    Command.CommandElabM Unit :=
-  for c in children do
-    let key := c.stx.unsetTrailing
-    withReader (fun ctx => { ctx with
-        ref := key, suppressElabErrors := ctx.suppressElabErrors && key.hasMissing }) do
-      withLogging <| c.act key
 
 /--
 The syntax of a {lit}`#docs` command up to and including its opening delimiter.
@@ -706,13 +757,15 @@ public meta def elabDocs : Command.CommandElab
     -- parser installed.
     modifyEnv fun env => originalCatParserExt.setState env (categoryParserFnExtension.getState env)
     let finish : Incremental.CommandChild := {
-      stx := close, reusable := false, desc := "finish", act _ := finishDoc endPos defineDoc }
+      stx := close, reusable := false, desc := "finish", act _ _ := finishDoc endPos defineDoc
+      nonIncremental := pure true }
     -- A reused block restores the document's elaboration state as it was after the block. That
     -- state depends on the genre, the name and the title. The start is the first child, and its
     -- syntax contains them. A block is reused only when every child before it was reused, so only
     -- when the genre, the name and the title are unchanged.
     let start : Incremental.CommandChild :=
-      { stx := docsHeader stx, desc := "start", act _ := startDoc ctx title }
+      { stx := docsHeader stx, desc := "start", act _ _ := startDoc ctx title,
+        nonIncremental := pure true }
     let children := #[start] ++ blocks.map topLevelBlockChild |>.push finish
     if let some snap := (← read).snap? then
       Incremental.runChildren snap "document" children

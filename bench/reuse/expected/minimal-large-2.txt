@@ -20,7 +20,7 @@ edit 9 deleteSibling garbage
 edit 10 wrap garbage
   reused 62 (39.5%) reusable 62 (39.5%) total 157 boundary reuse stopped errors 0
 edit 11 changeLines typo
-  reused 103 (64.8%) reusable 103 (64.8%) total 159 boundary trace record errors 0
+  reused 103 (64.8%) reusable 103 (64.8%) total 159 boundary reuse stopped errors 0
 edit 12 insertSibling typo
   reused 124 (78.0%) reusable 124 (78.0%) total 159 boundary reuse stopped errors 0
 edit 13 editText garbage

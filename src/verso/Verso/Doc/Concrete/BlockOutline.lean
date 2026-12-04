@@ -210,7 +210,10 @@ end BlockOutline
 -/
 
 /--
-The time at which a top-level block was elaborated, whether its syntax contains
+The trace record of a top-level block, or of a child of a list, a description list, a block quote,
+or an item of a list or a description list.
+
+The record gives the time at which the block was elaborated, whether its syntax contains
 {name}`Syntax.missing`, and the block outline of its syntax. The trace class `Elab.Verso.blocks`
 reports it as JSON.
 -/
@@ -226,7 +229,17 @@ public structure BlockElabOutline where
   node of the outline.
   -/
   hasMissing : Bool := false
-  /-- The outlines of the outermost block syntax nodes in the top-level block's syntax. -/
+  /--
+  Whether the record describes a child of a list, a description list, a block quote, or an item of
+  a list or a description list, which the language server reports through a snapshot of its own.
+  -/
+  nested : Bool := false
+  /-- Whether the top-level block is a null node given by error recovery. -/
+  recovered : Bool := false
+  /--
+  The outlines of the outermost block syntax nodes in the syntax of the top-level block or child
+  that the record describes.
+  -/
   blocks : Array BlockOutline
 deriving Inhabited, Repr, BEq, ToJson, FromJson
 
@@ -244,14 +257,17 @@ def elaborationTime : IO String := do
     return time.format format ++ " UTC"
 
 /--
-The text of the `Elab.Verso.blocks` message for a top-level block: a pretty-printed JSON value that
-gives the time at which the block is elaborated, whether its syntax contains
-{name}`Syntax.missing`, and the block outline of its syntax. {name}`text` is the source text of the
-syntax.
+The text of the `Elab.Verso.blocks` message for a top-level block, or for a child of a list, a
+description list, a block quote, or an item of a list or a description list.
+
+The text is the block's trace record ({name}`BlockElabOutline`) as a pretty-printed JSON value.
+{name}`text` is the source text of the syntax. {name}`blockChild` says whether the syntax is such a
+child, and {name}`recovered` says whether it is a null node given by error recovery.
 -/
-public def BlockOutline.describeElaborated (text : FileMap) (stx : Syntax) : IO String := do
+public def BlockOutline.describeElaborated (text : FileMap) (stx : Syntax) (blockChild := false)
+    (recovered := false) : IO String := do
   let trace : BlockElabOutline := {
-    elaborated := ← elaborationTime, hasMissing := stx.hasMissing,
+    elaborated := ← elaborationTime, hasMissing := stx.hasMissing, nested := blockChild, recovered,
     blocks := BlockOutline.ofSyntax text stx
   }
   return (toJson trace).pretty

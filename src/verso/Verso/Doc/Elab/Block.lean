@@ -6,7 +6,9 @@ Author: David Thrane Christiansen
 module
 public import Verso.Doc.Elab.Monad
 meta import Verso.Doc.Elab.Monad
+public import Verso.Doc.Elab.Incremental
 public import Lean.DocString.Syntax
+import Verso.Doc.Concrete.BlockOutline
 import Verso.Doc.Elab.Inline
 
 namespace Verso.Doc.Elab
@@ -37,7 +39,12 @@ deciding not to attempt it, are reported. They elaborate to `Block.empty`.
 `Syntax.missing` elaborates to `Block.empty` without a new logged message because Lean has already
 reported the parse error.
 -/
-public partial def elabBlock (block : VersoBlock) : DocElabM (TSyntax `term) :=
+public partial def elabBlock (block : VersoBlock) : DocElabM (TSyntax `term) := do
+  -- A block whose kind doesn't have an incremental expander runs its expanders without the bundle.
+  let snap? ← match (← readThe DocElabContext).snap? with
+    | none => pure none
+    | some snap => if ← hasIncrementalExpander block then pure (some snap) else pure none
+  withTheReader DocElabContext ({ · with snap? := none }) <|
   withTraceNode `Elab.Verso.block (fun _ => pure m!"Block {block}") <|
   withRef block <| withFreshMacroScope <| withIncRecDepth <|
   elabOrEmpty ``Verso.Doc.Block.empty do
@@ -58,7 +65,8 @@ public partial def elabBlock (block : VersoBlock) : DocElabM (TSyntax `term) :=
       let exp ← blockExpandersFor kind
       for e in exp do
         try
-          let termStx ← withFreshMacroScope <| e view
+          let termStx ← withTheReader DocElabContext ({ · with snap? }) <|
+            withFreshMacroScope <| e view
           return termStx
         catch
           | ex@(.internal id) =>
@@ -68,3 +76,43 @@ public partial def elabBlock (block : VersoBlock) : DocElabM (TSyntax `term) :=
       throwUnexpected block
   | _ =>
     throwUnexpected block
+
+/--
+Reports the trace record ({name}`Concrete.BlockElabOutline`) of a child of a list, a
+description list, a block quote, or an item of a list or a description list in the trace class
+{lit}`Elab.Verso.blocks`, at the range of the child's text.
+
+The language server reports a reused child's record again unchanged, so the record's time is that
+of the elaboration that produced it.
+-/
+def traceChildRecord (stx : Syntax) : DocElabM Unit := do
+  if ← isTracingEnabledFor `Elab.Verso.blocks then
+    let msg ← Concrete.BlockOutline.describeElaborated (← getFileMap) stx (blockChild := true)
+    let ref := match Concrete.BlockOutline.blockTextRange? stx with
+      | some r => Syntax.atom (.synthetic r.start r.stop) ""
+      | none => stx
+    withRef ref do trace[Elab.Verso.blocks] msg
+
+/--
+Elaborates the children of a list, a description list, a block quote, or an item of a list or a
+description list with {name}`Incremental.elabChildrenUsing`. Each child that has a snapshot of its
+own reports its trace record in it.
+-/
+public def Incremental.elabChildrenWithTraceRecords (children : Array Syntax)
+    (act : Syntax → DocElabM Term)
+    (nonIncremental : Syntax → DocElabM Bool := fun _ => pure false) : DocElabM (Array Term) := do
+  let traced := (← Incremental.unusedBundle?).isSome
+  Incremental.elabChildrenUsing children (nonIncremental := nonIncremental) fun stx => do
+    if traced then traceChildRecord stx
+    act stx
+
+/--
+Elaborates {name}`blocks` in order, as {lit}`blocks.mapM elabBlock` does, and in the language server
+reuses the blocks before an edit with {name}`Incremental.elabChildrenUsing`.
+
+Each block that has a snapshot of its own reports its trace record in it.
+-/
+public def Incremental.elabChildren (blocks : Array VersoBlock) :
+    DocElabM (Array (TSyntax `term)) :=
+  Incremental.elabChildrenWithTraceRecords (blocks.map (·.raw)) (elabBlock ⟨·⟩)
+    (nonIncremental := fun stx => return !(← hasIncrementalExpander ⟨stx⟩))

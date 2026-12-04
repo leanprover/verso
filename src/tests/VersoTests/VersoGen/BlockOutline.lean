@@ -171,6 +171,28 @@ para 23:0-23:6 size 1
 "
     (outline.foldl (init := "") fun out b => out ++ summarize b 0)
 
+/-- The outline of the first top-level block of {name}`input`, parsed with error recovery. -/
+def recoveredOutline (input : String) : IO (Option BlockOutline) := do
+  let env ← mkEmptyEnvironment
+  let ictx := Parser.mkInputContext input "<input>"
+  let s := (Parser.ParserFn.run Verso.Parser.blockCommandRecovery) ictx { env, options := {} }
+    (Parser.getTokenTable env) (Parser.mkParserState input)
+  let outlines := s.stxStack.toSubarray.toArray.flatMap (BlockOutline.ofSyntax (.ofString input))
+  return outlines[0]?
+
+/--
+Block outlines of syntax that differs only by an empty line at the end of a code block that isn't
+closed have different digests. The empty line is a code line of its own, and the ranges are equal.
+-/
+@[test]
+def blockOutlineDigestEmptyCodeLine : Test := do
+  let some short ← recoveredOutline "> ```lean\n  def oak : Nat := 3\n# Trees\n"
+    | failHere "no block"
+  let some long ← recoveredOutline "> ```lean\n  def oak : Nat := 3\n  \n# Trees\n"
+    | failHere "no block"
+  assertBEq short.range? long.range?
+  assertTrue (short.digest != long.digest) "the digests are equal"
+
 /--
 Trace messages of block outlines read back into the same outlines, also when nodes without a range
 are at the top level, parents or nested children.

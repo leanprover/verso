@@ -1,0 +1,133 @@
+{"version": 1,
+ "uri":
+ "file:///src/tests/interactive/test-cases/parse_error_typed_and_deleted.lean",
+ "isIncremental": false,
+ "diagnostics":
+ [{"source": "Lean 4",
+   "severity": 1,
+   "range":
+   {"start": {"line": 13, "character": 21},
+    "end": {"line": 13, "character": 31}},
+   "message": "No registered role `nosuchrole`.",
+   "fullRange":
+   {"start": {"line": 13, "character": 21},
+    "end": {"line": 13, "character": 31}}},
+  {"source": "Lean 4",
+   "severity": 1,
+   "range":
+   {"start": {"line": 24, "character": 25},
+    "end": {"line": 24, "character": 35}},
+   "message": "No registered role `nosuchrole`.",
+   "fullRange":
+   {"start": {"line": 24, "character": 25},
+    "end": {"line": 24, "character": 35}}}]}
+{"version": 2,
+ "uri":
+ "file:///src/tests/interactive/test-cases/parse_error_typed_and_deleted.lean",
+ "isIncremental": false,
+ "diagnostics":
+ [{"source": "Lean 4",
+   "severity": 1,
+   "range":
+   {"start": {"line": 13, "character": 21},
+    "end": {"line": 13, "character": 31}},
+   "message": "No registered role `nosuchrole`.",
+   "fullRange":
+   {"start": {"line": 13, "character": 21},
+    "end": {"line": 13, "character": 31}}},
+  {"source": "Lean 4",
+   "severity": 1,
+   "range":
+   {"start": {"line": 22, "character": 41},
+    "end": {"line": 22, "character": 41}},
+   "message": "unexpected newline; expected '*' to close bold text",
+   "fullRange":
+   {"start": {"line": 22, "character": 41},
+    "end": {"line": 22, "character": 41}}},
+  {"source": "Lean 4",
+   "severity": 1,
+   "range":
+   {"start": {"line": 24, "character": 25},
+    "end": {"line": 24, "character": 35}},
+   "message": "No registered role `nosuchrole`.",
+   "fullRange":
+   {"start": {"line": 24, "character": 25},
+    "end": {"line": 24, "character": 35}}}]}
+{"version": 3,
+ "uri":
+ "file:///src/tests/interactive/test-cases/parse_error_typed_and_deleted.lean",
+ "isIncremental": false,
+ "diagnostics":
+ [{"source": "Lean 4",
+   "severity": 1,
+   "range":
+   {"start": {"line": 13, "character": 21},
+    "end": {"line": 13, "character": 31}},
+   "message": "No registered role `nosuchrole`.",
+   "fullRange":
+   {"start": {"line": 13, "character": 21},
+    "end": {"line": 13, "character": 31}}},
+  {"source": "Lean 4",
+   "severity": 1,
+   "range":
+   {"start": {"line": 24, "character": 25},
+    "end": {"line": 24, "character": 35}},
+   "message": "No registered role `nosuchrole`.",
+   "fullRange":
+   {"start": {"line": 24, "character": 25},
+    "end": {"line": 24, "character": 35}}}]}
+{"version": 4,
+ "uri":
+ "file:///src/tests/interactive/test-cases/parse_error_typed_and_deleted.lean",
+ "isIncremental": false,
+ "diagnostics":
+ [{"source": "Lean 4",
+   "severity": 1,
+   "range":
+   {"start": {"line": 13, "character": 21},
+    "end": {"line": 13, "character": 31}},
+   "message": "No registered role `nosuchrole`.",
+   "fullRange":
+   {"start": {"line": 13, "character": 21},
+    "end": {"line": 13, "character": 31}}},
+  {"source": "Lean 4",
+   "severity": 1,
+   "range":
+   {"start": {"line": 24, "character": 25},
+    "end": {"line": 24, "character": 35}},
+   "message": "No registered role `nosuchrole`.",
+   "fullRange":
+   {"start": {"line": 24, "character": 25},
+    "end": {"line": 24, "character": 35}}},
+  {"source": "Lean 4",
+   "severity": 1,
+   "range":
+   {"start": {"line": 32, "character": 0}, "end": {"line": 32, "character": 0}},
+   "message":
+   "unexpected newline; expected '![', '$$', '$', '*', '[', '[^', '_', '`' or '{'",
+   "fullRange":
+   {"start": {"line": 32, "character": 0},
+    "end": {"line": 32, "character": 0}}}]}
+{"version": 5,
+ "uri":
+ "file:///src/tests/interactive/test-cases/parse_error_typed_and_deleted.lean",
+ "isIncremental": false,
+ "diagnostics":
+ [{"source": "Lean 4",
+   "severity": 1,
+   "range":
+   {"start": {"line": 13, "character": 21},
+    "end": {"line": 13, "character": 31}},
+   "message": "No registered role `nosuchrole`.",
+   "fullRange":
+   {"start": {"line": 13, "character": 21},
+    "end": {"line": 13, "character": 31}}},
+  {"source": "Lean 4",
+   "severity": 1,
+   "range":
+   {"start": {"line": 24, "character": 25},
+    "end": {"line": 24, "character": 35}},
+   "message": "No registered role `nosuchrole`.",
+   "fullRange":
+   {"start": {"line": 24, "character": 25},
+    "end": {"line": 24, "character": 35}}}]}
