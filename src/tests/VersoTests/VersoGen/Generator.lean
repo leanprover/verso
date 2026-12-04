@@ -8,10 +8,15 @@ module
 import Errata
 import VersoUtil.Elan
 import VersoGen.Edit.Script
+import VersoGen.Edit.Script.Lemmas
+import VersoGen.Edit.Basic.Lemmas
+import VersoGen.Edit.Pass.Lemmas
 import all VersoGen.Edit.Pass
 import VersoGen.Edit.Shrink
+import VersoGen.TextEdit.Basic.Lemmas
+import VersoGen.TextEdit.Permute.Lemmas
 import VersoGen.Edit.Arbitrary
-import VersoGen.Server.Check
+import all VersoGen.Server.Check
 import VersoTests.VersoGen.Helpers
 
 set_option doc.verso true
@@ -29,8 +34,9 @@ means either that the generator made text that isn't valid for its genre or that
 valid text; the test's output shows which documents failed.
 -/
 
-open Lean Errata VersoGen.Doc VersoGen.Doc.SurfaceDoc VersoGen.Genre VersoGen.Random
-  VersoGen.Text VersoGen.TextEdit VersoGen.Edit VersoGen.Server
+open Lean Errata VersoGen.Doc VersoGen.Doc.SurfaceDoc VersoGen.Doc.SurfaceDoc.Unidentified
+  VersoGen.Genre VersoGen.Random VersoGen.Text VersoGen.TextEdit VersoGen.Edit
+  VersoGen.Edit.Unidentified VersoGen.Server
 
 namespace Verso.Tests.VersoGen.Generator
 
@@ -38,17 +44,23 @@ namespace Verso.Tests.VersoGen.Generator
 
 def note (cs : List Block) : Block := .directive "note" "" cs.toArray
 
-def item (cs : List Block) : Array Block := cs.toArray
+def item (cs : List Block) : Item := .mk cs.toArray
 
 def ul (items : List (List Block)) : Block := .ul (items.map item).toArray
 
-def ol (items : List (Array Block)) : Block := .ol items.toArray
+def ol (items : List Item) : Block := .ol items.toArray
 
 def quote (cs : List Block) : Block := .blockquote cs.toArray
 
+/-- A description list with one item, whose term is a text. -/
+def dl (term : String) (cs : List Block) : Block := .dl #[.mk #[.text term] cs.toArray]
+
 def part (title : String) (blocks : List Block) (subParts : List Part := [])
     (metadata : Array (String × String) := #[]) : Part :=
-  { title, metadata, blocks := blocks.toArray, subParts := subParts.toArray }
+  .mk title metadata blocks.toArray subParts.toArray
+
+/-- A code block without node IDs, with the given lines. -/
+def code (name args : String) (lines : Array String) : Block := .code name args (lines.map .mk)
 
 /-- The text of a document after its {lit}`#doc` line. -/
 def body (text : String) : String :=
@@ -126,7 +138,7 @@ Code blocks' fences are longer than any sequence of back-ticks that starts a lin
 -/
 @[test]
 def concretizeFences : Test := do
-  let doc := part "T" [Block.code "plain" "" #["x", "```", "  ````y"], Block.code "plain" "" #["z"]]
+  let doc := part "T" [code "plain" "" #["x", "```", "  ````y"], code "plain" "" #["z"]]
   assertBEq "`````plain
 x
 ```
@@ -146,9 +158,9 @@ column, also when they are nested.
 @[test]
 def concretizeIndentation : Test := do
   let doc := part "T" [
-    ol [item [para "a", ul [[para "b"], [Block.code "plain" "" #["c"], note [para "d"]]]],
+    ol [item [para "a", ul [[para "b"], [code "plain" "" #["c"], note [para "d"]]]],
       item [para "e"]],
-    Block.dl #[(#[.text "Term"], #[para "f", para "g"])],
+    .dl #[.mk #[.text "Term"] #[para "f", para "g"]],
     quote [para "h", para "i"]
   ]
   assertBEq "1. a
@@ -205,7 +217,7 @@ def concretizeNeighboringLists : Test := do
 "
       (concretized doc)
   result "description lists" do
-    let dl (t : String) : Block := .dl #[(#[.text t], #[para "x"])]
+    let dl (t : String) : Block := .dl #[.mk #[.text t] #[para "x"]]
     assertTrue (!minimalProfile.valid (part "T" [dl "a", dl "b"])) "neighboring description lists"
     assertTrue (minimalProfile.valid (part "T" [dl "a", para "p", dl "b"]))
       "separate description lists"
@@ -307,9 +319,28 @@ def partEdits : Test := do
     assertBEq (some (part "T" [para "a"] [part "A" [para "b"] [b, c]]))
       (edited partsDoc [1] (.reparent 0))
 
+-- The paragraphs of the document `blocksDoc`, and those that the tests of its edits insert.
+
+def acorns : Block := para "Acorns fall."
+
+def bark : Block := para "Bark peels."
+
+def cones : Block := para "Cones open."
+
+def ferns : Block := para "Ferns uncurl."
+
+def grass : Block := para "Grass grows."
+
+def moss : Block := para "Moss spreads."
+
+def roots : Block := para "Roots drink."
+
+def buds : Block := para "Buds swell."
+
+def willows : Block := para "Willows bend."
+
 def blocksDoc : Part :=
-  part "T" [note [para "a", para "b", para "c"], ul [[para "x"], [para "y"]],
-    quote [para "q"], para "z"]
+  part "T" [note [acorns, bark, cones], ul [[ferns], [grass]], quote [moss], roots]
 
 /--
 Sibling edits, directive edits and list item edits have the expected effect on the surface
@@ -317,55 +348,53 @@ document, and the edits that would give an invalid document don't apply.
 -/
 @[test]
 def containerEdits : Test := do
-  let abc := note [para "a", para "b", para "c"]
-  let xy := ul [[para "x"], [para "y"]]
-  let q : Block := quote [para "q"]
+  let abc := note [acorns, bark, cones]
+  let xy := ul [[ferns], [grass]]
+  let q : Block := quote [moss]
   result "insert and delete" do
-    assertBEq (some (part "T" [note [para "a", para "n", para "b", para "c"], xy, q, para "z"]))
-      (edited blocksDoc [0, 0] (.insertSibling 1 (.block (para "n"))))
-    assertBEq (some (part "T" [note [para "b", para "c"], xy, q, para "z"]))
+    assertBEq (some (part "T" [note [acorns, buds, bark, cones], xy, q, roots]))
+      (edited blocksDoc [0, 0] (.insertSibling 1 (.block buds)))
+    assertBEq (some (part "T" [note [bark, cones], xy, q, roots]))
       (edited blocksDoc [0, 0] (.deleteSibling 0))
     -- Insertion before the focus gives a new first child.
-    assertBEq (some (part "T" [note [para "n", para "a", para "b", para "c"], xy, q, para "z"]))
-      (edited blocksDoc [0, 0] (.insertSibling 0 (.block (para "n"))))
-    assertBEq (some (part "T" [para "n", abc, xy, q, para "z"]))
-      (edited blocksDoc [0] (.insertSibling 0 (.block (para "n"))))
+    assertBEq (some (part "T" [note [buds, acorns, bark, cones], xy, q, roots]))
+      (edited blocksDoc [0, 0] (.insertSibling 0 (.block buds)))
+    assertBEq (some (part "T" [buds, abc, xy, q, roots]))
+      (edited blocksDoc [0] (.insertSibling 0 (.block buds)))
     -- Containers keep at least one child.
     assertBEq none (edited blocksDoc [2, 0] (.deleteSibling 0))
   result "wrap, deparent and reparent" do
-    assertBEq
-      (some (part "T" [note [quote [para "a", para "b"], para "c"], xy, q, para "z"]))
+    assertBEq (some (part "T" [note [quote [acorns, bark], cones], xy, q, roots]))
       (edited blocksDoc [0, 0] (.wrap 0 2 .blockquote))
-    assertBEq (some (part "T" [note [ul [[para "a"]], para "b", para "c"], xy, q, para "z"]))
+    assertBEq (some (part "T" [note [ul [[acorns]], bark, cones], xy, q, roots]))
       (edited blocksDoc [0, 0] (.wrap 0 1 .ul))
-    assertBEq (some (part "T" [para "a", para "b", para "c", xy, q, para "z"]))
+    assertBEq (some (part "T" [acorns, bark, cones, xy, q, roots]))
       (edited blocksDoc [0] (.deparent 0))
-    assertBEq (some (part "T" [abc, para "x", para "y", q, para "z"]))
+    assertBEq (some (part "T" [abc, ferns, grass, q, roots]))
       (edited blocksDoc [1] (.deparent 0))
-    assertBEq (some (part "T" [abc, xy, quote [para "q", para "z"]]))
+    assertBEq (some (part "T" [abc, xy, quote [moss, roots]]))
       (edited blocksDoc [2] (.reparent 0))
-    assertBEq (some (part "T" [abc, ul [[para "x"], [para "y", q]], para "z"]))
+    assertBEq (some (part "T" [abc, ul [[ferns], [grass, q]], roots]))
       (edited blocksDoc [1] (.reparent 0))
     -- Paragraphs can't have children.
     assertBEq none (edited blocksDoc [3] (.reparent 0))
   result "directives" do
     -- Directives change name and arguments, as the profile allows.
     assertBEq
-      (some (part "T"
-        [Block.directive "aside" "\"Title\"" #[para "a", para "b", para "c"], xy, q, para "z"]))
+      (some (part "T" [Block.directive "aside" "\"Title\"" #[acorns, bark, cones], xy, q, roots]))
       (edited blocksDoc [0] (.changeDirective "aside" "\"Title\""))
     assertBEq none (edited blocksDoc [0] (.changeDirective "unknown" ""))
     -- `aside` may not occur inside a directive.
     assertBEq none
-      (edited (part "T" [note [note [para "a"]]]) [0, 0] (.changeDirective "aside" "\"Title\""))
+      (edited (part "T" [note [note [acorns]]]) [0, 0] (.changeDirective "aside" "\"Title\""))
   result "list items" do
-    assertBEq (some (part "T" [abc, ul [[para "x"], [para "y"], [para "w"]], q, para "z"]))
-      (edited blocksDoc [1, 1] (.insertSibling 1 (.item (item [para "w"]))))
-    assertBEq (some (part "T" [abc, ul [[para "y"]], q, para "z"]))
+    assertBEq (some (part "T" [abc, ul [[ferns], [grass], [willows]], q, roots]))
+      (edited blocksDoc [1, 1] (.insertSibling 1 (.item (item [willows]))))
+    assertBEq (some (part "T" [abc, ul [[grass]], q, roots]))
       (edited blocksDoc [1, 0] (.deleteSibling 0))
-    assertBEq none (edited blocksDoc [1, 0] (.insertSibling 0 (.block (para "w"))))
-    assertBEq (some (part "T" [abc, ul [[para "w"], [para "x"], [para "y"]], q, para "z"]))
-      (edited blocksDoc [1, 0] (.insertSibling 0 (.item (item [para "w"]))))
+    assertBEq none (edited blocksDoc [1, 0] (.insertSibling 0 (.block willows)))
+    assertBEq (some (part "T" [abc, ul [[willows], [ferns], [grass]], q, roots]))
+      (edited blocksDoc [1, 0] (.insertSibling 0 (.item (item [willows]))))
 
 def paraDoc : Part :=
   part "T" [Block.para #[.text "one two three", .emph #[.text "four"], .text "five"]]
@@ -413,35 +442,36 @@ and the edits that would give an invalid document don't apply.
 -/
 @[test]
 def leafEdits : Test := do
-  let code := Block.code "plain" "" #["a", "b"]
-  let command := Block.command "separator" ""
-  let use := Block.para #[.link #[.text "l"] (.ref "d")]
-  let definition := Block.linkDef "d" "https://example.com"
-  let doc := part "T" [code, command, use, definition]
+  let codeBlock := code "plain" "" #["a", "b"]
+  let command : Block := .command "separator" ""
+  let use : Block := .para #[.link #[.text "l"] (.ref "d")]
+  let definition : Block := .linkDef "d" "https://example.com"
+  let doc := part "T" [codeBlock, command, use, definition]
   result "code blocks" do
-    assertBEq (some (part "T" [Block.code "plain" "" #["a", "x", "y"], command, use, definition]))
+    assertBEq (some (part "T" [code "plain" "" #["a", "x", "y"], command, use, definition]))
       (edited doc [0]
-        (.changeLines { label := "change line", start := 1, count := 1, lines := #["x", "y"] }))
+        (.changeLines
+          { label := "change line", start := 1, count := 1, lines := #[Line.mk "x", Line.mk "y"] }))
     assertBEq none
       (edited doc [0]
         (.changeLines { label := "remove line", start := 0, count := 2, lines := #[] }))
   result "block commands" do
-    assertBEq (some (part "T" [code, Block.command "separator" "x", use, definition]))
+    assertBEq (some (part "T" [codeBlock, .command "separator" "x", use, definition]))
       (edited doc [1] (.changeCommandArgs "x"))
   result "definitions" do
-    assertBEq (some (part "T" [code, command, use, Block.linkDef "d" "https://example.org"]))
+    assertBEq (some (part "T" [codeBlock, command, use, .linkDef "d" "https://example.org"]))
       (edited doc [3] (.changeLinkDef "https://example.org"))
     -- Definitions whose labels are used can't be deleted, and labels are unique.
     assertBEq none (edited doc [3] (.deleteSibling 0))
     assertBEq none
-      (edited doc [0] (.insertSibling 0 (.block (Block.linkDef "d" "https://example.com"))))
-    let footnote := Block.footnoteDef "n" #[.text "New."]
-    assertBEq (some (part "T" [code, command, use, definition, footnote]))
+      (edited doc [0] (.insertSibling 0 (.block (.linkDef "d" "https://example.com"))))
+    let footnote : Block := .footnoteDef "n" #[.text "New."]
+    assertBEq (some (part "T" [codeBlock, command, use, definition, footnote]))
       (edited doc [3] (.insertSibling 1 (.block footnote)))
     -- Definitions occur only among parts' blocks.
     assertBEq none
       (edited (part "T" [note [para "a"]]) [0, 0]
-        (.insertSibling 0 (.block (Block.footnoteDef "n" #[.text "New."]))))
+        (.insertSibling 0 (.block (.footnoteDef "n" #[.text "New."]))))
 
 /-! # The Edit Generator -/
 
@@ -452,35 +482,44 @@ since edits are recorded in document order.
 @[test]
 def pathEdits : Test := do
   let edits := [
-    (⟨[0, 1], .editText 0 0 0 "new"⟩, SplitStrategy.wholeHunks),
-    (⟨[1, 1], .insertSibling 1 (.item (item [para "w"]))⟩, .typing),
-    (⟨[3], .editText 0 0 1 "zz"⟩, .garbage)
+    (PathEdit.mk [0, 1] (.editText 0 0 0 "new"), SplitStrategy.wholeHunks),
+    (.mk [1, 1] (.insertSibling 1 (.item (item [willows]))), .typing),
+    (.mk [3] (.editText 0 0 1 "Leaves"), .garbage)
   ]
   match pathScript minimalProfile blocksDoc edits with
   | .error e => failHere e
   | .ok script =>
-    let expected := part "T" [note [para "a", para "new b", para "c"],
-      ul [[para "x"], [para "y"], [para "w"]], quote [para "q"], para "zz"]
-    assertBEq (some expected) (replayDoc blocksDoc script.recorded)
+    let expected := part "T" [note [acorns, para "new Bark peels.", cones],
+      ul [[ferns], [grass], [willows]], quote [moss], para "Leaves drink."]
+    assertBEq (some expected) ((replayDoc script.base script.recorded).map (·.eraseIds))
   -- Paths before the previous edit's node are errors.
-  assertTrue (pathScript minimalProfile blocksDoc [(⟨[3], .editText 0 0 1 "zz"⟩, .typing),
-    (⟨[0, 1], .editText 0 0 0 "new"⟩, .typing)] matches .error _) "a path before the previous edit"
+  assertTrue (pathScript minimalProfile blocksDoc [(.mk [3] (.editText 0 0 1 "Leaves"), .typing),
+    (.mk [0, 1] (.editText 0 0 0 "new"), .typing)] matches .error _)
+    "a path before the previous edit"
 
 /--
-Generated surface documents stay valid under the generator's edits. Replaying the recorded edits
-gives the generator's result, which the theorem {name}`replayDoc_eq_of_editPassWith` proves.
+An edit pass without edits runs out of fuel when its fuel is one less than the document's number of
+nodes, and reaches the end of the document when its fuel is that number. Neither construction nor
+the edit generator's pass runs out of fuel with the default parameters.
 -/
 @[test]
-def generatedEditsValid : Test := do
+def passReportsFuel : Test := do
   for p in profiles do
     result p.name do
-      for seed in 0...30 do
-        let (base, edited) := LoremGen.runWithSeed (seed := seed) do
-          let base ← genDocument p {}
-          let (edited, _) ← generateEdits p {} 6 base
-          return (base, edited)
-        assertTrue (p.valid base) s!"seed {seed}: the base surface document is valid"
-        assertTrue (p.valid edited) s!"seed {seed}: the edited surface document is valid"
+      for seed in 0...10 do
+        let (base, construction?, edits?) := LoremGen.runWithSeed (seed := seed) do
+          let (doc, construction?) ← genDocument p {}
+          let base ← LoremGen.withIds doc.assignIds
+          let (_, _, edits?) ← generateEdits p {} 6 base
+          return (base, construction?, edits?)
+        assertBEq none construction?
+        assertBEq none edits?
+        let pass (fuel : Nat) :=
+          editPassWith (firstChange p) (fun _ _ s => (none, s)) fuel (.start base) 0 0 ()
+        assertTrue (pass (base.nodeCount - 1)).outOfFuel
+          s!"seed {seed}: the pass runs out with one visit less than the nodes"
+        assertTrue (!(pass base.nodeCount).outOfFuel)
+          s!"seed {seed}: the pass reaches the end with one visit for each node"
 
 /-! # Sizes -/
 
@@ -521,8 +560,8 @@ partial def containers (outermost : Bool) (b : Block) : Array ContainerSize :=
     #[{ outermost, item, children := bs.size }] ++ bs.flatMap (containers false)
   let list (n : Nat) := #[{ outermost, item := false, children := n : ContainerSize }]
   match b with
-  | .ul items | .ol items => list items.size ++ items.flatMap (withBlocks true)
-  | .dl items => list items.size ++ items.flatMap (withBlocks true ·.2)
+  | .ul items | .ol items => list items.size ++ items.flatMap (withBlocks true ·.blocks)
+  | .dl items => list items.size ++ items.flatMap (withBlocks true ·.blocks)
   | .blockquote bs | .directive _ _ bs => withBlocks false bs
   | _ => #[]
 
@@ -547,7 +586,7 @@ def containerSizesPerClass : Test := do
     let sample (sizes : Sizes) (seeds : List Nat) : TestM (Array ContainerSize) := do
       let mut out := #[]
       for seed in seeds do
-        let blocks := topLevelBlocks (LoremGen.runWithSeed (genDocument p { sizes }) seed)
+        let blocks := topLevelBlocks (LoremGen.runWithSeed (genDocument p { sizes }) seed).1
         assertBEq sizes.topLevelBlocks blocks.size
         out := out ++ blocks.flatMap (containers true)
       return out
@@ -596,7 +635,7 @@ def editScriptsPerClass : Test := do
       result s!"{p.name} {name}" do
         let mut edits := 0
         for seed in seeds do
-          let script := generateScript p params seed 8
+          let script := (generateScript p params seed 8).script
           edits := edits + script.edits.size
           assertTrue (p.valid script.base) s!"seed {seed}: the base surface document is valid"
           for k in 1...=script.edits.size do
@@ -627,7 +666,7 @@ def constructionReplays : Test := do
     result p.name do
       for seed in 0...30 do
         let params : Params := { sizes := { topLevelBlocks := 12, parts := 3 } }
-        let (doc, history) := LoremGen.runWithSeed (constructDocument p params) seed
+        let (doc, history, _) := LoremGen.runWithSeed (constructDocument p params) seed
         assertTrue (p.valid doc) s!"seed {seed}: the document is valid"
         assertBEq (some doc) (replayDoc emptyDocument history)
         for ⟨_, e⟩ in history do
@@ -645,7 +684,7 @@ def editsInDocumentOrder : Test := do
   for p in profiles do
     result p.name do
       for seed in 0...30 do
-        let script := generateScript p {} seed 8
+        let script := (generateScript p {} seed 8).script
         match script.replay with
         | .error e => failHere s!"seed {seed}: {e}"
         | .ok r =>
@@ -701,7 +740,7 @@ def referenceEdits : Test := do
   let use : Block := .para #[.text "b", .footnote "f"]
   let definition : Block := .footnoteDef "f" #[.text "Note."]
   let edit (place : DefinitionPlace) : Edit :=
-    .reference { index := 1, use := .footnote "f", definition, place }
+    .reference (.mk (index := 1) (use := .footnote "f") definition place)
   let b := part "B" [para "c"]
   result "before the block" do
     assertBEq (some (part "T" [para "a"] [part "A" [definition, use] [b], part "C" [para "d"]]))
@@ -729,7 +768,7 @@ def editCounts : Test := do
       result s!"{p.name} {wanted}" do
         let mut exact := 0
         for seed in 0...50 do
-          let script := generateScript p {} seed wanted
+          let script := (generateScript p {} seed wanted).script
           assertTrue (script.edits.size ≤ wanted)
             s!"seed {seed}: {script.edits.size} edits of {wanted} wanted"
           if script.edits.size == wanted then exact := exact + 1
@@ -741,7 +780,8 @@ The tenth of a document's nodes, in document order, where each of the recorded e
 edit's tenth is of the document that it edits. An edit without a node or that doesn't apply is an
 error.
 -/
-def editTenths (doc : Part) (es : List RecordedEdit) : Except String (Array Nat) := do
+def editTenths (doc : Part NodeId) (es : List (RecordedEdit NodeId)) :
+    Except String (Array Nat) := do
   let mut z := Zipper.start doc
   let mut out := #[]
   for e in es, i in 0...es.length do
@@ -767,7 +807,7 @@ def editPlacesUniform : Test := do
       let mut counts : Array Nat := .replicate 10 0
       for p in profiles do
         for seed in seeds do
-          let script := generateScript p params seed wanted
+          let script := (generateScript p params seed wanted).script
           for t in ← IO.ofExcept (editTenths script.base script.recorded) do
             counts := counts.modify t (· + 1)
       let total := counts.foldl (· + ·) 0
@@ -782,10 +822,10 @@ and another seed gives another script.
 def scriptDeterminism : Test := do
   for p in profiles do
     result p.name do
-      let s1 := generateScript p {} 11 5
-      let s2 := generateScript p {} 11 5
+      let s1 := (generateScript p {} 11 5).script
+      let s2 := (generateScript p {} 11 5).script
       assertBEq (toJson s1).compress (toJson s2).compress
-      assertNe (toJson s1).compress (toJson (generateScript p {} 12 5)).compress
+      assertNe (toJson s1).compress (toJson (generateScript p {} 12 5).script).compress
       match s1.replay, s2.replay with
       | .ok r1, .ok r2 => assertBEq r1.texts r2.texts
       | _, _ => failHere "replay failed"
@@ -798,40 +838,125 @@ chance doesn't change the base document or the edits, and a script generated twi
 @[test]
 def reorderChanceKept : Test := do
   -- The base document and the edits without their reordering seeds
-  let withoutSeeds (s : EditScript) : String :=
+  let withoutSeeds (s : EditScript NodeId) : String :=
     (toJson (s.base, s.edits.map ({ · with permuteSeed? := none }))).compress
   let mut reordered := 0
   let mut total := 0
   for p in profiles do
     for seed in 0...40 do
-      let never := generateScript p { reorderChance := 0 } seed 8
-      let always := generateScript p { reorderChance := 100 } seed 8
-      let default := generateScript p {} seed 8
+      let never := (generateScript p { reorderChance := 0 } seed 8).script
+      let always := (generateScript p { reorderChance := 100 } seed 8).script
+      let default := (generateScript p {} seed 8).script
       result s!"{p.name} {seed}" do
         assertTrue (never.edits.all (·.permuteSeed?.isNone)) "no edit has a seed with chance 0"
-        assertTrue (always.edits.all (·.permuteSeed?.isSome)) "every edit has a seed with chance 100"
+        assertTrue (always.edits.all (·.permuteSeed?.isSome))
+          "every edit has a seed with chance 100"
         assertBEq (withoutSeeds always) (withoutSeeds never)
         assertBEq (withoutSeeds default) (withoutSeeds never)
-        assertBEq (toJson default).compress (toJson (generateScript p {} seed 8)).compress
+        assertBEq (toJson default).compress
+          (toJson (generateScript p {} seed 8).script).compress
       reordered := reordered + (default.edits.filter (·.permuteSeed?.isSome)).size
       total := total + default.edits.size
   let percent := ({} : Params).reorderChance
   assertTrue ((percent - 8) * total ≤ 100 * reordered && 100 * reordered ≤ (percent + 8) * total)
     s!"{reordered} of {total} edits have a reordering seed"
 
-/-- Applying each edit sequence to the text before it gives exactly the text after it. -/
+/--
+Applying each edit sequence as LSP edits to the text before it gives exactly the text after it. The
+theorem {name}`EditScript.toLspEdits?_eq_some_of_replay_eq_ok` proves it for the replacements, and
+this test checks the conversion of their positions to LSP positions.
+-/
 @[test]
 def sequencesReachTargets : Test := do
   for p in profiles do
     for seed in 0...20 do
       result s!"{p.name} {seed}" do
-        let script := generateScript p {} seed 5
+        let script := (generateScript p {} seed 5).script
         match script.replay with
         | .error e => failHere e
         | .ok r =>
           for seq in r.sequences, i in 0...r.sequences.size do
             let text := seq.foldl applyTextEdit r.texts[i]!
             assertTrue (text == r.texts[i + 1]!) s!"edit {i} reaches its target"
+
+/-! # Node IDs -/
+
+/-- The node IDs of a surface document with node IDs, in document order. -/
+def idsOf (doc : SurfaceDoc.Part NodeId) : Array NodeId :=
+  ((doc.mapIdsM (m := StateM (Array NodeId)) fun i => modify (·.push i)).run #[]).2
+
+/--
+Tests that the nodes, inlines and lines inserted or created by the edits of generated edit scripts
+have node IDs that didn't occur in earlier surface documents.
+-/
+@[test]
+def generatedNodeIds : Test := do
+  for p in profiles do
+    result p.name do
+      for seed in 0...30 do
+        let script := (generateScript p {} seed 30).script
+        let docs ← IO.ofExcept script.surfaceDocs
+        let mut seen : Std.HashSet NodeId := {}
+        let mut previous : Std.HashSet NodeId := {}
+        for doc in docs, k in 0...docs.size do
+          let ids := idsOf doc
+          let reused := ids.filter fun i => !previous.contains i && seen.contains i
+          assertTrue reused.isEmpty s!"seed {seed}, document {k}: new node IDs are new"
+          seen := seen.insertMany ids
+          previous := Std.HashSet.ofArray ids
+
+/-- The node IDs from {name}`start` up to {name}`stop`, with {name}`stop` excluded. -/
+def idRange (start stop : NodeId) : Array NodeId := Array.range' start (stop - start)
+
+/--
+Tests that applying an edit leaves each remaining node and inline with its own node ID, in its place
+in document order. The nodes and inlines inserted or created by the edit have the edit's node IDs.
+-/
+@[test]
+def applyKeepsNodeIds : Test := do
+  -- The node IDs in document order: the part 0, the paragraph 1 with its text 2, and the
+  -- paragraph 3 with its text 4. The note 5 has its paragraph 6 with the text 7. The paragraph 8
+  -- has its inlines 9 to 12. The description list 13 has its item 14, its term's text 15, and its
+  -- paragraph 16 with the text 17. The edit's node IDs start at 18.
+  let a := para "a"
+  let b := para "b"
+  let c := note [para "c"]
+  let f : Inline := .emph #[.text "f"]
+  let g : Inline := .code "g"
+  let d : Block := .para #[.text "d e", f, g]
+  let l := dl "k" [para "l"]
+  let doc := part "T" [a, b, c, d, l]
+  let withD (content : Array Inline) := part "T" [a, b, c, .para content, l]
+  let reference : Edit :=
+    .reference (.mk 0 (.footnote "n") (.footnoteDef "n" #[.text "A note."]) .afterBlock)
+  let cases : List (String × List Nat × Edit × Part × Array NodeId) := [
+    ("wrap", [0], .wrap 0 2 .ul, part "T" [ul [[a, b]], c, d, l], #[0, 18, 19] ++ idRange 1 18),
+    ("deparent", [2], .deparent 0, part "T" [a, b, para "c", d, l], idRange 0 5 ++ idRange 6 18),
+    ("deparent a description list", [4], .deparent 0, part "T" [a, b, c, d, para "l"],
+      idRange 0 13 ++ idRange 16 18),
+    ("reparent", [2], .reparent 0, part "T" [a, b, note [para "c", d], l], idRange 0 18),
+    ("edit text", [3], .editText 0 1 1 "x", withD #[.text "d x", f, g], idRange 0 18),
+    ("insert an inline", [3], .insertInline 1 (.code "h"), withD #[.text "d e", .code "h", f, g],
+      idRange 0 10 ++ #[18] ++ idRange 10 18),
+    ("remove an inline", [3], .removeInline 2, withD #[.text "d e", f],
+      idRange 0 12 ++ idRange 13 18),
+    ("wrap inlines", [3], .wrapInlines 0 2 (.bold #[]), withD #[.bold #[.text "d e", f], g],
+      idRange 0 9 ++ #[18] ++ idRange 9 18),
+    ("unwrap an inline", [3], .unwrapInline 1, withD #[.text "d e", .text "f", g],
+      idRange 0 10 ++ idRange 11 18),
+    ("reference", [0], reference,
+      part "T" [.para #[.footnote "n", .text "a"], .footnoteDef "n" #[.text "A note."], b, c, d, l],
+      #[0, 1, 18, 2, 19, 20] ++ idRange 3 18),
+    ("add sub-parts", [], .addSubParts 2, part "T" [a, b, c, d, l] [part "" [], part "" []],
+      idRange 0 20)
+  ]
+  for (name, path, e, expected, ids) in cases do
+    result name do
+      let (doc, e) := (do return (← doc.assignIds, ← e.assignIds)).run' 0
+      let some z := Zipper.goto doc path | failHere s!"no node at {path}"
+      let some z' := e.apply z | failHere "the edit doesn't apply"
+      assertBEq expected z'.root.eraseIds
+      assertBEq ids (idsOf z'.root)
 
 /-! # Splitting -/
 
@@ -841,8 +966,9 @@ def states (text : String) (seq : Array Lsp.TextEdit) : Array String :=
 
 /--
 Each splitting strategy reaches the new text through its own kind of intermediate texts: whole hunks
-in one LSP edit per replacement, typing in edits of at most four characters, and garbage with a
-piece of nonsense inserted before each replacement and removed after it.
+in one LSP edit per replacement, typing in edits of at most four characters, garbage with a piece of
+nonsense inserted before each replacement and removed after it, and typo with a piece inserted and
+removed before each replacement.
 -/
 @[test]
 def splitStrategies : Test := do
@@ -852,7 +978,8 @@ def splitStrategies : Test := do
   let reps := textDiff old new
   assertBEq 2 reps.size
   let splitEdits (strategy : SplitStrategy) (seed : Nat) : TestM (Array Lsp.TextEdit) := do
-    let some (_, edits) := toLspEdits? old (runWithSeed (splitReplacements strategy reps) seed)
+    let some (_, edits) :=
+        toLspEdits? old (runWithSeed (splitReplacements strategy old reps) seed)
       | failHere "the split replacements don't apply"
     return edits
   result "whole hunks" do
@@ -875,27 +1002,77 @@ def splitStrategies : Test := do
     let garbageStates := states old garbage
     assertBEq (3 * reps.size) garbage.size
     assertBEq new garbageStates.back!
+    -- Each replacement starts with an LSP edit that inserts a garbage piece.
+    for e in garbage, k in 0...garbage.size do
+      if k % 3 == 0 then
+        assertTrue (!e.newText.isEmpty && garbagePieces.contains e.newText)
+          s!"edit {k} inserts a garbage piece"
     assertTrue
       (garbageStates.any fun s => s != old && s != new && garbagePieces.any (s.contains ·))
       "a state with garbage"
+  result "typo" do
+    let typo ← splitEdits .typo 5
+    let typoStates := states old typo
+    assertBEq (3 * reps.size) typo.size
+    assertBEq new typoStates.back!
+    -- Each replacement starts with an LSP edit that inserts a piece, and the next one removes it.
+    for e in typo, k in 0...typo.size do
+      if k % 3 == 0 then
+        assertTrue ((typoRole :: typoPieces).contains e.newText) s!"edit {k} inserts a piece"
+    for j in 0...reps.size do
+      assertTrue (typoStates[3 * j + 1]? != typoStates[3 * j]?) s!"the piece of edit {3 * j} is new"
+      assertBEq typoStates[3 * j]? typoStates[3 * j + 2]?
 
 /--
-No diff or LSP edit splits a multi-byte character: replacements' positions and the ends of LSP
-edits' ranges are character positions of the texts that they apply to.
+When the typo strategy makes a typo with a role without contents, it inserts the role at the end of
+the line where the replacement starts: just before the line's line break, or at the end of the text.
+-/
+@[test]
+def typoRoleEndsLine : Test := do
+  let check (old new : String) : TestM Unit := do
+    let reps := textDiff old new
+    let mut roles := 0
+    -- The splitting seeds of generated edits are spread over a large range, and so are these.
+    for seed in (List.range 20).map (· * 50000021) do
+      let some (_, edits) := toLspEdits? old (runWithSeed (splitReplacements .typo old reps) seed)
+        | failHere s!"seed {seed}: the split replacements don't apply"
+      let texts := states old edits
+      -- Each replacement's LSP edits are an insertion, its removal and the replacement.
+      for j in 0...(edits.size / 3) do
+        let (some piece, some replacement, some text) :=
+            (edits[3 * j]?, edits[3 * j + 2]?, texts[3 * j]?)
+          | failHere s!"seed {seed}: the LSP edits of replacement {j}"
+        if piece.newText == typoRole then
+          roles := roles + 1
+          let fileMap := FileMap.ofString text
+          let after := (text.pos? (fileMap.lspPosToUtf8Pos piece.range.start)).map (·.get?)
+          assertTrue (after == some (some '\n') || after == some none)
+            s!"seed {seed}: the role is inserted before a line break"
+          assertBEq replacement.range.start.line piece.range.start.line
+    assertTrue (roles > 0) "some typo is the role without contents"
+  result "a document" do
+    let new := concretizeDocument minimalProfile
+      ((edited blocksDoc [3] (.editText 0 0 0 "Moss grows on the north side of old trees. ")).get!)
+    check (concretizeDocument minimalProfile blocksDoc) new
+  result "two replacements on the first of two lines" do
+    check "Leaves turn red\nin the fall.\n" "Leaves burn red,\nin the fall.\n"
+  result "a replacement that lengthens the line of the next one" do
+    check "Moss grows here.\nSlowly.\n" "Mosses grow here.\nSlowly.\n"
+
+/--
+No LSP edit splits a multi-byte character: the ends of LSP edits' ranges are character positions of
+the texts that they apply to.
 -/
 @[test]
 def editsAreCharacterAligned : Test := do
   let old := "Grüße aus Köln 🎉 und 東京 am Abend.\nZweite Zeile mit Ärger.\n"
   let new := "Grüße aus München 🎈 und 京都 am Morgen.\nZweite Zeile mit Ölfarbe.\n"
   let reps := textDiff old new
-  result "diff" do
-    for r in reps do
-      assertTrue (r.start.isValid old && r.stop.isValid old)
-        s!"a replacement of {repr r.text} is aligned"
   for (name, strategy) in [("whole hunks", SplitStrategy.wholeHunks), ("typing", .typing),
       ("garbage", .garbage)] do
     result name do
-      let some (_, edits) := toLspEdits? old (runWithSeed (splitReplacements strategy reps) 3)
+      let some (_, edits) :=
+          toLspEdits? old (runWithSeed (splitReplacements strategy old reps) 3)
         | failHere "the split replacements don't apply"
       let mut text := old
       for e in edits do
@@ -951,14 +1128,16 @@ def permuteKeepsText : Test := do
   let reordered ← IO.mkRef 0
   for p in profiles do
     result p.name do
-      for seed in 0...20 do
-        let script := generateScript p {} seed 5
+      -- `applyAll?_permute` covers every input. These two seeds reorder replacements in both genre
+      -- profiles.
+      for seed in 0...2 do
+        let script := (generateScript p {} seed 5).script
         match script.replay with
         | .error e => failHere s!"seed {seed}: {e}"
         | .ok r =>
           for e in script.edits, i in 0...script.edits.size do
             let diff := textDiff r.texts[i]! r.texts[i + 1]!
-            let reps := runWithSeed (splitReplacements e.split diff) e.splitSeed
+            let reps := runWithSeed (splitReplacements e.split r.texts[i]! diff) e.splitSeed
             let permutedReps :=
               permute (runWithSeed (swapsToRandomOrder reps.size) (seed + i)) reps
             if permutedReps != reps then reordered.modify (· + 1)
@@ -984,7 +1163,7 @@ def documentsShrink : Test := do
   for p in profiles do
     result p.name do
       let doc :=
-        LoremGen.runWithSeed (genDocument p { sizes := { topLevelBlocks := 8, parts := 2 } }) 5
+        (LoremGen.runWithSeed (genDocument p { sizes := { topLevelBlocks := 8, parts := 2 } }) 5).1
       let smaller := Plausible.Shrinkable.shrink doc
       assertTrue (!smaller.isEmpty) "the document shrinks"
       let size (d : Part) := (concretizeDocument p d).length
@@ -998,9 +1177,10 @@ def documentsShrink : Test := do
 def jsonRoundTrip : Test := do
   for p in profiles do
     result p.name do
-      let script := generateScript p { proofWeight := 5 } 4 6
-      assertBEq (some script.base) ((fromJson? (toJson script.base) : Except String Part).toOption)
-      let script' : Except String EditScript := fromJson? (toJson script)
+      let script := (generateScript p { proofWeight := 5 } 4 6).script
+      assertBEq (some script.base)
+        ((fromJson? (toJson script.base) : Except String (Part NodeId)).toOption)
+      let script' : Except String (EditScript NodeId) := fromJson? (toJson script)
       assertBEq (some (toJson script).compress) (script'.toOption.map (toJson · |>.compress))
       match script.sequences with
       | .error e => failHere e
@@ -1050,7 +1230,7 @@ def documentsElaborate : Test := do
       let scripts := (List.range 4).map (("small", Sizes.small, ·)) ++
         (List.range 2).map (("medium", Sizes.medium, ·))
       for (name, sizes, seed) in scripts do
-        let script := generateScript p { proofWeight := 1, sizes } seed 5
+        let script := (generateScript p { proofWeight := 1, sizes } seed 5).script
         match script.replay with
         | .error e => failHere s!"{name} seed {seed}: {e}"
         | .ok r =>
@@ -1112,11 +1292,11 @@ def corpusReproduced : Test := do
     result name do
       let script ← EditScript.load file
       match script.provenance with
-      | .byPath => pure ()
+      | .byPath | .shrunk _ => pure ()
       | .generated params seed wanted =>
         let some p := profile? script.profile
           | failHere s!"unknown genre profile '{script.profile}'"
-        let again := generateScript p params seed wanted
+        let again := (generateScript p params seed wanted).script
         assertTrue (toJson again.base == toJson script.base) "the base documents are equal"
         assertBEq script.edits.size again.edits.size
         for e in script.edits, e' in again.edits, i in 0...script.edits.size do
@@ -1174,11 +1354,147 @@ def semanticTokenResponsesDecoded : Test := do
     assertBEq "the data has 7 numbers, which isn't a multiple of five"
       (← rejects (withData (toJson #[0, 1, 2, 0, 0, 1, 0])))
 
+/-- A document with a link that is used before and after its definition. -/
+def linkedDoc : Part :=
+  part "Forest" [.para #[.text "Trees grow ", .link #[.text "slowly"] (.ref "trees"), .text "."],
+    .linkDef "trees" "https://example.com/trees",
+    .para #[.text "Roots ", .link #[.text "drink"] (.ref "trees"), .text "."]]
+
+/-- A response to go to definition with a target range in each of the documents. -/
+def definitionJson (targets : Array (Lsp.DocumentUri × Lsp.Range)) : Json :=
+  toJson <| targets.map fun (targetUri, r) =>
+    ({ originSelectionRange? := none, targetUri, targetRange := r, targetSelectionRange := r } :
+      Lsp.LocationLink)
+
+/-- A response to highlighting with the ranges {name}`ranges`. -/
+def highlightJson (ranges : Array Lsp.Range) : Json :=
+  .arr (ranges.map fun r => Json.mkObj [("range", toJson r)])
+
 /--
-When a generated document is opened, the language server's document symbols, folding ranges,
-highlights, hovers and semantic tokens agree with its surface document, and the answers that the
-checks allow match {name}`lspChecksGolden`. In prior versions of Verso, highlighting at a use of a
-link or footnote gave only that use.
+The language server check accepts an answer of go to definition at a use only when it gives exactly
+the label's definition in the same document, as the target range and as the selection range.
+-/
+@[test]
+def definitionAnswersJudged : Test := do
+  let #[{ definition, uses := #[before, _], .. }] := labelRanges minimalProfile linkedDoc
+    | failHere "the document has one label with two uses"
+  let uri := "file:///forest.lean"
+  let judge (targets : Array (Lsp.DocumentUri × Lsp.Range)) :=
+    definitionProblem? uri definition (definitionJson targets)
+  result "the definition" do assertBEq none (judge #[(uri, definition)])
+  result "nothing" do assertTrue (judge #[]).isSome "an empty answer is rejected"
+  result "a use" do assertTrue (judge #[(uri, before)]).isSome "a wrong range is rejected"
+  result "the definition and a use" do
+    assertTrue (judge #[(uri, definition), (uri, before)]).isSome "an extra range is rejected"
+  result "the definition's range in another document" do
+    assertTrue (judge #[("file:///roots.lean", definition)]).isSome "another document is rejected"
+  result "the definition with a use as its selection" do
+    let link : Lsp.LocationLink := {
+      originSelectionRange? := none, targetUri := uri, targetRange := definition
+      targetSelectionRange := before }
+    assertTrue (definitionProblem? uri definition (toJson #[link])).isSome
+      "a wrong selection is rejected"
+
+/--
+The language server check accepts an answer of highlighting at a link only when it marks exactly
+the definition and every use, in any order.
+-/
+@[test]
+def highlightAnswersJudged : Test := do
+  let #[{ definition, uses := #[before, after], .. }] := labelRanges minimalProfile linkedDoc
+    | failHere "the document has one label with two uses"
+  let judge (ranges : Array Lsp.Range) :=
+    highlightProblem? #[definition, before, after] (highlightJson ranges)
+  -- A range from the definition to the end of the second use, which no answer should mark.
+  let other : Lsp.Range := ⟨definition.start, after.«end»⟩
+  result "the definition and every use" do
+    assertBEq none (judge #[after, definition, before])
+  result "nothing" do assertTrue (judge #[]).isSome "an empty answer is rejected"
+  result "another range instead of the definition" do
+    assertTrue (judge #[other, before, after]).isSome "a wrong range is rejected"
+  result "one use missing" do
+    assertTrue (judge #[definition, before]).isSome "the missing use is noticed"
+  result "an extra range" do
+    assertTrue (judge #[definition, before, after, other]).isSome "an extra range is rejected"
+
+/--
+A document of the manual genre profile with Lean code in a list item: a theorem whose proof sleeps,
+a definition, an example and a theorem without a tactic. The first theorem's statement is
+{name}`statement`.
+-/
+def proofDoc (statement : String := "1 + 2 = 3") : Part :=
+  part "Proofs" [ul [[code "lean" "" #[
+    s!"theorem oak_1 : {statement} := by", "  sleep 5", "  decide", "",
+    "def elm_2 : Nat := 4", "",
+    "example : 1 < 4 := by decide", "",
+    "theorem ash_3 : 2 + 2 = 4 := by"]]]]
+
+/--
+The expected proof states of generated Lean code are at the end of a theorem's first line, after an
+example's {lit}`by`, and at the start and end of each tactic. Before the closing tactic, the proof
+state's one goal is the statement, and after it the proof state has no goals. A theorem without a
+tactic has no expected proof states.
+-/
+@[test]
+def proofStatesExpected : Test := do
+  let text := concretizeDocument manualProfile proofDoc
+  let lines := (text.split '\n').toArray
+  let before (pos : Lsp.Position) : String :=
+    ((lines[pos.line]?.map (·.copy)).getD "" |>.take pos.character).copy
+  let statement := #["⊢ 1 + 2 = 3"]
+  let example_ := #["⊢ 1 < 4"]
+  assertBEq #[
+      ("  theorem oak_1 : 1 + 2 = 3 := by", statement), ("    ", statement),
+      ("    sleep 5", statement), ("    ", statement), ("    decide", #[]),
+      ("  example : 1 < 4 := by", example_), ("  example : 1 < 4 := by ", example_),
+      ("  example : 1 < 4 := by decide", #[])]
+    ((expectedProofStates manualProfile proofDoc).map fun e => (before e.position, e.goals))
+
+/--
+The language server check accepts a proof state, an answer of {lit}`$/lean/plainGoal`, only when it
+has exactly the expected goals, in order.
+-/
+@[test]
+def proofStateAnswersJudged : Test := do
+  let judge (goals : Array String) :=
+    proofStateProblem? #["⊢ 1 + 2 = 3"] (Json.mkObj [("goals", toJson goals), ("rendered", "")])
+  result "the goal" do assertBEq none (judge #["⊢ 1 + 2 = 3"])
+  result "no goals" do assertTrue (judge #[]).isSome "a missing goal is noticed"
+  result "another target" do
+    assertTrue (judge #["⊢ 2 + 1 = 3"]).isSome "a wrong target is rejected"
+  result "a hypothesis" do
+    assertTrue (judge #["h : 1 = 1\n⊢ 1 + 2 = 3"]).isSome "an extra hypothesis is rejected"
+  result "an extra goal" do
+    assertTrue (judge #["⊢ 1 + 2 = 3", "⊢ 1 + 2 = 3"]).isSome "an extra goal is rejected"
+  result "no proof state" do
+    assertTrue (proofStateProblem? #["⊢ 1 + 2 = 3"] .null).isSome "a null answer is rejected"
+
+/--
+The language server check fails at the proof states of a proof when the server's proof states there
+are wrong. The open text is {name}`proofDoc` with the statement {lit}`1 + 2 = 3`, and the surface
+document has {lit}`2 + 1 = 3`, so the check fails at the four positions before the first theorem's
+goal is closed.
+-/
+@[test]
+def languageServerCheckFailsAtProofStates : Test := do
+  if ← skipped then return
+  let text := concretizeDocument manualProfile proofDoc
+  let path := scratchDir "." "lsp-checks" / "proof-states.lean"
+  let (report, _) ← withServer "." #[] fun server => do
+    let doc ← server.openDoc path text
+    doc.wait
+    checkOpenDoc doc manualProfile (proofDoc "2 + 1 = 3") text "proof states"
+  let expected := expectedProofStates manualProfile (proofDoc "2 + 1 = 3")
+  let some first := expected[0]? | failHere "the first theorem has expected proof states"
+  assertContains s!"FAIL proof state at {showPos first.position}: expected #[\"⊢ 2 + 1 = 3\"], \
+    got #[\"⊢ 1 + 2 = 3\"]" report
+  assertBEq 4 ((report.splitOn "FAIL proof state").length - 1)
+
+/--
+When a generated document is opened, the language server's document symbols, folding ranges, go to
+definition, highlights, hovers, semantic tokens and proof states agree with its surface document,
+and the answers that the checks allow match {name}`lspChecksGolden`. In prior versions of Verso,
+highlighting at a use of a link or footnote gave only that use.
 -/
 @[test]
 def languageServerAgreesWithSurfaceDoc : Test := do
@@ -1188,14 +1504,46 @@ def languageServerAgreesWithSurfaceDoc : Test := do
     let name := s!"{profileName}-{seed}-{blocks}"
     result name do
       let some p := profile? profileName | failHere s!"unknown genre profile {profileName}"
-      let script :=
-        generateScript p { sizes := { topLevelBlocks := blocks, parts := blocks / 5 } } seed 0
+      let params : Params := { sizes := { topLevelBlocks := blocks, parts := blocks / 5 } }
+      let script := (generateScript p params seed 0).script
       let doc := scratchDir "." "lsp-checks" / s!"{name}.lean"
       let (text, ok) ← checkAnswers "." doc p script.base name
       report.modify (· ++ text)
       unless ok do
         fail "a check of the language server's answers failed" (detail? := some text)
   goldenFile lspChecksGolden (← report.get)
+
+/--
+{name}`linkedDoc` with its second use relabeled to a link that is defined after the other blocks, so
+that both texts have the same ranges for {lit}`trees`.
+-/
+def relabeledDoc : Part :=
+  part "Forest" [.para #[.text "Trees grow ", .link #[.text "slowly"] (.ref "trees"), .text "."],
+    .linkDef "trees" "https://example.com/trees",
+    .para #[.text "Roots ", .link #[.text "drink"] (.ref "roots"), .text "."],
+    .linkDef "roots" "https://example.com/roots"]
+
+/--
+The language server check fails at the uses of a link when the server's answers there are wrong. The
+open text is {name}`relabeledDoc` and the surface document is {name}`linkedDoc`, so go to definition
+at the second use finds another definition, and highlighting at the first use misses the second.
+-/
+@[test]
+def languageServerCheckFailsAtUses : Test := do
+  if ← skipped then return
+  let #[{ definition, uses := #[before, after], .. }] := labelRanges minimalProfile linkedDoc
+    | failHere "the document has one label with two uses"
+  let some trees := (labelRanges minimalProfile relabeledDoc).find? (·.label == "trees")
+    | failHere "the relabeled document defines trees"
+  assertBEq (definition, #[before]) (trees.definition, trees.uses)
+  let text := concretizeDocument minimalProfile relabeledDoc
+  let path := scratchDir "." "lsp-checks" / "relabeled.lean"
+  let (report, _) ← withServer "." #[] fun server => do
+    let doc ← server.openDoc path text
+    doc.wait
+    checkOpenDoc doc minimalProfile linkedDoc text "relabeled"
+  assertContains s!"FAIL go to definition at the use of trees at {showRange after}:" report
+  assertContains s!"FAIL highlight at the use of trees at {showRange before}:" report
 
 /--
 info: 'VersoGen.Edit.replayDoc_eq_of_editPassWith' depends on axioms: [propext,

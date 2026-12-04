@@ -5,6 +5,7 @@ Author: David Thrane Christiansen
 -/
 module
 public import VersoGen.Edit.Basic
+import VersoGen.Doc.Zipper.Lemmas
 
 set_option doc.verso true
 
@@ -26,7 +27,7 @@ open VersoGen.Doc VersoGen.Doc.SurfaceDoc VersoGen.Genre VersoGen.Random
 open Lean
 
 /-- An edit, with the place of its node relative to the previous edit. -/
-public structure RecordedEdit where
+public structure RecordedEdit (ι : Type) where
   /--
   The number of nodes that the traversal moves forward in document order, one
   {name}`Zipper.next?` at a time, to reach the node where the edit is made. The traversal starts at
@@ -34,24 +35,29 @@ public structure RecordedEdit where
   moves that many nodes forward and then makes the edit.
   -/
   steps : Nat
-  edit : Edit
+  edit : Edit ι
 deriving ToJson, FromJson, BEq, Repr, Inhabited
 
-/--
-The result of an edit pass: the zipper where it ends, the edits it made, and the state of its
-choices.
--/
-public abbrev PassResult (σ : Type) := (Zipper × List RecordedEdit) × σ
+/-- The result of an edit pass. -/
+public structure PassResult (ι σ : Type) where
+  /-- The zipper where the pass ends. -/
+  zipper : Zipper ι
+  /-- The edits made by the pass. -/
+  edits : List (RecordedEdit ι)
+  /-- The state of the pass's choices. -/
+  state : σ
+  /-- Whether the pass ran out of fuel before the end of the document. -/
+  outOfFuel : Bool
 
 /--
 Continues an edit pass from the node after {name}`z` with {name}`pass`. Without a next node, the
 pass ends at {name}`z`.
 -/
-def continuePass (pass : Zipper → Nat → String.Pos.Raw → σ → PassResult σ) (z : Zipper)
-    (steps : Nat) (earliestAllowedChange : String.Pos.Raw) (s : σ) : PassResult σ :=
+def continuePass (pass : Zipper ι → Nat → String.Pos.Raw → σ → PassResult ι σ) (z : Zipper ι)
+    (steps : Nat) (earliestAllowedChange : String.Pos.Raw) (s : σ) : PassResult ι σ :=
   match z.next? with
   | some z' => pass z' (steps + 1) earliestAllowedChange s
-  | none => ((z, []), s)
+  | none => { zipper := z, edits := [], state := s, outOfFuel := false }
 
 /--
 Makes an edit pass from a zipper. The edits are chosen by {name}`choose`.
@@ -62,32 +68,31 @@ zipper, and it may edit there again. Without an edit, it moves to the next node.
 the number of nodes that it has moved forward since the previous edit, and
 {name}`earliestAllowedChange` is what {name}`changeStart` gives for the surface documents before and
 after the previous edit. The pass visits at most {name}`fuel` nodes, counting a node again after
-each edit there. It returns the zipper where it ends and the edits it made.
+each edit there. It returns the zipper where it ends and its edits, also when it runs out of fuel.
 -/
-public def editPassWith (changeStart : Part → Part → String.Pos.Raw)
-    (choose : Zipper → String.Pos.Raw → σ → Option Edit × σ) :
-    (fuel : Nat) → Zipper → (steps : Nat) → (earliestAllowedChange : String.Pos.Raw) → σ →
-      PassResult σ
-  | 0, z, _, _, s => ((z, []), s)
+public def editPassWith (changeStart : Part ι → Part ι → String.Pos.Raw)
+    (choose : Zipper ι → String.Pos.Raw → σ → Option (Edit ι) × σ) :
+    (fuel : Nat) → Zipper ι → (steps : Nat) → (earliestAllowedChange : String.Pos.Raw) → σ →
+      PassResult ι σ
+  | 0, z, _, _, s => { zipper := z, edits := [], state := s, outOfFuel := true }
   | fuel + 1, z, steps, earliestAllowedChange, s =>
     let (e?, s) := choose z earliestAllowedChange s
     match e?.bind fun e => (e.apply z).map (e, ·) with
     | some (e, z') =>
-      let ((zF, es), s) :=
-        editPassWith changeStart choose fuel z' 0 (changeStart z.root z'.root) s
-      ((zF, ⟨steps, e⟩ :: es), s)
+      let r := editPassWith changeStart choose fuel z' 0 (changeStart z.root z'.root) s
+      { r with edits := ⟨steps, e⟩ :: r.edits }
     | none => continuePass (editPassWith changeStart choose fuel) z steps earliestAllowedChange s
 
 /--
 The fuel of a traversal of the surface document {name}`doc` and of the edit generator's pass on it:
 ten times the document's nodes and 100 more node visits.
 -/
-def visitLimit (doc : Part) : Nat := 10 * doc.nodeCount + 100
+public def visitLimit (doc : Part ι) : Nat := 10 * doc.nodeCount + 100
 
 /-- The number of nodes at or after the focus in document order. -/
-def nodesAhead (z : Zipper) : Nat := go (visitLimit z.root) z 1
+def nodesAhead (z : Zipper ι) : Nat := go (visitLimit z.root) z 1
 where
-  go : Nat → Zipper → Nat → Nat
+  go : Nat → Zipper ι → Nat → Nat
     | 0, _, n => n
     | fuel + 1, z, n =>
       match z.next? with
@@ -112,8 +117,9 @@ with the probability of the edits still wanted divided by the nodes still ahead,
 {name}`w`. The edit at a chosen focus is the one given by {name}`pickEdit`, and a chosen focus
 without an edit that fits gets none. The node where an edit leaves the zipper counts as visited.
 -/
-def chooseEdit (p : GenreProfile) (params : Params) (z : Zipper)
-    (earliestAllowedChange : String.Pos.Raw) (w : Wanted) : LoremGen (Option Edit × Wanted) := do
+def chooseEdit (p : GenreProfile) (params : Params) (z : Zipper NodeId)
+    (earliestAllowedChange : String.Pos.Raw) (w : Wanted) :
+    LoremGen (Option (Edit NodeId) × Wanted) := do
   if w.afterEdit then return (none, { w with afterEdit := false })
   let moveOn := { w with ahead := w.ahead - 1 }
   if w.edits == 0 then return (none, moveOn)
@@ -127,16 +133,17 @@ The edit generator's pass, whose choices come from {name}`chooseEdit`. The state
 what the pass still has to do and the state of the generated text and of the random source.
 -/
 def editPass (p : GenreProfile) (params : Params) :
-    (fuel : Nat) → Zipper → (steps : Nat) → (earliestAllowedChange : String.Pos.Raw) →
-      Wanted × LoremState × StdGen → PassResult (Wanted × LoremState × StdGen) :=
+    (fuel : Nat) → Zipper NodeId → (steps : Nat) → (earliestAllowedChange : String.Pos.Raw) →
+      Wanted × LoremState × StdGen → PassResult NodeId (Wanted × LoremState × StdGen) :=
   editPassWith (firstChange p) fun z earliestAllowedChange (w, s) =>
     match (chooseEdit p params z earliestAllowedChange w).runFrom s with
     | .ok ((e?, w'), s') => (e?, (w', s'))
     | .error _ => (none, (w, s))
 
 /--
-Generates edits of a surface document, giving the edited surface document and the edits. There are
-at most {name}`edits` edits, and exactly {name}`edits` unless the document runs out of nodes that
+Generates edits of a surface document, giving the edited surface document, the edits, and the
+number of node visits after which the edit pass ran out of fuel, or {name}`none` if it didn't. There
+are at most {name}`edits` edits, and exactly {name}`edits` unless the document runs out of nodes that
 take an edit.
 
 The edits are in document order, and their places are spread uniformly over the document's nodes.
@@ -144,126 +151,65 @@ The pass visits each node once and edits it with the probability of the edits st
 by the nodes still ahead. After an edit, the nodes ahead are those of the edited document. A node
 without an edit that fits leaves its edit to the nodes after it.
 -/
-public def generateEdits (p : GenreProfile) (params : Params) (edits : Nat) (doc : Part) :
-    LoremGen (Part × List RecordedEdit) :=
+public def generateEdits (p : GenreProfile) (params : Params) (edits : Nat)
+    (doc : Part NodeId) : LoremGen (Part NodeId × List (RecordedEdit NodeId) × Option Nat) :=
   LoremGen.ofStateFn fun s =>
     let wanted : Wanted := { edits, ahead := nodesAhead (.start doc) }
-    let ((z, es), (_, s)) := editPass p params (visitLimit doc) (.start doc) 0 0 (wanted, s)
-    ((z.root, es), s)
+    let r := editPass p params (visitLimit doc) (.start doc) 0 0 (wanted, s)
+    ((r.zipper.root, r.edits, if r.outOfFuel then some (visitLimit doc) else none), r.state.2)
 
 /-- Replays recorded edits from a zipper, giving the zipper after the last edit. -/
-def replayZipper : Zipper → List RecordedEdit → Option Zipper
+def replayZipper : Zipper ι → List (RecordedEdit ι) → Option (Zipper ι)
   | z, [] => some z
   | z, ⟨steps, e⟩ :: es => do
     let z ← z.nextN steps
     let z ← e.apply z
     replayZipper z es
 
-/-- Replaying no edits stays at the zipper. -/
-theorem replayZipper_nil {z : Zipper} : replayZipper z [] = some z :=
-  rfl
-
-/--
-Replaying edits moves forward by the first edit's steps, makes the edit and replays the rest.
--/
-theorem replayZipper_cons {z : Zipper} {e : RecordedEdit} {es : List RecordedEdit} :
-    replayZipper z (e :: es) =
-      (z.nextN e.steps).bind fun z => (e.edit.apply z).bind (replayZipper · es) :=
-  rfl
-
-public def replayDoc (doc : Part) (es : List RecordedEdit) : Option Part :=
+public def replayDoc (doc : Part ι) (es : List (RecordedEdit ι)) : Option (Part ι) :=
   (replayZipper (.start doc) es).map Zipper.root
-
-/--
-{name}`pass` replays: when it starts at {lit}`z`, which is {lit}`steps` nodes after {lit}`z₀` in
-document order, replaying its recorded edits from {lit}`z₀` gives the surface document where it
-ends.
--/
-def ReplaysFrom (pass : Zipper → Nat → String.Pos.Raw → σ → PassResult σ) : Prop :=
-  ∀ {z z₀ zF : Zipper} {steps : Nat} {earliestAllowedChange : String.Pos.Raw} {s s' : σ}
-    {es : List RecordedEdit}, z₀.nextN steps = some z →
-    pass z steps earliestAllowedChange s = ((zF, es), s') →
-    (replayZipper z₀ es).map Zipper.root = some zF.root
-
-/-- Continuing a pass that replays with {name}`continuePass` also replays. -/
-theorem continuePass_replaysFrom {pass} (hpass : ReplaysFrom pass)
-    {z z₀ zF : Zipper} {steps : Nat} {earliestAllowedChange : String.Pos.Raw} {s s' : σ}
-    {es : List RecordedEdit} (hz : z₀.nextN steps = some z)
-    (h : continuePass pass z steps earliestAllowedChange s = ((zF, es), s')) :
-    (replayZipper z₀ es).map Zipper.root = some zF.root := by
-  simp only [continuePass] at h
-  split at h
-  · next z' hnext =>
-    exact hpass (by rw [Zipper.nextN_succ, hz, Option.bind_some, hnext]) h
-  · simp only [Prod.mk.injEq] at h
-    obtain ⟨⟨rfl, rfl⟩, -⟩ := h
-    rw [replayZipper_nil, Option.map_some, Zipper.root_eq_of_nextN_eq_some hz]
-
-/-- Edit passes replay, whatever their choices and their fuel. -/
-theorem editPassWith_replaysFrom (changeStart : Part → Part → String.Pos.Raw)
-    (choose : Zipper → String.Pos.Raw → σ → Option Edit × σ) (fuel : Nat) :
-    ReplaysFrom (editPassWith changeStart choose fuel) := by
-  induction fuel with
-  | zero =>
-    intro z z₀ zF steps earliestAllowedChange s s' es hz h
-    simp only [editPassWith, Prod.mk.injEq] at h
-    obtain ⟨⟨rfl, rfl⟩, -⟩ := h
-    rw [replayZipper_nil, Option.map_some, Zipper.root_eq_of_nextN_eq_some hz]
-  | succ fuel ih =>
-    intro z z₀ zF steps earliestAllowedChange s s' es hz h
-    simp only [editPassWith] at h
-    split at h
-    · next e z' hedit =>
-      simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.mk.injEq] at hedit
-      obtain ⟨e₀, -, z'', happ, rfl, rfl⟩ := hedit
-      generalize hrest : editPassWith changeStart choose fuel z'' 0 _ _ = r at h
-      obtain ⟨⟨zF', es'⟩, s''⟩ := r
-      simp only [Prod.mk.injEq] at h
-      obtain ⟨⟨rfl, rfl⟩, -⟩ := h
-      rw [replayZipper_cons, hz, Option.bind_some, happ, Option.bind_some]
-      exact ih (z₀ := z'') rfl hrest
-    · exact continuePass_replaysFrom ih hz h
-
-/--
-Replaying the recorded edits of an edit pass from the start of a surface document gives the surface
-document where the pass ends. The edit generator and the construction of documents are such passes.
--/
-public theorem replayDoc_eq_of_editPassWith (changeStart : Part → Part → String.Pos.Raw)
-    (choose : Zipper → String.Pos.Raw → σ → Option Edit × σ) (fuel : Nat) (doc : Part) (s s' : σ)
-    (zF : Zipper) (es : List RecordedEdit)
-    (h : editPassWith changeStart choose fuel (.start doc) 0 0 s = ((zF, es), s')) :
-    replayDoc doc es = some zF.root :=
-  editPassWith_replaysFrom changeStart choose fuel rfl h
 
 /-! # Edits at Paths -/
 
 /-- An edit at the node at a path of child indices from the root part. -/
-public structure PathEdit where
+public structure PathEdit (ι : Type) where
   path : List Nat
-  edit : Edit
+  edit : Edit ι
 deriving ToJson, FromJson, BEq, Repr, Inhabited
+
+public abbrev Unidentified.PathEdit := Edit.PathEdit Unit
+
+@[match_pattern] public abbrev Unidentified.PathEdit.mk (path : List Nat)
+    (edit : Unidentified.Edit) : Unidentified.PathEdit :=
+  Edit.PathEdit.mk path edit
 
 /--
 Records edits at paths in document order, as the edit generator would. Each path refers to the
 surface document as the previous edits left it and must be at or after the previous edit's node.
 -/
-public def recordAtPath (p : GenreProfile) (doc : Part) (edits : List PathEdit) :
-    Except String (List RecordedEdit) :=
+public def recordAtPath [Repr ι] (p : GenreProfile) (doc : Part ι) (edits : List (PathEdit ι)) :
+    Except String (List (RecordedEdit ι)) :=
   go (.start doc) edits []
 where
   /--
   The number of nodes from {name}`z` to the node at {name}`path` in document order, added to the
   count so far, and the zipper at that node.
   -/
-  stepsTo (z : Zipper) (path : List Nat) : Nat → Nat → Option (Nat × Zipper)
-    | 0, _ => none
-    | fuel + 1, n =>
-      if z.indexPath == path then some (n, z)
-      else z.next? >>= fun z' => stepsTo z' path fuel (n + 1)
-  go (z : Zipper) : List PathEdit → List RecordedEdit → Except String (List RecordedEdit)
+  stepsTo (z : Zipper ι) (path : List Nat) (n : Nat) : Option (Nat × Zipper ι) :=
+    if z.indexPath == path then some (n, z)
+    else
+      match h : z.next? with
+      | some z' => stepsTo z' path (n + 1)
+      | none => none
+  termination_by z.rest.length
+  decreasing_by
+    obtain ⟨pre, hpre⟩ := Zipper.exists_rest_eq_of_next?_eq_some h
+    grind [List.length_append, List.length_cons]
+  go (z : Zipper ι) :
+      List (PathEdit ι) → List (RecordedEdit ι) → Except String (List (RecordedEdit ι))
     | [], acc => .ok acc.reverse
     | ⟨path, e⟩ :: rest, acc =>
-      match stepsTo z path (visitLimit z.root) 0 with
+      match stepsTo z path 0 with
       | none => .error s!"no node at {path} after the previous edit"
       | some (n, z) =>
         match applyEdit p e z with

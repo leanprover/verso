@@ -169,6 +169,15 @@ lean_exe «verso-internal-edit-scripts» where
   -- What generated documents import, so that the language servers' file workers find it built
   needs := #[`+VersoGen.Genre.Test:leanArts, `@/VersoManual:shared]
 
+-- The fuzzer, which replays generated edit scripts in the language server and checks the server's
+-- reuse and its results against cold elaborations. It runs from the repository root. See the
+-- README in `src/verso-fuzz` for more details.
+lean_exe «verso-internal-fuzz» where
+  srcDir := "src/verso-fuzz"
+  root := `FuzzMain
+  -- What generated documents import, so that the language servers' file workers find it built
+  needs := #[`+VersoGen.Genre.Test:leanArts, `@/VersoManual:shared]
+
 -- URL parser test cases from web-platform-tests, which a test module embeds when it is elaborated.
 input_dir wptUrlTests where
   text := true

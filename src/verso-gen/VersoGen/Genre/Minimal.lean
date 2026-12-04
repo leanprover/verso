@@ -25,7 +25,12 @@ def plainContent : CodeBlockContent where
   edits _ lines := [
     do
       let start := (← Gen.choose Nat 0 lines.size (Nat.zero_le _)).val
-      return some { label := "insert line", start, count := 0, lines := #[← textLine] },
+      return some {
+        label := "insert line",
+        start,
+        count := 0,
+        lines := #[Unidentified.Line.mk (← textLine)]
+      },
     do
       if h : 1 < lines.size then
         let start := (← Gen.chooseNatLt 0 lines.size (by grind)).val
@@ -34,7 +39,12 @@ def plainContent : CodeBlockContent where
     do
       if h : 0 < lines.size then
         let start := (← Gen.chooseNatLt 0 lines.size h).val
-        return some { label := "change line", start, count := 1, lines := #[← textLine] }
+        return some {
+          label := "change line",
+          start,
+          count := 1,
+          lines := #[Unidentified.Line.mk (← textLine)]
+        }
       else return none
   ]
 

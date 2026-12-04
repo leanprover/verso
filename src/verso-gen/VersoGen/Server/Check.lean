@@ -75,11 +75,11 @@ def DocSymbol.rangeProblems : DocSymbol → Array String
 /-- A position as {lit}`line:character`, counted from 0. -/
 def showPos (p : Lsp.Position) : String := s!"{p.line}:{p.character}"
 
-/-- A range as {lit}`line:character-line:character`, counted from 0. -/
-def showRange (r : Lsp.Range) : String := s!"{showPos r.start}-{showPos r.«end»}"
+/-- A range as {lit}`line:character...line:character`, counted from 0. -/
+def showRange (r : Lsp.Range) : String := s!"{showPos r.start}...{showPos r.«end»}"
 
 /-- The position of the second character of a range in a text. -/
-def secondCharacter (fileMap : FileMap) (r : Lsp.Range) : Lsp.Position :=
+public def secondCharacter (fileMap : FileMap) (r : Lsp.Range) : Lsp.Position :=
   fileMap.utf8PosToLspPos ((fileMap.lspPosToUtf8Pos r.start).next fileMap.source)
 
 /-- A number between {name}`lo` and {name}`hi`, or {name}`lo` if {name}`hi` is smaller. -/
@@ -99,9 +99,9 @@ def indexFrom (lo size : Nat) (h : lo < size) : Plausible.Gen (Fin size) := do
 Positions at the starts of at most {name}`count` words in the lines from {name}`first`, chosen at
 random.
 
-There are no positions when no line is at or after {name}`first`.
+The array is empty when no line is at or after {name}`first`.
 -/
-def wordStarts (fileMap : FileMap) (lines : Array String.Slice) (first count : Nat) :
+public def wordStarts (fileMap : FileMap) (lines : Array String.Slice) (first count : Nat) :
     Plausible.Gen (Array Lsp.Position) := do
   if h : first < lines.size then
     let mut out := #[]
@@ -153,6 +153,46 @@ def sameRanges (a b : Array Lsp.Range) : Bool :=
   a.all b.contains && b.all a.contains && a.size == b.size
 
 /--
+What is wrong with the answer {name}`j` to a {lit}`textDocument/documentHighlight` request that
+should mark exactly the ranges {name}`expected`, in any order, or {name}`none` if it marks them.
+-/
+def highlightProblem? (expected : Array Lsp.Range) (j : Json) : Option String :=
+  let got := highlightRanges j
+  if sameRanges got expected then none
+  else some s!"expected {expected.map showRange}, got {got.map showRange}"
+
+/--
+What is wrong with the answer {name}`j` to a {lit}`textDocument/definition` request that should give
+exactly the range {name}`definition` of the document {name}`uri`, as its target range and its
+selection range, or {name}`none` if it gives it.
+-/
+def definitionProblem? (uri : DocumentUri) (definition : Lsp.Range) (j : Json) : Option String :=
+  match fromJson? (α := Array LocationLink) j with
+  | .ok links =>
+    let target (l : LocationLink) := (l.targetUri, l.targetRange, l.targetSelectionRange)
+    if links.map target == #[(uri, definition, definition)] then none
+    else
+      let showLink (l : LocationLink) :=
+        let ranges :=
+          if l.targetSelectionRange == l.targetRange then showRange l.targetRange
+          else s!"{showRange l.targetRange} selecting {showRange l.targetSelectionRange}"
+        if l.targetUri == uri then ranges else s!"{ranges} in {l.targetUri}"
+      some s!"expected {showRange definition}, got {links.map showLink}"
+  | .error _ => some s!"expected {showRange definition}, got {j.compress}"
+
+/--
+What is wrong with the proof state {name}`j`, an answer to {lit}`$/lean/plainGoal`, that should
+have exactly the goals {name}`expected`, or {name}`none` if it has them.
+-/
+def proofStateProblem? (expected : Array String) (j : Json) : Option String :=
+  let showGoals (goals : Array String) := goals.map (·.quote)
+  match j.getObjValAs? (Array String) "goals" with
+  | .ok goals =>
+    if goals == expected then none
+    else some s!"expected {showGoals expected}, got {showGoals goals}"
+  | .error _ => some s!"expected {showGoals expected}, got {j.compress}"
+
+/--
 The data of a response to a {lit}`textDocument/semanticTokens/range` request, five numbers for each
 token. A {lit}`null` response has no tokens. Any other response that doesn't decode as
 {name}`SemanticTokens`, or whose data length isn't a multiple of five, is an error that gives the
@@ -191,17 +231,20 @@ check passed. Each check that fails gives a line of the report that starts with 
   in its symbol's range.
 * Folding ranges: the ranges are exactly those that the surface document gives, none lies outside
   the document, and no two ranges cross.
-* Links and footnotes: highlighting at a definition gives the definition and every use. The report
-  records each distinct answer that go to definition and highlighting give at a use.
+* Links and footnotes: highlighting at a definition or a use gives the definition and every use, and
+  go to definition at a use gives the definition.
 * Hover: at 20 word starts chosen from a seed that is the hash of {name}`name`, no request fails and
   every range lies in the document.
+* Proof states: at each position given by {name}`expectedProofStates`, {lit}`$/lean/plainGoal`
+  gives a proof state with exactly the expected goals.
 * Semantic tokens: for 5 line ranges chosen from the next seed, every response decodes as
   {name}`semanticTokenData` requires, and every token lies in the document and in the requested
   range. The report says whether some tokens start where the previous one starts.
-Besides the failures, the report records only these answers, with no positions or counts.
+Besides the failures, the report records only whether some tokens start where the previous one
+starts. Each request runs in {name}`guard`.
 -/
-def checkOpenDoc (doc : OpenDoc) (p : GenreProfile) (surfaceDoc : Part) (text name : String) :
-    Ipc.IpcM (String × Bool) := do
+public def checkOpenDoc (doc : OpenDoc) (p : GenreProfile) (surfaceDoc : Part ι)
+    (text name : String) (guard : Guard := fun act => act) : ClientM (String × Bool) := do
   let server := doc.server
   let lines := (text.split '\n').toArray
   let fileMap := FileMap.ofString text
@@ -213,8 +256,8 @@ def checkOpenDoc (doc : OpenDoc) (p : GenreProfile) (surfaceDoc : Part) (text na
     say s!"  FAIL {msg}"
   -- Document symbols
   let textDocument : TextDocumentIdentifier := { uri := doc.uri }
-  match ← server.request? "textDocument/documentSymbol" ({ textDocument } : DocumentSymbolParams)
-    with
+  let symbolParams : DocumentSymbolParams := { textDocument }
+  match ← guard <| server.request? "textDocument/documentSymbol" symbolParams with
   | .error e => fail s!"document symbols: {e}"
   | .ok (.arr xs) =>
     match xs.mapM DocSymbol.ofJson with
@@ -229,7 +272,8 @@ def checkOpenDoc (doc : OpenDoc) (p : GenreProfile) (surfaceDoc : Part) (text na
       for pr in problems do fail s!"document symbols: {pr}"
   | .ok _ => fail "document symbols: not an array"
   -- Folding ranges
-  match ← server.request? "textDocument/foldingRange" ({ textDocument } : FoldingRangeParams) with
+  let foldingParams : FoldingRangeParams := { textDocument }
+  match ← guard <| server.request? "textDocument/foldingRange" foldingParams with
   | .error e => fail s!"folding ranges: {e}"
   | .ok j =>
     let actual : Array (Option String × Nat × Nat) := match j with
@@ -254,61 +298,53 @@ def checkOpenDoc (doc : OpenDoc) (p : GenreProfile) (surfaceDoc : Part) (text na
     unless crossing.isEmpty do
       fail s!"folding ranges cross: {crossing.map fun (a, b) => (showF a, showF b)}"
   -- Links and footnotes
-  let mut atUses := #[]
   for r in labelRanges p surfaceDoc do
+    let all := #[r.definition] ++ r.uses
     let params : DocumentHighlightParams :=
       { textDocument, position := secondCharacter fileMap r.definition }
-    match ← server.request? "textDocument/documentHighlight" params with
-    | .error e => fail s!"highlight at the definition of {r.label}: {e}"
-    | .ok j =>
-      let expected := #[r.definition] ++ r.uses
-      unless sameRanges (highlightRanges j) expected do
-        fail s!"highlight at the definition of {r.label}: expected {expected.map showRange}, \
-          got {(highlightRanges j).map showRange}"
+    let atDef := s!"highlight at the definition of {r.label}"
+    match ← guard <| server.request? "textDocument/documentHighlight" params with
+    | .error e => fail s!"{atDef}: {e}"
+    | .ok j => if let some pr := highlightProblem? all j then fail s!"{atDef}: {pr}"
     for u in r.uses do
-      let atUse := secondCharacter fileMap u
-      let params : TextDocumentPositionParams := { textDocument, position := atUse }
-      let goto ← match ← server.request? "textDocument/definition" params with
-        | .error e => pure s!"fails: {e}"
-        | .ok (.arr xs) =>
-          let here := xs.filter fun x =>
-            (x.getObjValAs? String "targetUri").toOption == some doc.uri
-          let targets := here.filterMap fun x => (x.getObjValAs? Lsp.Range "targetRange").toOption
-          if targets.isEmpty then pure "finds nothing in this document"
-          else if targets.all (· == r.definition) then pure "finds the definition"
-          else pure "finds other ranges"
-        | .ok _ => pure "finds nothing in this document"
-      let params : DocumentHighlightParams := { textDocument, position := atUse }
-      let hl ← match ← server.request? "textDocument/documentHighlight" params with
-        | .error e => pure s!"fails: {e}"
-        | .ok j =>
-          let got := highlightRanges j
-          if sameRanges got #[u] then pure "only this use"
-          else if sameRanges got (#[r.definition] ++ r.uses) then
-            pure "the definition and all uses"
-          else pure "other ranges"
-      let atUse := s!"  at a use: go to definition {goto}; highlight {hl}"
-      unless atUses.contains atUse do atUses := atUses.push atUse
-  for atUse in atUses do say atUse
+      let position := secondCharacter fileMap u
+      let atUse := s!"at the use of {r.label} at {showRange u}"
+      let params : TextDocumentPositionParams := { textDocument, position }
+      match ← guard <| server.request? "textDocument/definition" params with
+      | .error e => fail s!"go to definition {atUse}: {e}"
+      | .ok j =>
+        if let some pr := definitionProblem? doc.uri r.definition j then
+          fail s!"go to definition {atUse}: {pr}"
+      let params : DocumentHighlightParams := { textDocument, position }
+      match ← guard <| server.request? "textDocument/documentHighlight" params with
+      | .error e => fail s!"highlight {atUse}: {e}"
+      | .ok j => if let some pr := highlightProblem? all j then fail s!"highlight {atUse}: {pr}"
   -- Hover
   -- The body starts at the first line range after that of the `#doc` line.
   let bodyStart := ((layout p surfaceDoc)[1]?.map (·.first)).getD lines.size
   let seed := (hash name).toNat
   let positions := runWithSeed (wordStarts fileMap lines bodyStart 20) seed
   for pos in positions do
-    match ← server.request? "textDocument/hover" ({ textDocument, position := pos } : HoverParams)
-      with
+    let hoverParams : HoverParams := { textDocument, position := pos }
+    match ← guard <| server.request? "textDocument/hover" hoverParams with
     | .error e => fail s!"hover at {showPos pos}: {e}"
     | .ok .null => pure ()
     | .ok j =>
       if let .ok r := j.getObjValAs? Lsp.Range "range" then
         unless inText fileMap lines r do
           fail s!"hover at {showPos pos}: range {showRange r} outside the document"
+  -- Proof states
+  for expected in expectedProofStates p surfaceDoc do
+    let params : PlainGoalParams := { textDocument, position := expected.position }
+    let atPos := s!"proof state at {showPos expected.position}"
+    match ← guard <| server.request? "$/lean/plainGoal" params with
+    | .error e => fail s!"{atPos}: {e}"
+    | .ok j => if let some pr := proofStateProblem? expected.goals j then fail s!"{atPos}: {pr}"
   -- Semantic tokens
   let mut sameStart := false
   for range in runWithSeed (lineRanges lines bodyStart) (seed + 1) do
     let params : SemanticTokensRangeParams := { textDocument, range }
-    match ← server.request? "textDocument/semanticTokens/range" params with
+    match ← guard <| server.request? "textDocument/semanticTokens/range" params with
     | .error e => fail s!"semantic tokens: {showRange range}: {e}"
     | .ok j =>
       match semanticTokenData j with
@@ -341,7 +377,7 @@ server runs in the Lake workspace at {name}`root`. The result is a report and wh
 passed. {name}`name` identifies the document in the report and determines the positions of the hover
 and semantic token requests.
 -/
-public def checkAnswers (root path : System.FilePath) (p : GenreProfile) (surfaceDoc : Part)
+public def checkAnswers (root path : System.FilePath) (p : GenreProfile) (surfaceDoc : Part ι)
     (name : String) : IO (String × Bool) :=
   withServer root #[] fun server => do
     let text := concretizeDocument p surfaceDoc
