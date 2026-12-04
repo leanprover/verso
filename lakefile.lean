@@ -144,6 +144,31 @@ lean_exe «verso-literate-plan» where
   srcDir := "src/verso-literate-plan"
   supportInterpreter := true
 
+-- The generator of documents and edit scripts and a client of the language server, which the tests
+-- and the reuse benchmark use.
+@[default_target]
+lean_lib VersoGen where
+  srcDir := "src/verso-gen"
+  roots := #[`VersoGen]
+
+-- The reuse benchmark, which replays edit scripts in the language server and reports the server's
+-- reuse. Its `record` command writes the reuse report of each edit script in `bench/reuse/corpus`
+-- to `bench/reuse/expected`. It runs from the repository root.
+lean_exe «verso-internal-reuse-bench» where
+  srcDir := "bench/reuse"
+  root := `InteractiveBench
+  -- What generated documents import, so that the language servers' file workers find it built
+  needs := #[`+VersoGen.Genre.Test:leanArts, `@/VersoManual:shared]
+
+-- The tool that generates the reuse benchmark's edit scripts and writes their documents as Lean
+-- files. Its `regenerate` command generates the corpus again and records its results, replaying
+-- the scripts in the language server.
+lean_exe «verso-internal-edit-scripts» where
+  srcDir := "bench/reuse"
+  root := `EditScripts
+  -- What generated documents import, so that the language servers' file workers find it built
+  needs := #[`+VersoGen.Genre.Test:leanArts, `@/VersoManual:shared]
+
 -- URL parser test cases from web-platform-tests, which a test module embeds when it is elaborated.
 input_dir wptUrlTests where
   text := true
