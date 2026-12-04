@@ -5,6 +5,7 @@ Author: David Thrane Christiansen
 -/
 module
 public import VersoGen.Genre.Basic
+import Lean.DocString.View
 
 set_option doc.verso true
 
@@ -19,12 +20,15 @@ def oneString (args : Array Verso.Doc.Concrete.ArgOutline) : Bool :=
 /-- A line of lorem ipsum text. -/
 private def textLine : LoremGen String := do words (← Gen.choose Nat 3 8 (by decide)).val
 
-/-- Contents that are lines of lorem ipsum text. Any line may be inserted, removed or changed. -/
-def plainContent : CodeBlockContent where
+/--
+Contents of one to four lines, each given by {name}`line`. Any line may be inserted, removed or
+changed.
+-/
+def linesContent (line : LoremGen String) : CodeBlockContent where
   generate _ := do
     let mut out := #[]
     for _ in 0...(← Gen.choose Nat 1 4 (by decide)).val do
-      out := out.push (← textLine)
+      out := out.push (← line)
     return out
   edits _ lines := [
     do
@@ -33,7 +37,7 @@ def plainContent : CodeBlockContent where
         label := "insert line",
         start,
         count := 0,
-        lines := #[Unidentified.Line.mk (← textLine)]
+        lines := #[Unidentified.Line.mk (← line)]
       },
     do
       if h : 1 < lines.size then
@@ -47,10 +51,57 @@ def plainContent : CodeBlockContent where
           label := "change line",
           start,
           count := 1,
-          lines := #[Unidentified.Line.mk (← textLine)]
+          lines := #[Unidentified.Line.mk (← line)]
         }
       else return none
   ]
+
+/-- A word that the code block {lit}`defines` defines and the role {lit}`mention` refers to. -/
+private def definedWord : LoremGen String := Gen.elements ["oak", "elm", "ash", "yew"] (by decide)
+
+/-- A paragraph of a sentence and the role {lit}`mention` for {name}`word`. -/
+private def mentionParagraph (word : String) : LoremGen Unidentified.Block := do
+  return .para #[.text (← sentence), .role "mention" "" #[.code word]]
+
+/-- A code block {lit}`defines` that defines {name}`word` and, sometimes, another word. -/
+private def definesBlock (word : String) : LoremGen Unidentified.Block := do
+  let more ← if ← chance 30 then pure #[Unidentified.Line.mk (← definedWord)] else pure #[]
+  return .code "defines" "" (#[Unidentified.Line.mk word] ++ more)
+
+/--
+The {name}`count` children of the directive {lit}`exhibit`, given a generator of one child.
+
+From two children on, usually a paragraph refers to a word that a later code block {lit}`defines`
+defines. The other children come before, between or after these two. The other arrangements are a
+reference after the definition, and children given only by {name}`child`. Fewer than two children
+are given only by {name}`child`.
+-/
+private def exhibitChildren (count : Nat) (child : LoremGen Unidentified.Block) :
+    LoremGen (Array Unidentified.Block) := do
+  let children (n : Nat) : LoremGen (Array Unidentified.Block) := do
+    let mut out := #[]
+    for _ in 0...n do
+      out := out.push (← child)
+    return out
+  match count with
+  | others + 2 =>
+    match (← Gen.choose Nat 0 9 (by decide)).val with
+    | 2 => children count
+    | k =>
+      let word ← definedWord
+      let (first, second) :=
+        if k < 2 then (definesBlock word, mentionParagraph word)
+        else (mentionParagraph word, definesBlock word)
+      let before := (← Gen.choose Nat 0 others (Nat.zero_le _)).val
+      let between := (← Gen.choose Nat 0 (others - before) (Nat.zero_le _)).val
+      return (← children before) ++ #[← first] ++ (← children between) ++ #[← second] ++
+        (← children (others - before - between))
+  | _ => children count
+
+/-- The priority of a child of {lit}`exhibit`: 1 for a code block {lit}`defines`, else 0. -/
+private def definesFirst (child : Lean.Syntax) : Option Nat :=
+  let defines := (Lean.Doc.CodeBlockView.of ⟨child⟩).any (·.name?.any (·.getId == `defines))
+  some (if defines then 1 else 0)
 
 /-- The minimal genre profile: Verso core with the small genre {lit}`TestGenre`. -/
 public def minimalProfile : GenreProfile where
@@ -64,14 +115,20 @@ public def minimalProfile : GenreProfile where
     { name := "aside", args := quoted Lorem.title, acceptsArgs := oneString,
       contains := [.para, .ul, .ol, .code], mayNest := false },
     { name := "topic", args := quoted Lorem.title, acceptsArgs := oneString,
-      contains := BlockKind.exceptDefinitions }
+      contains := BlockKind.exceptDefinitions },
+    { name := "exhibit", contains := BlockKind.exceptDefinitions, weight := 6,
+      children? := exhibitChildren, priority := definesFirst }
   ]
-  codeBlocks := [{ name := "plain", content := plainContent }]
+  codeBlocks := [
+    { name := "plain", content := linesContent textLine },
+    { name := "defines", content := linesContent definedWord }
+  ]
   commands := [{ name := "separator" }]
   roles := [
     { name := "highlight" },
     { name := "inTopic" },
-    { name := "term", inlineContent := false, code := do return bareWord (← Lorem.word) |>.toLower }
+    { name := "term", inlineContent := false, code := do return bareWord (← Lorem.word) |>.toLower },
+    { name := "mention", inlineContent := false, code := definedWord }
   ]
   metadata := [
     { name := "tag", value := quoted Lorem.label },

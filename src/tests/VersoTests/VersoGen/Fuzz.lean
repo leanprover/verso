@@ -839,6 +839,50 @@ def reuseOracleUnwaitedDirective : Test := do
       (← checkUnwaited #[text, renamed, typed "xy"] editPos prev directive #[oaks])
 
 /--
+Tests that the reuse oracle's rule for edit sequences that the fuzzer didn't wait between follows
+the order of elaboration of a directive with priorities. A child after the edited child in that
+order isn't required, and neither is a child whose place differs in an intermediate state.
+-/
+@[test]
+def reuseOracleUnwaitedPriority : Test := do
+  -- The directive `exhibit` elaborates its code block `defines` first, then the paragraphs.
+  let text := ":::exhibit\nOaks grow.\n\n```defines\noak\n```\n\nLeaves fall in October.\n:::\n"
+  let some directive := (← outline text)[0]? | failHere "no directive"
+  let some oaks := directive.children[0]? | failHere "no paragraph"
+  let prev := #[blockTrace directive "10:00"] ++
+    childTraces directive (directive.children.flatMap (·.flatten)) #[]
+  let editPos := (text.find "October").offset + "October"
+  let typed (s : String) := text.replace "October" s!"October{s}"
+  result "a child before the edited child in the order of elaboration is required" do
+    let violation ← checkUnwaited #[text, typed "x", typed "xy"] editPos prev directive #[oaks]
+    assertTrue violation.isSome "a violation"
+  result "a child after the edited child in the order of elaboration isn't required" do
+    let inCode (s : String) := text.replace "oak\n" s!"oak{s}\n"
+    let editPos := (text.find "oak\n").offset + "oak"
+    assertBEq none (← checkUnwaited #[text, inCode "s", inCode "sy"] editPos prev directive #[oaks])
+  result "a child whose place differs in an intermediate state isn't required" do
+    -- The code block's name has the length of `defines`.
+    let renamed := (typed "x").replace "```defines" "```defined"
+    assertBEq none (← checkUnwaited #[text, renamed, typed "xy"] editPos prev directive #[oaks])
+
+/--
+Tests that the reuse oracle doesn't require the children of a directive whose priority function
+throws on a child in an intermediate state of an edit sequence that the fuzzer didn't wait between.
+-/
+@[test]
+def reuseOracleUnwaitedPriorityThrows : Test := do
+  let text := ":::exhibit\nOaks grow.\n\nMoss spreads.\n\nLeaves fall in October.\n:::\n"
+  let some directive := (← outline text)[0]? | failHere "no directive"
+  let typed (s : String) := text.replace "October" s!"October{s}"
+  let states ← #[text, typed "x", typed "y"].mapM (parseTopLevelBlocks · 0)
+  result "a priority function that doesn't throw" do
+    assertBEq directive.children (orderAcross (fun _ _ => some 0) states directive)
+  result "a priority function that throws on a child of the intermediate state" do
+    let throwsOnX (_ child : Syntax) := if (child.reprint.getD "").contains "Octoberx" then none
+      else some 0
+    assertBEq #[] (orderAcross throwsOnX states directive)
+
+/--
 The starts of the children that the reuse oracle requires after an edit at {lit}`October` in a
 document of the genre profile {name}`profile`.
 -/
@@ -892,6 +936,103 @@ def requiredChildrenDirectiveArguments : Test := do
     assertBEq #[(text.find "Oaks").offset] (← requiredInDirective text manualProfile)
   result "a directive of the manual genre profile in a document of the minimal profile" do
     assertBEq #[] (← requiredInDirective (twoParagraphsIn ":::paragraph"))
+
+/--
+A message of `Elab.Verso.blocks` for a child at the place {name}`place` in the order of elaboration,
+elaborated at {name}`time`.
+-/
+def placedChildTrace (child : BlockOutline) (place : Nat) (time : String) : TextDiagnostic :=
+  { pos := ⟨0, 0⟩, severity := "info", text := Verso.Doc.Concrete.ReuseMeasure.tracePrefix ++
+    (toJson ({ elaborated := time, nested := true, place? := some place, blocks := #[child] } :
+      Verso.Doc.Concrete.BlockElabOutline)).pretty }
+
+/--
+Tests that the reuse oracle requires the children of a directive along the order of elaboration
+given by their trace records, up to the first child whose place changes. The directive's code block
+is elaborated before its paragraphs.
+-/
+@[test]
+def requiredChildrenOrder : Test := do
+  let text := ":::exhibit\nOaks grow.\n\n```defines\nelm\n```\n\nLeaves fall in October.\n:::\n"
+  let blocks ← outline text
+  let some directive := blocks[0]? | failHere "no directive"
+  let #[para, code, last] := directive.children | failHere "the directive hasn't three children"
+  let prev := #[blockTrace directive "10:00", placedChildTrace code 0 "10:00",
+    placedChildTrace para 1 "10:00", placedChildTrace last 2 "10:00"]
+  -- The children of the edited directive, and the check of the reuse oracle after the edit.
+  let edited (newText : String) : TestM (Array BlockOutline × (Array TextDiagnostic → Bool)) := do
+    let some newDirective := (← outline newText)[0]? | failHere "no directive after the edit"
+    let violation (after : Array TextDiagnostic) := (reuseViolation? minimalProfile newText blocks
+      (text.firstDiffPos newText) true prev (#[blockTrace newDirective "10:01"] ++ after)).isSome
+    return (newDirective.children, violation)
+  result "a child before the edit that is elaborated after the edited child isn't required" do
+    let (children, violation) ← edited (text.replace "elm" "ash")
+    let some newCode := children[1]? | failHere "no code block after the edit"
+    assertBEq false (violation #[placedChildTrace newCode 0 "10:01",
+      placedChildTrace para 1 "10:01", placedChildTrace last 2 "10:01"])
+  result "a child before the edit that keeps its place is required" do
+    let (children, violation) ← edited (text.replace "October" "the fall")
+    let some newLast := children[2]? | failHere "no last paragraph after the edit"
+    assertBEq true (violation #[placedChildTrace code 0 "10:00",
+      placedChildTrace para 1 "10:01", placedChildTrace newLast 2 "10:01"])
+  result "a child before the edit whose place changes isn't required" do
+    let (children, violation) ← edited (text.replace "Leaves fall in October." "```defines\nyew\n```")
+    let some newCode := children[2]? | failHere "no second code block after the edit"
+    assertBEq false (violation #[placedChildTrace code 0 "10:00",
+      placedChildTrace newCode 1 "10:01", placedChildTrace para 2 "10:01"])
+
+/--
+Tests that the reuse oracle doesn't require the children of a directive that contains the edit when
+the edit adds a sibling of the directive that is elaborated before it. The directive's range changes
+with the edit, and its place in the order of elaboration changes from 0 to 1.
+-/
+@[test]
+def requiredChildrenNewEarlierSibling : Test := do
+  let text := ":::::exhibit\n:::note\nOaks grow.\n\nLeaves fall in October.\n:::\n:::::\n"
+  let newText := text.replace "October.\n:::\n" "May.\n:::\n\n```defines\nelm\n```\n"
+  let some outer := (← outline text)[0]? | failHere "no directive"
+  let some newOuter := (← outline newText)[0]? | failHere "no directive after the edit"
+  let #[note] := outer.children | failHere "the directive hasn't one child"
+  let #[newNote, newCode] := newOuter.children | failHere "the edited directive hasn't two children"
+  let #[oaks, leaves] := note.children | failHere "the inner directive hasn't two children"
+  let some newLeaves := newNote.children[1]? | failHere "no second paragraph after the edit"
+  let prev := #[blockTrace outer "10:00", placedChildTrace note 0 "10:00",
+    placedChildTrace oaks 0 "10:00", placedChildTrace leaves 1 "10:00"]
+  let after := #[blockTrace newOuter "10:01", placedChildTrace newCode 0 "10:01",
+    placedChildTrace newNote 1 "10:01", placedChildTrace oaks 0 "10:01",
+    placedChildTrace newLeaves 1 "10:01"]
+  assertBEq none
+    (reuseViolation? minimalProfile newText #[outer] (text.firstDiffPos newText) true prev after)
+
+/--
+Whether the reuse oracle finds a violation when every child of the directive in {name}`text` is
+elaborated again after the edit of {lit}`stones` to {lit}`rocksy`. The children are elaborated in
+the order of their indices {name}`order`, before the edit and after it.
+-/
+def violationWhenChildrenRunAgain (text : String) (order : Array Nat) : TestM Bool := do
+  let newText := text.replace "stones" "rocksy"
+  let blocks ← outline text
+  let some directive := blocks[0]? | failHere "no directive"
+  let some newDirective := (← outline newText)[0]? | failHere "no directive after the edit"
+  let traces (d : BlockOutline) (time : String) := #[blockTrace d time] ++
+    order.zipIdx.filterMap fun (i, place) => d.children[i]?.map (placedChildTrace · place time)
+  let violation? := reuseViolation? minimalProfile newText blocks (text.firstDiffPos newText) true
+    (traces directive "10:00") (traces newDirective "10:01")
+    (changeEnd? := some (changeEnd text newText))
+  return violation?.isSome
+
+/--
+Tests that the reuse oracle requires the children of a directive that are elaborated before the
+edited child, also when they start after the change. The directive's code block is elaborated first.
+-/
+@[test]
+def requiredChildrenAfterChange : Test := do
+  result "a child that starts after the change is required" do
+    let text := ":::exhibit\nOaks grow.\n\nMoss covers stones.\n\n```defines\nelm\n```\n:::\n"
+    assertTrue (← violationWhenChildrenRunAgain text #[2, 0, 1]) "a violation"
+  result "a child that ends before the change is required" do
+    let text := ":::exhibit\n```defines\nelm\n```\n\nOaks grow.\n\nMoss covers stones.\n:::\n"
+    assertTrue (← violationWhenChildrenRunAgain text #[0, 1, 2]) "a violation"
 
 /-! # The Semantic Oracle -/
 

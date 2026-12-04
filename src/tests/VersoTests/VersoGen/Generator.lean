@@ -16,6 +16,7 @@ import VersoGen.Edit.Shrink
 import VersoGen.TextEdit.Basic.Lemmas
 import VersoGen.TextEdit.Permute.Lemmas
 import VersoGen.Edit.Arbitrary
+import VersoGen.Edit.Generate
 import all VersoGen.Server.Check
 import VersoTests.VersoGen.Helpers
 
@@ -1582,3 +1583,22 @@ Quot.sound]
 -/
 #test_msgs in
 #print axioms applyAll?_permute
+
+/--
+Tests that the children of a directive with a generator of its own are description lists when the
+directive allows only description lists, and the generator's parameters allow nested description
+lists.
+-/
+@[test]
+def generatedChildrenOfDescriptionListDirective : Test := do
+  let descriptionListsOnly : DirectiveSpec := {
+    name := "descriptions", contains := [.dl]
+    children? := some fun count child => (Array.range count).mapM fun _ => child }
+  let p := { minimalProfile with directives := [descriptionListsOnly] }
+  for seed in [0:20] do
+    let params : Params := { nestedMix := [(.para, 10), (.dl, 1)] }
+    match LoremGen.runWithSeed (genBlock p params 0 0 [.directive]) seed |>.block with
+    | .directive _ _ children =>
+      assertTrue (children.all (· matches .dl ..))
+        s!"seed {seed}: a child that isn't a description list"
+    | _ => failHere s!"seed {seed}: the block isn't a directive"
