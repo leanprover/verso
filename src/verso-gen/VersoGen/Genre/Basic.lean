@@ -207,7 +207,7 @@ deriving BEq, Repr, Inhabited
 
 /--
 The generator of a kind of code block's contents, as lines of text, and the edits that keep the
-contents valid.
+contents valid. Valid contents may contain the errors that {name}`CodeBlockContent.errors` gives.
 -/
 public structure CodeBlockContent where
   generate : Params → LoremGen (Array String)
@@ -227,6 +227,11 @@ public structure CodeBlockContent where
   state.
   -/
   proofStates : Array String → Array ProofStateSite := fun _ => #[]
+  /--
+  The lines of some contents, counted from 0, on which the elaboration of a document reports an
+  error, once for each error.
+  -/
+  errors : Array String → Array Nat := fun _ => #[]
 deriving Inhabited
 
 /-- A directive that generated documents may use. -/
@@ -263,7 +268,20 @@ public structure CodeBlockSpec where
   name : String
   /-- A generator of valid arguments. -/
   args : LoremGen String := pure ""
+  /--
+  Whether a code block with the arguments that this function receives is of this kind. A code
+  block's kind is the first in {lit}`codeBlocks` of its genre profile with its name that accepts its
+  arguments.
+  -/
+  accepts : String → Bool := fun _ => true
   content : CodeBlockContent
+  /-- The relative weight of this kind among the kinds of code block that a generated block may be. -/
+  weight : Nat := 1
+  /--
+  The number of nodes that a code block of this kind counts as when the edit generator chooses the
+  nodes that it edits.
+  -/
+  editWeight : Nat := 1
 deriving Inhabited
 
 /-- A block command that generated documents may use. -/
@@ -341,7 +359,18 @@ variable (p : GenreProfile)
 
 def directive? (name : String) : Option DirectiveSpec := p.directives.find? (·.name == name)
 
-public def codeBlock? (name : String) : Option CodeBlockSpec := p.codeBlocks.find? (·.name == name)
+/-- The kind of a code block with the name and the arguments that this function receives. -/
+public def codeBlock? (name args : String) : Option CodeBlockSpec :=
+  p.codeBlocks.find? fun s => s.name == name && s.accepts args
+
+/--
+The number of nodes that a node counts as when the edit generator chooses the nodes that it edits:
+the edit weight of a code block's kind, and 1 for other nodes.
+-/
+public def editWeight (n : Node ι) : Nat :=
+  match n with
+  | .block (.code _ name args _) => ((p.codeBlock? name args).map (·.editWeight)).getD 1
+  | _ => 1
 
 public def command? (name : String) : Option CommandSpec := p.commands.find? (·.name == name)
 
@@ -426,7 +455,7 @@ public def validBlock (inDirective : Bool) (b : Block ι) : Bool :=
     | some spec =>
       (!inDirective || spec.mayNest) && !bs.isEmpty && bs.all (spec.contains.contains ·.kind) &&
       bs.all (validBlock true) && nonAdjacentDescriptionLists bs
-  | .code _ name _ lines => (p.codeBlock? name).isSome && !lines.isEmpty
+  | .code _ name args lines => (p.codeBlock? name args).isSome && !lines.isEmpty
   | .command _ name _ => (p.command? name).isSome
   | .linkDef .. | .footnoteDef .. => false
 termination_by b

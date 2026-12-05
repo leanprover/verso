@@ -307,7 +307,7 @@ deriving Inhabited, Repr, BEq, ToJson, FromJson
 The current date and time, to the microsecond, in local time. When the local time zone can't be
 found, it is the time in UTC followed by ` UTC`.
 -/
-def elaborationTime : IO String := do
+public def elaborationTime : IO String := do
   let format := "uuuu-MM-dd HH:mm:ss.SSSSSS"
   try
     return (← Std.Time.PlainDateTime.now).format format

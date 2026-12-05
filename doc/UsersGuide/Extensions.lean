@@ -167,3 +167,87 @@ Instead, pass `withoutModifyingEnv := true`.
 Use the `priority` argument to assign an elaboration priority to the child blocks.
 Higher-priority blocks are elaborated first.
 By default, all blocks have priority {lean}`0`.
+
+# Lean Code Blocks
+%%%
+tag := "lean-code-blocks"
+%%%
+
+Verso provides low-level support for incremental elaboration of {tech}[code blocks].
+This allows Lean code blocks to provide the same affordances as for Lean code that's not in Verso code blocks: proof states and diagnostics appear promptly, as they would in an ordinary Lean file.
+However, this incrementality requires careful use of internal Lean elaborator APIs.
+The main use case for this feature is incrementally elaborating Lean code in Verso code blocks, so Verso additionally provides a helper ({name Verso.Doc.Elab.elabLeanCode}`elabLeanCode`) that correctly interfaces with the Lean elaborator.
+
+
+## Writing a Lean Code Block
+%%%
+tag := "writing-lean-code-blocks"
+%%%
+
+The simplest code block expander that supports incremental Lean elaboration is this:
+
+```lean -keep
+open Lean Elab Verso.Doc.Elab in
+@[incremental, code_block]
+def leanCommands : CodeBlockExpanderOf Unit
+  | (), str => do
+    let cmdState := Command.mkState (← getEnv)
+    let result ← elabLeanCode str cmdState
+    let highlighted ← IO.wait result.highlighted
+    ``(Verso.Doc.Block.code $(quote highlighted.toString))
+```
+
+Incremental expanders must have the `incremental` attribute.
+The expander establishes an initial Lean parsing and elaboration context with {name}`Lean.Elab.Command.mkState`.
+Genres that support multiple code blocks should instead save and restore this state as needed, rather than creating it each time.
+This state, along with the code block's contents, should be passed to {name Verso.Doc.Elab.elabLeanCode}`elabLeanCode`, which returns a result object.
+The highlighted code for display in HTML is produced in a background task.
+Expanders should either await the result or arrange for it to be saved for later.
+
+{docstring Verso.Doc.Elab.elabLeanCode}
+
+{docstring Verso.Doc.Elab.LeanCodeConfig}
+
+{docstring Verso.Doc.Elab.MessageReport}
+
+{docstring Verso.Doc.Elab.LeanCodeResult}
+
+{docstring Verso.Doc.Elab.LeanCodeCommand}
+
+## Asynchronous Code Highlighting
+%%%
+tag := "lean-code-blocks-async-highlight"
+%%%
+
+To avoid waiting for the highlighted code, pass the highlighting task to {name Verso.Doc.Elab.quoteDelayedHighlight}`quoteDelayedHighlight`.
+It returns a term that denotes the highlighted code and that can be used immediately.
+In documents that support delayed highlights, Verso waits for the task when the document is finished.
+In other documents, {name Verso.Doc.Elab.quoteDelayedHighlight}`quoteDelayedHighlight` waits for the task itself.
+
+```lean -keep
+open Lean Elab Verso.Doc.Elab in
+@[incremental, code_block]
+def leanCommandsDelayed : CodeBlockExpanderOf Unit
+  | (), str => do
+    let cmdState := Command.mkState (← getEnv)
+    let result ← elabLeanCode str cmdState
+    let hl ← quoteDelayedHighlight result.highlighted
+    ``(Verso.Doc.Block.code
+        (SubVerso.Highlighting.Highlighted.toString $hl))
+```
+
+{docstring Verso.Doc.Elab.quoteDelayedHighlight}
+
+## Code Blocks That Call `elabCommands`
+%%%
+tag := "lean-code-blocks-elabCommands"
+%%%
+
+The manual genre's {name Verso.Genre.Manual.InlineLean.elabCommands}`elabCommands` elaborates Lean commands with the manual's handling of scopes, messages and options.
+{name Verso.Genre.Manual.InlineLean.elabCommands}`elabCommands` uses {name Verso.Doc.Elab.elabLeanCode}`elabLeanCode` behind the scenes.
+It passes the task that computes the highlighted code to a function provided by the caller.
+This function can wait for the task or pass it to {name Verso.Doc.Elab.quoteDelayedHighlight}`quoteDelayedHighlight`.
+Custom Lean code blocks in the {name}`Manual` genre that use this helper and have the `incremental` attribute are elaborated incrementally.
+
+{docstring Verso.Genre.Manual.InlineLean.elabCommands}
+

@@ -13,6 +13,7 @@ import all VersoGen.Fuzz.Run
 import all VersoGen.Server.Basic
 import Lean.Server.Test.Runner
 import all VersoTests.VersoGen.BlockOutline
+import Verso.Doc.Elab.LeanCodeRecord
 
 set_option doc.verso true
 
@@ -26,6 +27,8 @@ open Lean Lean.Lsp Errata VersoGen.Doc VersoGen.Edit VersoGen.Genre VersoGen.Ser
   VersoGen.TextEdit VersoGen.Fuzz
 
 open Verso.Doc.Concrete (BlockOutline)
+
+open Verso.Doc.Elab (CommandRecord TacticRecord LeanCodeRecord leanCodeTracePrefix)
 
 open Lean.Server.Test.Runner.Client (Hyp InteractiveGoal MsgEmbed)
 
@@ -1034,6 +1037,210 @@ def requiredChildrenAfterChange : Test := do
     let text := ":::exhibit\n```defines\nelm\n```\n\nOaks grow.\n\nMoss covers stones.\n:::\n"
     assertTrue (← violationWhenChildrenRunAgain text #[0, 1, 2]) "a violation"
 
+/-! ## Lean Code -/
+
+/--
+A message of `Elab.Verso.leanCode` with the command records {name}`commands`, elaborated at
+{name}`time`.
+-/
+def leanCodeTrace (commands : Array CommandRecord) (time : String) : TextDiagnostic :=
+  { pos := ⟨0, 0⟩, severity := "info", text := leanCodeTracePrefix ++
+    (toJson ({ elaborated := time, commands } : LeanCodeRecord)).pretty }
+
+/-- A command record from {name}`start` to {name}`stop`. -/
+def command (start stop : String.Pos.Raw) (reused : Bool) (tactics : Array TacticRecord := #[]) :
+    CommandRecord :=
+  { start := start.byteIdx, stop := stop.byteIdx, reused, tactics }
+
+/-- The record of the tactic of kind {name}`kind` that is the first occurrence of {name}`tactic`. -/
+def tacticIn (text tactic : String) (kind : SyntaxNodeKind) (reused : Bool) : TacticRecord :=
+  let start := (text.find tactic).offset
+  { kind, start := start.byteIdx, stop := (start + tactic).byteIdx, reused }
+
+/-- A top-level {lit}`lean` block of three definitions. -/
+def threeDefinitions : String := "```lean\ndef oak := 1\n\ndef elm := 2\n\ndef ash := 3\n```\n"
+
+/--
+The command records of {name}`threeDefinitions`, with the terminal command at the end of the code,
+each with its flag in {name}`reused`.
+-/
+def threeDefinitionRecords (reused : Bool × Bool × Bool × Bool) : Array CommandRecord :=
+  let text := threeDefinitions
+  let at_ (s : String) := (text.find s).offset
+  let codeEnd := at_ "3\n" + "3\n"
+  let (a, b, c, d) := reused
+  #[command ⟨8⟩ (at_ "def elm") a, command (at_ "def elm") (at_ "def ash") b,
+    command (at_ "def ash") codeEnd c, command codeEnd codeEnd d]
+
+/--
+Tests that the reuse oracle requires the commands of a {lit}`lean` block that end before the edit,
+trailing whitespace included. It requires them only when the code block is elaborated again and the
+edit leaves its opening line unchanged. After a sequence of edits that the fuzzer waited between, it
+also requires each intermediate state to have a record of the code block.
+-/
+@[test]
+def reuseOracleLeanCommands : Test := do
+  let text := threeDefinitions
+  let blocks ← outline text
+  let some block := blocks[0]? | failHere "no code block"
+  let prev := #[blockTrace block "10:00",
+    leanCodeTrace (threeDefinitionRecords (false, false, false, false)) "10:00"]
+  let check (editPos : String.Pos.Raw) (reused : Bool × Bool × Bool × Bool) :=
+    reuseViolation? manualProfile text blocks editPos true prev
+      #[blockTrace block "10:01", leanCodeTrace (threeDefinitionRecords reused) "10:01"]
+  let inAsh := (text.find "3\n").offset
+  result "reused commands before the edit aren't a violation" do
+    assertBEq none (check inAsh (true, true, false, false))
+  result "a command before the edit that is elaborated again is a violation" do
+    assertTrue (check inAsh (false, true, false, false)).isSome "a violation"
+    assertTrue (check inAsh (true, false, false, false)).isSome "a violation"
+  result "a command whose trailing whitespace the edit changes isn't required" do
+    let blankLine := (text.find "def ash").offset.unoffsetBy ⟨1⟩
+    assertBEq none (check blankLine (true, false, false, false))
+    assertTrue (check blankLine (false, false, false, false)).isSome "a violation"
+  result "a code block that isn't elaborated again isn't a violation" do
+    assertBEq none (reuseViolation? manualProfile text blocks inAsh true prev prev)
+  result "an edit in the opening line requires no command" do
+    assertBEq none (check ⟨3⟩ (false, false, false, false))
+  result "a waited sequence requires commands when each intermediate state has a record" do
+    let waited (intermediate : Array (Array TextDiagnostic)) :=
+      reuseViolation? manualProfile text blocks inAsh false prev #[blockTrace block "10:01",
+        leanCodeTrace (threeDefinitionRecords (false, true, false, false)) "10:01"]
+        (waited := true) (intermediate := intermediate)
+    assertTrue (waited #[prev]).isSome "a violation"
+    assertBEq none (waited #[#[blockTrace block "10:00"]])
+
+/-- A {lit}`lean` block of a definition and a theorem with bullets and a {lit}`have`. -/
+def bulletProof : String :=
+  "```lean\ndef oak := 1\n\ntheorem elm : True ∧ True := by\n  constructor\n  \
+    · have h : True := by\n      skip\n      exact True.intro\n    exact h\n  · trivial\n```\n"
+
+/--
+The command records of {name}`bulletProof`, with the theorem's tactics. The flags of the tactics are
+in {name}`reused`, which marks the tactics after its end as not reused. The kind of the
+{lit}`have` is {name}`haveKind`.
+-/
+def bulletProofRecords (reused : Array Bool)
+    (haveKind : SyntaxNodeKind := ``Lean.Parser.Tactic.tacticHave__) : Array CommandRecord :=
+  let text := bulletProof
+  let at_ (s : String) := (text.find s).offset
+  let tactics := #[("constructor", ``Lean.Parser.Tactic.constructor),
+    ("· have h : True := by\n      skip\n      exact True.intro\n    exact h", `Lean.cdot),
+    ("have h : True := by\n      skip\n      exact True.intro", haveKind),
+    ("skip", ``Lean.Parser.Tactic.skip), ("exact True.intro", ``Lean.Parser.Tactic.exact),
+    ("exact h", ``Lean.Parser.Tactic.exact), ("· trivial", `Lean.cdot),
+    ("trivial", ``Lean.Parser.Tactic.tacticTrivial)]
+  let records := tactics.zipIdx.map fun ((t, kind), i) => tacticIn text t kind (reused[i]?.any id)
+  let codeEnd := at_ "trivial\n" + "trivial\n"
+  #[command ⟨8⟩ (at_ "theorem") true, command (at_ "theorem") codeEnd false records,
+    command codeEnd codeEnd false]
+
+/--
+Tests that the reuse oracle requires the tactics before the edit in the first command that Lean
+elaborates again. Inside a tactic that contains the edit, it requires them only when that tactic is
+a bullet or a {lit}`have`. Of these tactics, it requires only those that end before every error in
+the command, and none after a sequence of edits that the fuzzer didn't wait between.
+-/
+@[test]
+def reuseOracleLeanTactics : Test := do
+  let text := bulletProof
+  let blocks ← outline text
+  let some block := blocks[0]? | failHere "no code block"
+  let prev := #[blockTrace block "10:00",
+    leanCodeTrace (bulletProofRecords #[] |>.map ({ · with reused := false })) "10:00"]
+  let editPos := (text.find "True.intro").offset
+  let check (reused : Array Bool) (haveKind := ``Lean.Parser.Tactic.tacticHave__)
+      (extra : Array TextDiagnostic := #[]) (oneEdit := true) :=
+    reuseViolation? manualProfile text blocks editPos oneEdit prev (#[blockTrace block "10:01",
+      leanCodeTrace (bulletProofRecords reused haveKind) "10:01"] ++ extra)
+  -- The tactics before the edit are `constructor` and `skip`.
+  let reusedBefore := #[true, false, false, true]
+  result "reused tactics before the edit aren't a violation" do
+    assertBEq none (check reusedBefore)
+  result "a tactic before the edit that is run again is a violation" do
+    assertTrue (check #[false, false, false, true]).isSome "a violation"
+    assertTrue (check #[true, false, false, false]).isSome "a violation"
+  result "a tactic in another tactic that contains the edit isn't required" do
+    assertBEq none
+      (check #[true, false, false, false] (haveKind := ``Lean.Parser.Tactic.tacticRepeat_))
+  result "tactics from an error on aren't required" do
+    let pos := (FileMap.ofString text).utf8PosToLspPos (text.find "skip").offset
+    let error := { pos, severity := "error", text := "failed" }
+    assertBEq none (check #[true, false, false, false] (extra := #[error]))
+    assertTrue (check #[false, false, false, false] (extra := #[error])).isSome "a violation"
+  result "a tactic that ends where a parse error starts isn't required" do
+    let skipEnd := (text.find "skip").offset + "skip"
+    let pos := (FileMap.ofString text).utf8PosToLspPos skipEnd
+    let error := { pos, severity := "error", text := "unexpected token" }
+    assertBEq none (check #[true, false, false, false] (extra := #[error]))
+    assertTrue (check #[false, false, false, false] (extra := #[error])).isSome "a violation"
+  result "no tactic is required after a sequence that the fuzzer didn't wait between" do
+    let states ← #[text, text].mapM (parseTopLevelBlocks · 0)
+    assertBEq none (reuseViolation? manualProfile text blocks editPos false prev
+      (#[blockTrace block "10:01", leanCodeTrace (bulletProofRecords #[false]) "10:01"])
+      (states := states))
+
+/--
+Tests that the reuse oracle requires the commands of a {lit}`lean` block in a list item only when
+the children before the code block are required too.
+-/
+@[test]
+def reuseOracleLeanCodeInItem : Test := do
+  let text := "* Oaks grow.\n\n* Moss:\n\n  ```lean\n  def oak := 1\n\n  def elm := 2\n  ```\n"
+  let blocks ← outline text
+  let some list := blocks[0]? | failHere "no list"
+  let at_ (s : String) := (text.find s).offset
+  let codeEnd := at_ "2\n" + "2\n"
+  let records (reused : Bool) := #[command (at_ "def oak") (at_ "def elm") reused,
+    command (at_ "def elm") codeEnd false, command codeEnd codeEnd false]
+  let children := list.children.flatMap (·.flatten)
+  let prev := #[blockTrace list "10:00", leanCodeTrace (records false) "10:00"] ++
+    childTraces list children #[]
+  let editPos := at_ "2\n"
+  let check (newList : BlockOutline) (reused : Bool) :=
+    reuseViolation? manualProfile text blocks editPos true prev (#[blockTrace newList "10:01",
+      leanCodeTrace (records reused) "10:01"] ++ childTraces list children #[])
+  result "a reused command before the edit isn't a violation" do
+    assertBEq none (check list true)
+  result "a command before the edit that is elaborated again is a violation" do
+    assertTrue (check list false).isSome "a violation"
+  result "no command is required when the paragraph before the code block differs" do
+    let some moss := list.children[1]?.bind (·.children[0]?) | failHere "no paragraph"
+    let changed := { list with children := list.children.map fun item =>
+      { item with children := item.children.map fun c =>
+        if c == moss then { c with digest := "changed" } else c } }
+    assertBEq none (check changed false)
+
+/--
+Tests that the reuse oracle requires the commands of a {lit}`lean` block after an edit sequence that
+the fuzzer didn't wait between when every state keeps the code block's opening line and its closing
+fence.
+-/
+@[test]
+def reuseOracleLeanCodeUnwaited : Test := do
+  let text := threeDefinitions
+  let blocks ← outline text
+  let some block := blocks[0]? | failHere "no code block"
+  let prev := #[blockTrace block "10:00",
+    leanCodeTrace (threeDefinitionRecords (false, false, false, false)) "10:00"]
+  let editPos := (text.find "3\n").offset
+  let typed (s : String) := text.replace "3\n" s!"3{s}\n"
+  let check (texts : Array String) (reused : Bool × Bool × Bool × Bool) : IO (Option String) := do
+    let states ← texts.mapM (parseTopLevelBlocks · 0)
+    return reuseViolation? manualProfile text blocks editPos false prev
+      #[blockTrace block "10:01", leanCodeTrace (threeDefinitionRecords reused) "10:01"]
+      (states := states)
+  result "reused commands before the edit aren't a violation" do
+    assertBEq none (← check #[text, typed "4", text] (true, true, false, false))
+  result "a command before the edit that is elaborated again is a violation" do
+    assertTrue (← check #[text, typed "4", text] (false, true, false, false)).isSome "a violation"
+  result "no command is required when an intermediate state has no closing fence" do
+    let unclosed := text.replace "3\n```\n" "3\n``\n"
+    assertBEq none (← check #[text, unclosed, text] (false, true, false, false))
+  result "no command is required when the arguments differ in an intermediate state" do
+    assertBEq none
+      (← check #[text, text.replace "lean\n" "lean -show\n", text] (false, true, false, false))
+
 /-! # The Semantic Oracle -/
 
 /-- Three paragraphs about a forest, the text of the semantic oracle's tests. -/
@@ -1107,6 +1314,7 @@ def atLinksUse : AtUse := {
 
 /-- An observation of {name}`forestText`. -/
 def forestObservation : Observation := {
+  text := forestText
   diagnostics := #[errorAt myceliumStart myceliumEnd "unknown identifier 'Mycelium'",
     errorAt leavesStart leavesStart "unexpected token"]
   symbols := symbolsJson "Mycelium", folding := foldingJson leavesStart.line
@@ -1132,6 +1340,53 @@ def mutated (feature : LspFeature) : Observation :=
   | .highlights =>
     { o with uses := #[{ atLinksUse with highlight := rangesJson ⟨linksStart, fallStart⟩ }] }
   | .tokens => { o with tokens := tokensJson 1 }
+
+/-- A document with a paragraph and a {lit}`lean` block with a parse error after {lit}`True`. -/
+def colonText : String :=
+  "Trees grow.\n\n```lean\nexample : True :theorem t : True := trivial\n```\n"
+
+/-- The position on the line of the code of {name}`colonText` at the character {name}`c`. -/
+def codeAt (c : Nat) : Lsp.Position := ⟨3, c⟩
+
+/--
+An observation of {name}`colonText` with the error {name}`error`, a trace record of its {lit}`lean`
+block, and the editor showing the error.
+-/
+def colonObservation (error : TextDiagnostic) : Observation :=
+  let codeStart := "Trees grow.\n\n```lean\n".utf8ByteSize
+  let codeStop := codeStart + "example : True :theorem t : True := trivial\n".utf8ByteSize
+  let command : CommandRecord := { start := codeStart, stop := codeStop, reused := false }
+  let record : TextDiagnostic := {
+    pos := ⟨2, 0⟩, severity := "info", text := leanCodeTracePrefix ++
+      (toJson ({ elaborated := "", commands := #[command] } : LeanCodeRecord)).pretty }
+  { text := colonText, diagnostics := #[record, error], symbols := .null, folding := .null,
+    hovers := #[], shown := #[error],
+    rendered := #[{ diagnostic := error, published := #[error.text] }] }
+
+/--
+Tests that the semantic oracle compares a parse error that starts in the code of a {lit}`lean` block
+by its start and severity only, and every other diagnostic in full.
+-/
+@[test]
+def leanParseErrorsComparedByStart : Test := do
+  let stale := errorAt (codeAt 14) (codeAt 22) "unexpected token 'theorem'; expected ':=' or '|'"
+  let fresh := errorAt (codeAt 14) (codeAt 16) "unexpected token ':'; expected ':=' or '|'"
+  result "another message and end of a parse error in Lean code" do
+    assertBEq 0 ((colonObservation stale).changes (colonObservation fresh)).size
+  result "another start of a parse error in Lean code" do
+    let later := errorAt (codeAt 15) (codeAt 16) "unexpected token ':'; expected ':=' or '|'"
+    assertBEq #[LspFeature.diagnostics, .diagnostics, .published, .published]
+      (((colonObservation stale).changes (colonObservation later)).map (·.feature))
+  result "another message of an elaboration error in Lean code" do
+    let inc := errorAt (codeAt 10) (codeAt 14) "type mismatch"
+    let cold := errorAt (codeAt 10) (codeAt 14) "unknown constant"
+    assertBEq #[LspFeature.diagnostics, .published, .published]
+      (((colonObservation inc).changes (colonObservation cold)).map (·.feature))
+  result "another message of a parse error outside Lean code" do
+    let inc := errorAt ⟨0, 6⟩ ⟨0, 10⟩ "unexpected token 'grow'; expected ':='"
+    let cold := errorAt ⟨0, 6⟩ ⟨0, 10⟩ "unexpected token 'grew'; expected ':='"
+    assertBEq #[LspFeature.diagnostics, .published, .published]
+      (((colonObservation inc).changes (colonObservation cold)).map (·.feature))
 
 /-- The LSP features in the order in which the semantic oracle compares them. -/
 def allFeatures : Array LspFeature :=
@@ -1824,8 +2079,8 @@ def earlyResponsesAgree : Test := do
   let error (code : Int) : Json := Json.mkObj [("error", Json.mkObj [("code", code)])]
   let tokens (data : List Nat) : Json := Json.mkObj [("data", toJson data)]
   let obs (h t : Json) : Observation :=
-    { diagnostics := #[], symbols := .arr #[], folding := .arr #[], hovers := #[(⟨1, 2⟩, h)],
-      tokens := t }
+    { text := "", diagnostics := #[], symbols := .arr #[], folding := .arr #[],
+      hovers := #[(⟨1, 2⟩, h)], tokens := t }
   let settled := obs (hover "oak") (tokens [0, 1, 4, 2, 0, 1, 3, 4, 1, 0])
   let methods (early : Observation) := (early.earlyDisagreements settled).toList.map (·.1)
   result "equal responses" do assertBEq [] (methods settled)
@@ -1849,7 +2104,7 @@ def earlyResponsesAtUses : Test := do
   let highlight (line : Nat) : Json := Json.mkObj [("range", Json.mkObj [("line", line)])]
   let error : Json := Json.mkObj [("error", Json.mkObj [("code", (-32603 : Int))])]
   let obs (d h : Json) : Observation :=
-    { diagnostics := #[], symbols := .arr #[], folding := .arr #[], hovers := #[],
+    { text := "", diagnostics := #[], symbols := .arr #[], folding := .arr #[], hovers := #[],
       uses := #[{ position := ⟨3, 4⟩, definition := d, highlight := h }] }
   let settled := obs (.arr #[highlight 9]) (.arr #[highlight 3, highlight 7])
   let methods (early : Observation) := (early.earlyDisagreements settled).toList.map (·.1)
@@ -2018,7 +2273,8 @@ def headerFollowsEdits : Test := do
 
 /--
 Tests that the semantic oracle ignores the times at which blocks were elaborated, but not a change
-in a block's text.
+in a block's text. In the trace records of a {lit}`lean` block, it ignores the times, the tactics
+and what was reused, but not the commands' ranges.
 -/
 @[test]
 def observedTraces : Test := do
@@ -2028,6 +2284,12 @@ def observedTraces : Test := do
   assertTrue (at10 == at11) "the times are left out"
   let changed ← outline "First paragraph.\n\nSecond paragraph.\n\nThird sentence.\n"
   assertTrue (at10 != comparableDiagnostics (changed.map (blockTrace · "10:00"))) "digests differ"
+  let fresh := comparableDiagnostics #[leanCodeTrace (bulletProofRecords #[]) "10:00"]
+  let reused := (bulletProofRecords #[true, true]).map fun c => { c with reused := true }
+  assertTrue (fresh == comparableDiagnostics #[leanCodeTrace reused "11:00"])
+    "times, tactics and reuse are left out"
+  let moved := (bulletProofRecords #[]).map fun c => { c with stop := c.stop + 1 }
+  assertTrue (fresh != comparableDiagnostics #[leanCodeTrace moved "10:00"]) "ranges differ"
 
 /--
 Tests that the text of a goal in a diagnostic changes with a hypothesis's name, type or value, the

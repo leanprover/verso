@@ -192,7 +192,8 @@ public partial def genBlock (p : GenreProfile) (params : Params) (dirDepth depth
       return { block := .directive spec.name args cs, defs }
   | .code =>
     if h : p.codeBlocks = [] then paragraph else
-    let spec ← Gen.elements p.codeBlocks (List.length_pos_iff.mpr h)
+    let spec ← Gen.frequency (pure (p.codeBlocks.head h))
+      (p.codeBlocks.map fun s => (s.weight, pure s))
     let args ← spec.args
     let lines := (← spec.content.generate params).map Unidentified.Line.mk
     return { block := .code spec.name args lines }

@@ -294,13 +294,13 @@ def pacer (interval : Nat) : IO (IO Unit) := do
     last.set (some time)
 
 /--
-Observes a document whose interactive diagnostics are {name}`rendered`, with hovers at
-{name}`positions`, go to definition and highlighting at the uses of links and footnotes at
-{name}`uses`, and the proof states at {name}`proofStates`. Each request runs in {name}`guard`, and
-the sends of two requests at positions are at least {name}`interval` milliseconds apart. The
-diagnostics that an editor shows are those when the observation starts.
+Observes a document with the text {name}`text` whose interactive diagnostics are {name}`rendered`,
+with hovers at {name}`positions`, go to definition and highlighting at the uses of links and
+footnotes at {name}`uses`, and the proof states at {name}`proofStates`. Each request runs in
+{name}`guard`, and the sends of two requests at positions are at least {name}`interval`
+milliseconds apart. The diagnostics that an editor shows are those when the observation starts.
 -/
-def observe (doc : OpenDoc) (rendered : Array RenderedDiagnostic)
+def observe (doc : OpenDoc) (text : String) (rendered : Array RenderedDiagnostic)
     (positions uses proofStates : Array Lsp.Position) (guard : Guard) (interval : Nat := 0) :
     ClientM Observation := do
   let pace ← pacer interval
@@ -332,7 +332,7 @@ def observe (doc : OpenDoc) (rendered : Array RenderedDiagnostic)
       ({ textDocument, position } : PlainGoalParams)
     return (position, proofState)
   let diagnostics := comparableDiagnostics (rendered.map (·.diagnostic))
-  return { diagnostics, symbols, folding, hovers, uses, tokens, proofStates, shown, rendered }
+  return { text, diagnostics, symbols, folding, hovers, uses, tokens, proofStates, shown, rendered }
 
 /--
 The requests of an observation other than those for diagnostics, each with a value of
@@ -394,11 +394,11 @@ def sendRequests (doc : OpenDoc) (positions uses proofStates : Array Lsp.Positio
         ← sendRequest doc "$/lean/plainGoal" ({ textDocument, position } : PlainGoalParams)) }
 
 /--
-The observation of the responses to requests, without diagnostics, in the form that {name}`observe`
-gives.
+The observation of the responses to requests, with the text {name}`text` and without diagnostics, in
+the form that {name}`observe` gives.
 -/
-def Requests.observation (r : Requests Json) : Observation := {
-  diagnostics := #[], symbols := r.symbols, folding := r.folding, hovers := r.hovers
+def Requests.observation (r : Requests Json) (text : String) : Observation := {
+  text, diagnostics := #[], symbols := r.symbols, folding := r.folding, hovers := r.hovers
   uses := r.uses.map fun (position, d, h) =>
     { position, definition := sortedLocations d, highlight := sortedLocations h }
   tokens := r.tokens, proofStates := r.proofStates }
@@ -649,10 +649,10 @@ def Watchdog.each (w : Watchdog) : Guard := fun act => do w.guard (← read) act
 Observes a document on the server of {name}`client` as {name}`Fuzz.observe` does, each request
 within the watchdog's limit.
 -/
-def Watchdog.observe (w : Watchdog) (client : Client) (doc : OpenDoc)
+def Watchdog.observe (w : Watchdog) (client : Client) (doc : OpenDoc) (text : String)
     (rendered : Array RenderedDiagnostic) (positions uses proofStates : Array Lsp.Position)
     (interval : Nat := 0) : IO Observation :=
-  (Fuzz.observe doc rendered positions uses proofStates w.each interval).run client
+  (Fuzz.observe doc text rendered positions uses proofStates w.each interval).run client
 
 /--
 Records the step that an execution is at. With verbose output, the fuzzer prints the step with the
@@ -675,6 +675,9 @@ The options of the fuzzer's servers: those of {name}`reuseTraceOptions` except
 {option}`trace.Elab.reuse`, so that the diagnostics have the trace records that the reuse oracle
 reads, and {lit}`verso.valueDigest`, with which the diagnostics include digests of the values of the
 document and of its top-level blocks.
+
+The messages of {option}`trace.Elab.reuse` in Lean code would become part of the code's
+highlighting, and so of the document's value, only after an edit.
 -/
 def serverOptions : Array String :=
   reuseTraceOptions.filter (· != "-Dtrace.Elab.reuse=true") |>.push "-Dverso.valueDigest=true"
@@ -841,8 +844,9 @@ def ExecState.observeCold (s : ExecState) (uri : DocumentUri) (cold : ColdElabor
   ReaderT.run (r := s.cold.client) do
     let doc := s.coldDoc uri
     guard (waitForDiagnostics s.cold.seen doc)
-    let obs ← observe doc (← doc.renderedDiagnostics guard) positions uses proofStates guard
-      (s.requestInterval cold.text)
+    let obs ←
+      observe doc cold.text (← doc.renderedDiagnostics guard) positions uses proofStates guard
+        (s.requestInterval cold.text)
     guard doc.close
     return obs
 
@@ -997,11 +1001,11 @@ def ExecState.compareWithCold (s : ExecState) (doc : OpenDoc)
   | some .unpublished => s.inc.client.shown.modify (·.erase doc.uri)
   | _ => pure ()
   s.record (.observing sequence edit .reElaborating)
-  let incObs ← s.watchdog.observe s.inc.client doc rendered positions uses proofStates
+  let incObs ← s.watchdog.observe s.inc.client doc text rendered positions uses proofStates
     (s.requestInterval text)
   s.record (.observing sequence edit .cold)
   let coldObs ← s.observeCold doc.uri cold positions uses proofStates
-  let ds := incObs.differences coldObs text cold.text
+  let ds := incObs.differences coldObs
   let coldText? := if cold.text == text then none else some cold.text
   unless ds.isEmpty do
     throwThe Failure (.semantic sequence edit atEnd text coldText? sentEdits ds)
@@ -1349,7 +1353,7 @@ def ExecState.applyOracles (s : ExecState) (doc : OpenDoc) (text : String)
     let early := match s.cfg.injectedFault with
       | some .early => { early with symbols := Json.arr #[] }
       | _ => early
-    let disagreements := early.observation.earlyDisagreements settled
+    let disagreements := (early.observation text).earlyDisagreements settled
     if let some (method, pos?, e, r) := disagreements[0]? then
       let place := (pos?.map fun (p : Lsp.Position) => s!" at {p.line + 1}:{p.character}").getD ""
       let cut (j : Json) : String :=

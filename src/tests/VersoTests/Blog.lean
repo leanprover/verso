@@ -124,3 +124,54 @@ Role is aware of the environment: {lean env}`x`
 :::::::
 
 #test_guard roleSeesEnvironment.toPart.content.size > 0
+
+open SubVerso.Highlighting in
+/-- The highlighted code of the shown Lean code blocks in {name}`blocks` and their concatenations. -/
+partial def highlightedCode (blocks : Array (Doc.Block Post)) : Array Highlighted :=
+  blocks.flatMap fun
+    | .other (BlockExt.highlightedCode _ hl) _ => #[hl]
+    | .concat bs => highlightedCode bs
+    | _ => #[]
+
+open SubVerso.Highlighting in
+/-- The IDs of the variables named {name}`x` in the highlighted code {name}`hl`. -/
+partial def varIds (x : String) : Highlighted → Array FVarId
+  | .token { kind := .var id .., content } => if content == x then #[id] else #[]
+  | .seq hls => hls.flatMap (varIds x)
+  | .span _ hl | .tactics _ _ _ hl => varIds x hl
+  | _ => #[]
+
+-- A comment before a Lean code block's first command is part of its highlighted code.
+#docs (Post) leadingComment "Leading Comment" :=
+:::::::
+```leanInit post
+```
+
+```lean post
+-- The number of oaks.
+def oaks := 3
+```
+:::::::
+
+/--
+info: #["-- The number of oaks.\ndef oaks := 3\n"]
+-/
+#test_msgs in
+#eval highlightedCode leadingComment.toPart.content |>.map (·.toString)
+
+-- A section variable has the same ID in every command of a Lean code block that uses it.
+#docs (Post) sharedVariable "Shared Variable" :=
+:::::::
+```leanInit post
+```
+
+```lean post
+variable (n : Nat)
+def double := n + n
+```
+:::::::
+
+#test_guard
+  match highlightedCode sharedVariable.toPart.content with
+  | #[hl] => let ids := varIds "n" hl; ids.size == 3 && ids.all (· == ids[0]!)
+  | _ => false

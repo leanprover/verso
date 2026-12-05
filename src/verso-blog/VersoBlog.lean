@@ -22,6 +22,7 @@ public meta import Verso.Doc.SemanticTokens.EmbeddedSyntax
 public import Verso.Doc.Suggestion
 public import Verso.Hover
 public import Verso.WithoutAsync
+public meta import Verso.Doc.Elab.LeanCode
 import Verso.Output.Html.KaTeX
 public meta import Lean.Data.FuzzyMatching
 public meta import Lean.Elab.Frontend
@@ -204,7 +205,7 @@ where
 section
 
 meta inductive LeanExampleData where
-  | inline (commandState : Command.State) (parserState : Parser.ModuleParserState)
+  | inline (commandState : Command.State)
   | module (positioned : Array ModuleItem)
 deriving Inhabited
 
@@ -428,7 +429,7 @@ meta instance [Monad m] [MonadInfoTree m] [MonadLiftT CoreM m] [MonadEnv m] [Mon
 meta def leanInit : CodeBlockExpanderOf LeanInitBlockConfig
   | config , str => withTraceNode `Elab.Verso.block.lean (fun _ => pure m!"leanInit") <| do
     let context := Parser.mkInputContext (← parserInputString str) (← getFileName)
-    let (header, state, msgs) ← Parser.parseHeader context
+    let (header, _, msgs) ← Parser.parseHeader context
     EmbeddedLeanSyntax.save header
     if !header.raw[0].isNone then
       throwErrorAt header "Modules not yet supported here"
@@ -438,7 +439,7 @@ meta def leanInit : CodeBlockExpanderOf LeanInitBlockConfig
     if header.raw[1].isNone then -- if the "prelude" option was not set, use the current env
       let commandState := configureCommandState (← getEnv) {}
       let commandState := { commandState with scopes := [{ header := "", opts := pp.tagAppFns.set {} true }] }
-      modifyEnv <| fun env => exampleContextExt.modifyState env fun s => {s with contexts := s.contexts.insert config.exampleContext.getId (.inline commandState  state)}
+      modifyEnv <| fun env => exampleContextExt.modifyState env fun s => {s with contexts := s.contexts.insert config.exampleContext.getId (.inline commandState)}
     else
       if header.raw[2].getArgs.isEmpty then
         let (env, msgs) ← processHeader header opts msgs context 0
@@ -448,7 +449,7 @@ meta def leanInit : CodeBlockExpanderOf LeanInitBlockConfig
           liftM (m := IO) (throw <| IO.userError "Errors during import; aborting")
         let commandState := configureCommandState env {}
         let commandState := { commandState with scopes := [{ header := "", opts := pp.tagAppFns.set {} true }] }
-        modifyEnv <| fun env => exampleContextExt.modifyState env fun s => {s with contexts := s.contexts.insert config.exampleContext.getId (.inline commandState state)}
+        modifyEnv <| fun env => exampleContextExt.modifyState env fun s => {s with contexts := s.contexts.insert config.exampleContext.getId (.inline commandState)}
     if config.show then
       ``(Block.code $(quote str.getVersoCodeBlock)) -- TODO highlighting hack
     else
@@ -457,67 +458,54 @@ where
   configureCommandState (env : Environment) (msg : MessageLog) : Command.State :=
     { Command.mkState env msg with infoState := { enabled := true } }
 
+/--
+The message that a {lit}`lean` block reports for a message of its commands.
+
+With {name}`errorExpected`, an error is reported as a warning, and every message silently, since
+nothing breaks the build. Otherwise an error is reported as it is, and every other message silently.
+-/
+private meta def reportedMessage (errorExpected : Bool) (msg : Message) : Message :=
+  if errorExpected then
+    let severity := if msg.severity == .error then .warning else msg.severity
+    { msg with severity, isSilent := true }
+  else if msg.severity != .error then { msg with isSilent := true }
+  else msg
+
 open SubVerso.Highlighting Highlighted in
-@[code_block]
+@[incremental, code_block]
 meta def lean : CodeBlockExpanderOf LeanBlockConfig
   | config, str => withTraceNode `Elab.Verso.block.lean (fun _ => pure m!"lean block") <| withoutAsync do
     let x := config.exampleContext
-    let (commandState, state) ← match exampleContextExt.getState (← getEnv) |>.contexts.find? x.getId with
-      | some (.inline commandState state) => pure (commandState, state)
+    let commandState ← match exampleContextExt.getState (← getEnv) |>.contexts.find? x.getId with
+      | some (.inline commandState) => pure commandState
       | some (.module ..) => throwErrorAt x "Expected an example context for inline Lean, but found a module"
       | none => throwErrorAt x "Can't find example context"
-    let (context, startPos) ← strLitInputContext str.raw (← getFileName)
-    -- Process with empty messages to avoid duplicate output
-    let s ←
+    -- The commands are elaborated synchronously, so that their info trees and messages are complete
+    -- when they are highlighted.
+    let commandState := { commandState with
+      scopes := commandState.scopes.modifyHead fun sc => { sc with opts := Elab.async.set sc.opts false } }
+    let result ←
       withTraceNode `Elab.Verso.block.lean (fun _ => pure m!"Elaborating commands") <|
-      IO.processCommands context { state with pos := startPos, leadingStartPos? := none } { commandState with messages.unreported := {} }
-    for t in s.commandState.infoState.trees do
-      pushInfoTree t
-    for cmd in s.commands do
-      EmbeddedLeanSyntax.save cmd
-
-    if config.error then
-      if s.commandState.messages.hasErrors then
-        -- Nothing breaks the build here, so silence them all
-        for msg in s.commandState.messages.errorsToWarnings.toArray do
-          logMessage {msg with isSilent := true}
-      else
-        throwErrorAt str "Error expected in code block, but none occurred"
-    else
-      for msg in s.commandState.messages.toArray do
-        -- These errors break the build! Silence everything else to clean up output, but keep these.
-        if msg.severity != .error then
-          logMessage {msg with isSilent := true}
-        else
-          logMessage msg
+      elabLeanCode str commandState { messageReporting := .reported ∘ reportedMessage config.error }
+    for cmd in result.commands do
+      EmbeddedLeanSyntax.save cmd.stx
+    let messages : MessageLog := result.messages.foldl (init := {}) (·.add ·)
+    if config.error && !messages.hasErrors then
+      throwErrorAt str "Error expected in code block, but none occurred"
 
     if config.keep && !config.error then
       modifyEnv fun env => exampleContextExt.modifyState env fun st => {st with
-        contexts := st.contexts.insert x.getId (.inline {s.commandState with messages := {} } s.parserState)
+        contexts := st.contexts.insert x.getId (.inline result.cmdState)
       }
     if let some infoName := config.name then
       modifyEnv fun env => messageContextExt.modifyState env fun st => {st with
-        messages := st.messages.insert infoName (s.commandState.env, s.commandState.messages)
+        messages := st.messages.insert infoName (result.cmdState.env, messages)
       }
-    withTraceNode `Elab.Verso.block.lean (fun _ => pure m!"Highlighting syntax") do
-      let mut hls := Highlighted.empty
-      let infoSt ← getInfoState
-      let env ← getEnv
-      try
-        setInfoState s.commandState.infoState
-        setEnv s.commandState.env
-        let msgs := s.commandState.messages.toArray.filter (!·.isSilent)
-        for cmd in s.commands do
-          hls := hls ++
-            (← withTraceNode `Elab.Verso.block.lean (fun _ => pure m!"Highlighting {cmd}") <|
-              highlight cmd msgs s.commandState.infoState.trees)
-      finally
-        setInfoState infoSt
-        setEnv env
-      if config.show then
-        `(Block.other (Blog.BlockExt.highlightedCode { contextName := $(quote x.getId), showProofStates := $(quote config.showProofStates) } $(quote hls)) #[Block.code $(quote str.getVersoCodeBlock)])
-      else
-        ``(Block.concat #[])
+    if config.show then
+      let hls ← IO.wait result.highlighted
+      `(Block.other (Blog.BlockExt.highlightedCode { contextName := $(quote x.getId), showProofStates := $(quote config.showProofStates) } $(quote hls)) #[Block.code $(quote str.getVersoCodeBlock)])
+    else
+      ``(Block.concat #[])
 
 
 structure LeanInlineConfig where
@@ -598,8 +586,8 @@ private meta def leanInlineImpl : RoleExpanderOf LeanInlineConfig
     let some { content := str, .. } := CodeView.of code
       | throwErrorAt code "Expected an inline code element"
     let x := config.exampleContext
-    let (commandState, _) ← match exampleContextExt.getState (← getEnv) |>.contexts.find? x.getId with
-      | some (.inline commandState state) => pure (commandState, state)
+    let commandState ← match exampleContextExt.getState (← getEnv) |>.contexts.find? x.getId with
+      | some (.inline commandState) => pure commandState
       | some (.module ..) => throwErrorAt x "Expected an example context for inline Lean, but found a module"
       | none => throwErrorAt x "Can't find example context"
 

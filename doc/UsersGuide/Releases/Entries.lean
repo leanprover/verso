@@ -25,6 +25,7 @@ public import UsersGuide.Releases.Entries.HeadingIds
 public import UsersGuide.Releases.Entries.HtmlNesting
 public import UsersGuide.Releases.Entries.HtmlPageFinalization
 public import UsersGuide.Releases.Entries.IncludeLicense
+public import UsersGuide.Releases.Entries.IncrementalLeanCode
 public import UsersGuide.Releases.Entries.IncrementalTopLevelBlocks
 public import UsersGuide.Releases.Entries.InlineLeanElaboration
 public import UsersGuide.Releases.Entries.InlineLeanInfoview

@@ -229,7 +229,7 @@ private meta def elabDoc (ctx : DocElabContext) (title: StrLit) (topLevelBlocks 
   let env ← getEnv
   let titleParts ← stringToInlines title
   let titleString := inlinesToString env titleParts
-  let initDocState : DocElabM.State := { highlightDeduplicationTable := .some {} }
+  let initDocState := DocElabM.State.init ctx.docConstName
   -- Use the complete document syntax for the range, and the title syntax for the selection.
   -- This means that the outline contains all sub-parts, and clicking the root goes to the title.
   let initPartState : PartElabM.State := .init rootRangeStx title.raw
@@ -446,7 +446,7 @@ error is logged and the document's title is empty.
 -/
 private meta def startDoc (ctx : DocElabContext) (title: StrLit) : Command.CommandElabM Unit := do
   let rootRangeStx ← getRef
-  let initDocState : DocElabM.State := { highlightDeduplicationTable := .some {} }
+  let initDocState := DocElabM.State.init ctx.docConstName
   -- See `elabDoc`: the current command anchors the root range; the title literal is the selection.
   let initPartState : PartElabM.State := .init rootRangeStx title.raw
   modifyEnv (docEnvironmentExt.setState · ⟨⟨ctx.genreSyntax⟩, ctx, initDocState, initPartState⟩)
@@ -502,7 +502,7 @@ private meta def runVersoBlock (block : VersoBlock)
   let name ← runPartElabInEnv PartElabM.nextBlockDefinitionName
   let some recovered := recovered?
     | runPartElabInEnv (snap? := snap?) <| elabTopLevelBlock name block
-  let saved ← runPartElabInEnv <| startTopLevelBlock block
+  let saved ← runPartElabInEnv <| startTopLevelBlock name block
   let suppress := (← read).suppressElabErrors
   let children := recovered.mapIdx fun i b =>
     -- The last piece ends at the parse error.

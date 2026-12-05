@@ -305,7 +305,16 @@ lake exe verso-internal-fuzz shrink <out>/seed-<n>/shrunk.json
 
     The diagnostics are the server's interactive diagnostics, which
     the infoview shows. A diagnostic's range, severity, message and
-    whether the server marks it as silent are compared. The published
+    whether the server marks it as silent are compared. A parse error
+    that starts in the code of a `lean` block is compared by its start
+    and severity only: its message is that of Lean's parser
+    (`expected …` or `unexpected …; expected …`) and its severity is
+    error. After an edit that leaves a command's syntax unchanged,
+    Lean keeps the command's parse error from before the edit, with
+    the message and end of the old text, even when the token after the
+    error has changed. The same happens in a plain Lean file. In a
+    comparison of the published diagnostics between the two servers,
+    such a parse error is compared in the same way. The published
     diagnostics are those that an editor shows. The fuzzer derives
     them from the server's `textDocument/publishDiagnostics`
     notifications: an incremental notification adds its diagnostics to
@@ -316,10 +325,12 @@ lake exe verso-internal-fuzz shrink <out>/seed-<n>/shrunk.json
     of the two servers are compared too.
 
     The times in the messages of the trace class `Elab.Verso.blocks`
-    are left out of the compared diagnostics. A goal in a diagnostic,
-    such as an unsolved goal, is compared as the infoview shows it:
-    its case name, its hypotheses and its target. The semantic oracle
-    also compares the intermediate states described under "Fuzz Runs".
+    are left out of the compared diagnostics. Of the messages of the
+    trace class `Elab.Verso.leanCode`, only the ranges of the commands
+    are compared. A goal in a diagnostic, such as an unsolved goal, is
+    compared as the infoview shows it: its case name, its hypotheses
+    and its target. The semantic oracle also compares the intermediate
+    states described under "Fuzz Runs".
 
     Through the diagnostics, the semantic oracle also compares the
     document's value. Generated documents import the module
@@ -334,7 +345,14 @@ lake exe verso-internal-fuzz shrink <out>/seed-<n>/shrunk.json
     the names of these constants, of bound variables and of universe
     parameters. The messages of a block whose value differs from the
     cold elaboration's are reported as a difference at that block,
-    with the first line `value digest of the top-level block`.
+    with the first line `value digest of the top-level block`. The
+    document's value contains the highlighting of its Lean code, with
+    the code's messages. The document's digest is therefore compared
+    only when the parse errors of Lean code are the same in both
+    servers, with their messages and ends, since Lean can keep a parse
+    error from before an edit, as described above. The servers don't
+    set `trace.Elab.reuse`, whose messages in Lean code differ between
+    the two servers.
 
     The proof state at a position in a proof consists of all the goals
     there. It is requested with `$/lean/plainGoal`, which gives each
@@ -364,15 +382,56 @@ lake exe verso-internal-fuzz shrink <out>/seed-<n>/shrunk.json
   an LSP edit, the server must reuse every top-level block that ends
   before the edit's first changed position, except the last block that
   starts before that position.
+
+    In a `lean` code block, the oracle catches a Lean command or
+    tactic that is elaborated again even though Lean should reuse it.
+    Each time the server elaborates a `lean` block, it reports a
+    message of the trace class `Elab.Verso.leanCode`. The message
+    gives each command's text range and whether Lean reused the
+    command from the block's previous elaboration. For the first
+    command that Lean elaborated again, it also gives each tactic's
+    range and whether Lean reused it. Lean reuses a command when its
+    text is unchanged, from its start to the next command's start, and
+    so is all text before it. A change in the whitespace or comments
+    after a command therefore elaborates that command again. After a
+    parse error, a command's syntax can reach past the next command's
+    start, and its text then goes on to the end of its syntax. The
+    oracle requires every command whose text ends before the edit
+    position. It requires them only when the server gives the code
+    block its previous elaboration: when the block is a top-level
+    block, or a child that follows the children that the oracle
+    requires of its parent. The edit must also leave the block's
+    opening line unchanged. In the first command that Lean elaborates
+    again, the oracle requires the tactics that end before the edit
+    position. Such a tactic may be inside a bullet or a `have` that
+    contains the edit position, but not inside another tactic that
+    does. Tactics from the first error in the command on aren't
+    required, since Lean doesn't keep the result of a tactic that
+    throws. A parse error starts where the token before it ends, so
+    the tactic that ends there isn't required either: before the edit,
+    its syntax may have gone on. Tactics are required only after an
+    edit sequence of one LSP edit, after each LSP edit when the fuzz
+    run waits for diagnostics, and after a sequence that it waited
+    between. After a sequence that it didn't wait between, commands
+    are required when every state keeps the code block's opening line
+    and closing fence.
+
 - **Language server.** The language server oracle catches responses to
   LSP requests that are wrong for the document. It runs the _language
   server checks_ of `VersoGen` against the surface document after each
   edit sequence. These cover document symbols, folding ranges, go to
   definition and highlights at links and footnotes, hovers, semantic
-  tokens, and the proof states in the proofs of `lean` code blocks. In
-  a generated theorem or example, the proof state before the closing
-  tactic has one goal, the statement, and after it the proof state has
-  no goals.
+  tokens, and the proof states in the proofs of `lean` code blocks.
+  The generator states the proof state at each position where it
+  requests one. A generated theorem's hypotheses are its binders, the
+  variables that it introduces and the results of its `have`s. After
+  `constructor`, it has a goal for each case, and a bullet focuses on
+  the first of them. Some edits break a proof, with a failing closing
+  tactic, a misspelled hypothesis or a removed last step, and others
+  repair it. Some generated proofs are broken from the start. In a
+  broken proof, the generator states the proof states only before the
+  first step with an error. Blocks with `+error` contain a broken
+  proof from the start. The checks ignore diagnostics.
 - **Liveness.** The liveness oracle catches a server that doesn't
   answer within the time limit. It fails when the fuzzer's watchdog
   stops an execution, or when a server doesn't finish its shutdown
@@ -441,10 +500,19 @@ lake exe verso-internal-fuzz shrink <out>/seed-<n>/shrunk.json
   definition, such as a header, is covered only by the document's
   digest. Lean doesn't run linters on a command with a parse error, so
   a top-level block with a parse error has no digest, and neither does
-  the document when its last block has one.
+  the document when its last block has one. The document's digest
+  isn't compared in a state where the parse errors of Lean code differ
+  between the servers.
 - Hovers are compared only at a sample of word starts, at most eight
   by default. Proof states are compared only in generated theorems and
   examples.
+- A tactic that leaves the metavariable context unchanged, such as
+  `sleep`, counts as reused when the tactic before it is. The trace
+  record recognizes a reused tactic by its metavariable context.
+- After an edit sequence that the fuzzer didn't wait between, a
+  command's trace record says only whether Lean reused it from the
+  last elaboration. A command elaborated again in an unobserved
+  intermediate state goes unnoticed.
 - No generated edit inserts a reference to a link definition or a
   footnote together with a new definition for it. `VersoGen` makes
   that kind of edit only when it constructs a base document.
@@ -477,5 +545,5 @@ genre profile or a new kind of edit. Comparing other things, such as
 two toolchains, takes a different pair of servers in the execution,
 such as one server of each toolchain. Tied to incremental elaboration
 are the pair of a re-elaborating and a cold server, the reuse oracle,
-which reads the trace class `Elab.Verso.blocks`, and the delays
-between LSP edits.
+which reads the trace classes `Elab.Verso.blocks` and
+`Elab.Verso.leanCode`, and the delays between LSP edits.

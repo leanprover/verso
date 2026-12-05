@@ -147,7 +147,7 @@ public structure ChildTasks (α : Type) where
   inner : Option ChildrenTree := none
   /--
   The ranges that the editor marks as in progress until the child finishes, which are the
-  delimiters of a directive with children of its own.
+  delimiters of a directive or code block that has children of its own.
   -/
   ownProgress : Array Syntax.Range := #[]
 deriving Inhabited
@@ -184,7 +184,7 @@ deriving TypeName
 
 /--
 The value of the custom info node that groups info trees that a snapshot of their own reports, such
-as the info trees of a child of a block.
+as the info trees of a child of a block or of the Lean commands in a code block.
 -/
 structure SnapshotInfoGroup where
 deriving TypeName
@@ -192,6 +192,16 @@ deriving TypeName
 /-- The trees {name}`trees` in a group that the snapshots of the enclosing children leave out. -/
 def snapshotInfoGroup (trees : PersistentArray InfoTree) : InfoTree :=
   .node (.ofCustomInfo { stx := .missing, value := Dynamic.mk SnapshotInfoGroup.mk }) trees
+
+/--
+Adds the info trees {name}`trees` to the command's info tree, which the language server's handlers
+that read a command's final state search.
+
+The snapshots of the current child and of the children that contain it don't report the trees. The
+caller reports them through a snapshot under the current child.
+-/
+public def pushSnapshotInfoTrees [Monad m] [MonadInfoTree m] (trees : Array InfoTree) : m Unit :=
+  pushInfoTree <| snapshotInfoGroup trees.toPArray'
 
 /-- The trees {name}`ts` without the groups of {name}`snapshotInfoGroup`. -/
 partial def withoutSnapshotInfo (ts : PersistentArray InfoTree) : PersistentArray InfoTree :=
@@ -402,6 +412,16 @@ def ChildTasks.agrees (opts : Options) (old : ChildTasks α) (new : ChildPromise
   old.stx.eqWithInfoAndTraceReuse opts new.stx && startsAtSamePlace opts old.startPos? new.stx
     new.startPos?
 
+/--
+The ranges of the delimiters of the block {name}`stx`: a directive's opening and closing delimiters,
+or a code block's fences. They are empty for another block.
+-/
+def delimiterRanges (stx : Syntax) : Array Syntax.Range :=
+  if stx.isOfKind ``Lean.Doc.Parser.Block.codeblock then
+    stx.getArgs.filter (·.isOfKind ``Lean.Doc.Parser.codeBlockFence)
+      |>.filterMap (·.getRange? (canonicalOnly := true))
+  else PartialDirectiveView.delimiterRanges stx
+
 /-- The snapshot tasks by which the parent's snapshot lists the child of {name}`p`. -/
 def ChildPromises.tasks [Inhabited α] (p : ChildPromises α) : ChildTasks α where
   stx := p.stx
@@ -418,7 +438,7 @@ def ChildPromises.tasks [Inhabited α] (p : ChildPromises α) : ChildTasks α wh
       stx? := some p.stx, reportingRange := .ofOptionInheriting p.progressRange?
       task := inner.resultD default, cancelTk? := p.cancelTk }
     takeOver? := some (inner, p.receivedCell) }
-  ownProgress := if p.inner?.isSome then PartialDirectiveView.delimiterRanges p.stx else #[]
+  ownProgress := if p.inner?.isSome then delimiterRanges p.stx else #[]
 
 /--
 The snapshot tree of a child's own children when the child passes on the tree that it received to
@@ -1222,6 +1242,9 @@ rethrown.
 Each child runs on its syntax without trailing whitespace, and what it prints becomes a message at
 its start, as {name}`withOutputAsMessage` describes. The child's
 {name}`PartElabM.State.blockHasMissing` says whether that syntax contains {name}`Syntax.missing`.
+Each child runs with names of delayed highlights of its own, which depend on the child's place
+and on the child sequence that this call starts, as {name}`withChildDelayedHighlightNames`
+describes.
 
 With an unused snapshot bundle in the context, each child is reported through a snapshot of its own,
 with a bundle for the child's own children unless {name}`nonIncremental` is true. The children are
@@ -1247,6 +1270,7 @@ public def elabChildrenByPriority (children : Array Syntax) (act : Syntax → Na
       stx, errorSettings := ← childErrorSettings stx (i + 1 == children.size), index := i
       : BlockChild }
   withTheReader DocElabContext ({ · with snap? := none }) do
+  let sequence ← nextChildSequence
   let children ← inPriorityOrder children priority
   let cancelTk? := (← readThe Core.Context).cancelTk?
   if let some tk := cancelTk? then
@@ -1255,8 +1279,8 @@ public def elabChildrenByPriority (children : Array Syntax) (act : Syntax → Na
     | inSourceOrder <$> children.mapM fun c => do
         -- As with a bundle, child expanders are passed their syntax without trailing whitespace.
         let stx := c.stx.unsetTrailing
-        return (c.index,
-          ← withChildErrorSettings c.errorSettings (withOutputAsMessage stx (act stx c.place)))
+        return (c.index, ← withChildDelayedHighlightNames sequence c.place <|
+          withChildErrorSettings c.errorSettings (withOutputAsMessage stx (act stx c.place)))
   let opts ← getOptions
   let candidate? := (← readThe DocElabContext).candidate?
   let fileMap ← getFileMap
@@ -1310,7 +1334,8 @@ public def elabChildrenByPriority (children : Array Syntax) (act : Syntax → Na
       return none
     return some (old, result)
   inSourceOrder <$> runWithOldChildren children old agreeing reuse fun c promises reused? =>
-    return (c.index, ← runBlockChild (act · c.place) c promises reused?)
+    return (c.index, ← withChildDelayedHighlightNames sequence c.place <|
+      runBlockChild (act · c.place) c promises reused?)
 
 /--
 Runs {name}`act` with the context's bundle, whose old snapshot is used only when {name}`outer`
@@ -1343,3 +1368,74 @@ public def withNarrowedReuse (outer : Syntax → Option Syntax) (stx : Syntax) (
       | _, _ => false
   let r := { r with keep }
   withTheReader DocElabContext ({ · with snap? := some { snap with old? := some r.old } }) act
+
+/-! # Code Blocks -/
+
+/-- The snapshot of a code block that an expander with the attribute {lit}`incremental` elaborated. -/
+structure CodeBlockSnapshot extends Snapshot where
+  /-- The syntax that the expander elaborated. -/
+  stx : Syntax
+  /-- The declaration name of the expander, if it ran as a candidate. -/
+  candidate? : Option Name
+  /--
+  The expander's own snapshot, which is an empty leaf when the expander's start threw an exception.
+  -/
+  data : SnapshotTask DynamicSnapshot
+deriving TypeName
+
+instance : ToSnapshotTree CodeBlockSnapshot where
+  toSnapshotTreeM s := return ⟨← s.toSnapshot.transform, #[← s.data.transform]⟩
+
+/--
+Runs {name}`start` with the data of the code block's previous snapshot, when it may be used, and
+makes the data returned by {name}`start` the code block's snapshot. Returns that data, and whether
+the language server reports it.
+
+The old data may be used when the code block is the first child of its parent that isn't reused, the
+same expander elaborated it, and the code block's opening line is unchanged. Otherwise {name}`start`
+receives {name}`none`, and the old snapshot is cancelled. Without a snapshot bundle, {name}`start`
+receives {name}`none` and the language server doesn't report its data.
+
+When the next version of the document has taken over the code block, this function throws an
+interrupt without running {name}`start`. Otherwise the next version reads the data once
+{name}`start` returns, so {name}`start` returns data whose tasks the expander's further work
+finishes. When {name}`start` throws an exception, the old snapshot is cancelled. An expander calls
+this function at most once, and only when it has the attribute {lit}`incremental`.
+-/
+public def withCodeBlockSnapshot [TypeName α] [ToSnapshotTree α] (start : Option α → DocElabM α) :
+    DocElabM (α × Bool) := do
+  let some snap ← unusedBundle? | return (← start none, false)
+  withTheReader DocElabContext ({ · with snap? := none }) do
+  let some taken ← takeOverOld snap (← readThe Core.Context).cancelTk? (unwrap := true)
+    | throwInterruptException
+  let candidate? := (← readThe DocElabContext).candidate?
+  let oldBlock? := taken.old?.bind (·.val.get.toTyped? CodeBlockSnapshot)
+    |>.filter (fun old => candidate?.isSome && old.candidate? == candidate?)
+  let oldData? ← oldBlock?.bindM fun old => return (← IO.wait old.data.task).toTyped? α
+  if let some old := taken.old? then
+    if oldData?.isNone then
+      if (← getOptions).getBool `trace.Elab.reuse then
+        IO.eprintln s!"reuse stopped: the old code block has no snapshot of the same expander at \
+          {old.stx}"
+      old.val.cancelRec
+  -- The code block is claimed before `start` runs, so that the work that `start` begins belongs
+  -- to the version that the language server keeps.
+  let data ← IO.Promise.new
+  let empty : DynamicSnapshot := .ofTyped ({ diagnostics := .empty } : SnapshotLeaf)
+  unless ← claim snap.new (.ofTyped ({
+      diagnostics := .empty, stx := ← getRef, candidate?
+      data := { stx? := some (← getRef), task := data.resultD empty, cancelTk? := none }
+    } : CodeBlockSnapshot)) do
+    throwInterruptException
+  try
+    let d ← start oldData?
+    data.resolve (.ofTyped d)
+    taken.cancelUnused
+    return (d, true)
+  catch ex =>
+    -- The old snapshot isn't used once `start` has failed.
+    taken.cancelUnused
+    if let some old := taken.old? then old.val.cancelRec
+    throw ex
+  finally
+    data.resolve empty
