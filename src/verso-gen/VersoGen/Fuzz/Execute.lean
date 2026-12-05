@@ -738,6 +738,11 @@ structure SentEdits where
   changed, when the fuzzer waits for diagnostics between the sequence's LSP edits.
   -/
   lastEdit? : Option (Array TextDiagnostic × String.Pos.Raw)
+  /--
+  The diagnostics after each LSP edit but the last, when the fuzzer waits for the diagnostics
+  between LSP edits, and otherwise none.
+  -/
+  intermediate : Array (Array TextDiagnostic)
 
 /--
 Sends the LSP edits of an edit sequence, comparing intermediate states as the fuzz run's
@@ -766,6 +771,7 @@ def ExecState.sendEdits (s : ExecState) (doc : OpenDoc) (text : String)
   let mut readAt := 0
   let mut sites := proofStateSites.map (FileMap.ofString text).lspPosToUtf8Pos
   let mut before := prev
+  let mut intermediate := #[]
   for e in edits, headerEnd? in burst.headerEnds, j in 1...(edits.size + 1) do
     s.record (.sending sequence j edits.size)
     s.inc.seen.sent headerEnd?
@@ -781,9 +787,10 @@ def ExecState.sendEdits (s : ExecState) (doc : OpenDoc) (text : String)
           s.compareWithCold doc state read sequence (edits.extract 0 j) false #[]
             (sites.map (FileMap.ofString read).utf8PosToLspPos)
         before := state.map (·.diagnostic)
+        intermediate := intermediate.push before
   let lastEdit? :=
     if delay matches .waitForDiagnostics then some (before, read.firstDiffPos burst.text) else none
-  return { text := burst.text, editPos := burst.editPos, lastEdit? }
+  return { text := burst.text, editPos := burst.editPos, lastEdit?, intermediate }
 
 /--
 Applies the language server oracle after an edit sequence, unless the fuzz run's configuration
@@ -809,17 +816,19 @@ Applies the reuse, language server and semantic oracles after an edit sequence. 
 before the sequence are {name}`prev`, and the interactive diagnostics after it {name}`rendered`.
 
 {name}`waited` is true when the sequence has more than one LSP edit and the fuzzer waited for the
-diagnostics after each of them. When the sequence has more than one LSP edit and the fuzzer didn't
-wait between them, {name}`states` are the top-level blocks of each of its states. They go from the
-state before the sequence to the state after it, and otherwise there are none.
+diagnostics after each of them, and {name}`intermediate` are then the diagnostics after each LSP
+edit but the last. When the sequence has more than one LSP edit and the fuzzer didn't wait between
+them, {name}`states` are the top-level blocks of each of its states. They go from the state before
+the sequence to the state after it, and otherwise there are none.
 -/
 def ExecState.applyOracles (s : ExecState) (doc : OpenDoc) (text : String)
     (prev : Array TextDiagnostic) (rendered : Array RenderedDiagnostic) (editPos : String.Pos.Raw)
     (surfaceDoc : Part NodeId) (sequence : Nat) (edits : Array Lsp.TextEdit) (waited : Bool)
-    (states : Array (Array Syntax)) : ExceptT Failure IO Unit := do
+    (intermediate : Array (Array TextDiagnostic)) (states : Array (Array Syntax)) :
+    ExceptT Failure IO Unit := do
   let diags := rendered.map (·.diagnostic)
   let violation? := reuseViolation? text (blockOutlines prev) editPos (edits.size == 1) prev diags
-    (waited := waited) (states := states)
+    (waited := waited) (intermediate := intermediate) (states := states)
   if let some v := violation? then throwThe Failure (.reuse sequence v)
   s.checkLanguageServer doc text surfaceDoc sequence
   s.compareWithCold doc rendered text sequence edits true (usePositions s.profile surfaceDoc text)
@@ -832,8 +841,9 @@ the text and the diagnostics after the sequence. The surface document before the
 
 When the fuzzer waits for the diagnostics between LSP edits, the reuse oracle checks the last LSP
 edit on its own too, as {name}`ExecState.sendEdits` checks the ones before it, and it requires
-children at the sequence's end as it does after a sequence of one LSP edit. A sequence of one LSP
-edit is left to the check of the whole sequence, whose rule for it is stricter. With any other
+children at the sequence's end as it does after a sequence of one LSP edit. A child that differs in
+one of the intermediate states isn't required. A sequence of one LSP edit is left to the check of
+the whole sequence, whose rule for it is stricter. With any other
 delay, the reuse oracle requires the children of {lit}`requiredAcrossStates` at the sequence's end.
 -/
 def ExecState.sendSequence (s : ExecState) (doc : OpenDoc) (text : String)
@@ -841,7 +851,7 @@ def ExecState.sendSequence (s : ExecState) (doc : OpenDoc) (text : String)
     (before surfaceDoc : Part NodeId) (sequence : Nat) :
     ExceptT Failure IO (String × Array TextDiagnostic) := do
   let proofStateSites := (expectedProofStates s.profile before).map (·.position)
-  let { text := after, editPos, lastEdit? } ←
+  let { text := after, editPos, lastEdit?, intermediate } ←
     s.sendEdits doc text prev edits split sequence proofStateSites
   s.record (.waitingAfterLast sequence)
   s.guard s.inc (waitForDiagnostics s.inc.seen doc)
@@ -860,7 +870,8 @@ def ExecState.sendSequence (s : ExecState) (doc : OpenDoc) (text : String)
   if let some .reuse := s.cfg.injectedFault then
     s.sendReuseFault doc after prev editPos (edits.size == 1)
   let rendered ← s.diagnostics doc
-  s.applyOracles doc after prev rendered editPos surfaceDoc sequence edits waited states
+  s.applyOracles doc after prev rendered editPos surfaceDoc sequence edits waited
+    intermediate states
   return (after, rendered.map (·.diagnostic))
 
 /-- Opens the base document in the re-elaborating server and waits for its diagnostics. -/

@@ -20,7 +20,7 @@ through which a top-level block's command reports the block. The last block of a
 document is a Lean command of another kind than the blocks before it, so adding or removing a block
 at the end of a document changes the command of the block before it. The semantic tokens of a reused
 block's embedded Lean code are tested too, in {lit}`#doc` and {lit}`#docs` documents and in reused
-children of lists, description lists and block quotes.
+children of lists, description lists, block quotes and incremental directives.
 
 A failure means that a block that could be reused was elaborated again, that a message is on the
 wrong snapshot, or that the document's diagnostics or semantic tokens differ from those of a cold
@@ -254,9 +254,9 @@ def LspDocument.coldTokens (s : LspDocument) : ClientM (Array SemanticToken) := 
 def leanBlock : String := "```lean\ntheorem trees_grow : 1 + 0 = 1 := by\n  simp\n```\n"
 
 /--
-The elaboration time of the trace record of the innermost child of a list, a description list or a
-block quote that starts with the first occurrence of {name}`childStart`. The test fails if no trace
-record describes such a child.
+The elaboration time of the trace record of the innermost child of a list, a description list, a
+block quote or an incremental directive that starts with the first occurrence of
+{name}`childStart`. The test fails if no trace record describes such a child.
 
 A list's first item starts where the list starts, and the item has the smaller block size.
 -/
@@ -362,3 +362,20 @@ def embeddedLeanTokensReusedInChildren : Test := do
     let text := doc "> * Trees grow:\n\n    ```lean\n    theorem trees_grow : 1 + 0 = 1 := by\n      \
       simp\n    ```\n\n  * Leaves change color in the fall.\n"
     checkReusedTokens "tokens-item-in-block-quote" text autumn item
+
+/--
+The embedded Lean code of a reused child of an incremental directive has the semantic tokens of a
+cold elaboration, also when the code is in a list inside the directive. In each case, a paragraph
+after the child with the Lean code block is edited.
+-/
+@[test]
+def embeddedLeanTokensReusedInDirective : Test := do
+  if ← skipped then return
+  let doc (blocks : String) := manualPreamble ++ "#doc (Manual) \"Embedded Lean\" =>\n\n" ++ blocks
+  result "directive child" do
+    let text := doc (":::paragraph\n" ++ leanBlock ++ "\nLeaves change color in the fall.\n:::\n")
+    checkReusedTokens "tokens-directive" text autumn (·.childTime · "```lean")
+  result "list item in a directive" do
+    let text := doc ":::paragraph\n* Trees grow:\n\n  ```lean\n  theorem trees_grow : 1 + 0 = 1 := by\n    \
+      simp\n  ```\n\n* Leaves change color in the fall.\n:::\n"
+    checkReusedTokens "tokens-item-in-directive" text autumn (·.childTime · "* Trees grow")

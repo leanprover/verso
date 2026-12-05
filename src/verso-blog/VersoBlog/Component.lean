@@ -319,8 +319,10 @@ elab_rules : command
       let cmd3 ←
         `(command|
           @[directive $x]
-          def $dirName : DirectiveExpanderOf T
-            | $argPat, blocks => do `($qArgs #[$$(← blocks.mapM Verso.Doc.Elab.elabBlock),*]))
+          def $dirName : Verso.Doc.Elab.IncrementalDirectiveExpanderOf T
+            | $argPat, blocks => do
+              return Verso.Doc.Elab.Incremental.elabChildrenThen blocks fun xs =>
+                `($qArgs $$xs))
       elabCommand cmd3
 
 

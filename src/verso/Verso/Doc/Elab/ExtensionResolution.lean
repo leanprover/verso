@@ -72,7 +72,8 @@ public meta def isCodeBlockExpanderTargetType (declName : Name) : DocElabM Bool 
   isExpanderTargetType declName ``CodeBlockExpander ``toCodeBlock
 
 public meta def isDirectiveExpanderTargetType (declName : Name) : DocElabM Bool :=
-  isExpanderTargetType declName ``DirectiveExpander ``toDirective
+  isExpanderTargetType declName ``DirectiveExpander ``toDirective <||>
+    isExpanderTargetType declName ``IncrementalDirectiveExpander ``toIncrementalDirective
 
 public meta def throwExtensionNotRegisteredError
     (kind attrName : String) (isExpanderTarget : Name → DocElabM Bool) (name : Ident) (resolvedName : Name) :

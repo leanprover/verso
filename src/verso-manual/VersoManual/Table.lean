@@ -188,8 +188,24 @@ meta instance : FromArgs TableConfig m := ⟨TableConfig.parse⟩
 
 end
 
+/--
+The block of a table whose cells are the inner items of the elaborated list of lists
+{name}`contents`. Blocks that aren't lists are left out.
+-/
+def tableOfLists (columns : Nat) (header : Bool) (tag : Option String)
+    (alignment : Option TableConfig.Alignment) (contents : Array (Doc.Block Manual)) :
+    Doc.Block Manual :=
+  .other (Block.table columns header tag alignment) #[.ul (contents.flatMap rows)]
+where
+  rows : Doc.Block Manual → Array (Doc.ListItem (Doc.Block Manual))
+    | .ul items => items.flatMap fun row => row.contents.flatMap cells
+    | _ => #[]
+  cells : Doc.Block Manual → Array (Doc.ListItem (Doc.Block Manual))
+    | .ul items => items
+    | _ => #[]
+
 @[directive]
-meta def table : DirectiveExpanderOf TableConfig
+meta def table : IncrementalDirectiveExpanderOf TableConfig
   | cfg, contents => do
     -- The table should be a list of lists. Extract them!
     let #[oneBlock] := contents
@@ -211,6 +227,6 @@ meta def table : DirectiveExpanderOf TableConfig
 
         throwErrorAt oneBlock s!"Expected all rows to have same number of columns, but got {rows.map (·.size)}"
 
-      let flattened := rows.flatten
-      let blocks : Array (Syntax.TSepArray `term ",") ← flattened.mapM (·.mapM elabBlock)
-      ``(Block.other (Block.table $(quote columns) $(quote cfg.header) $(quote cfg.name) $(quote cfg.alignment)) #[Block.ul #[$[Verso.Doc.ListItem.mk #[$blocks,*]],*]])
+      return Incremental.elabChildrenThen #[oneBlock] fun xs =>
+        ``(tableOfLists $(quote columns) $(quote cfg.header) $(quote cfg.name)
+          $(quote cfg.alignment) $xs)
