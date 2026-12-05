@@ -62,15 +62,15 @@ meta def lastItemEndsWith (v : Lean.Doc.UnorderedListView) (text : String) : Boo
 An incremental block expander.
 
 It rejects the lists whose last item doesn't end with "ferns." before it uses the bundle. For the
-others, it elaborates each item's blocks with {name}`Incremental.elabChildrenUsing` and discards
-them, so that each item becomes a paragraph with the text "FERN".
+others, it elaborates each item's blocks with {name}`Incremental.elabChildrenByPriority` and
+discards them, so that each item becomes a paragraph with the text "FERN".
 -/
 @[block_expander Lean.Doc.Parser.Block.ul, incremental]
 public meta def fernList : BlockExpander
   | .ul v => do
     unless lastItemEndsWith v "ferns." do throwUnsupportedSyntax
     let genre := (← readThe DocElabContext).genreSyntax
-    let items ← Incremental.elabChildrenUsing (v.items.map (·.stx.raw)) fun item => do
+    let items ← Incremental.elabChildrenByPriority (v.items.map (·.stx.raw)) fun item _ => do
       discard <| Incremental.elabChildren (item[1].getArgs.map (⟨·⟩))
       ``(Verso.Doc.ListItem.mk (α := Verso.Doc.Block $(⟨genre⟩))
           #[Verso.Doc.Block.para #[Verso.Doc.Inline.text "FERN"]])
@@ -79,14 +79,14 @@ public meta def fernList : BlockExpander
 
 /--
 An incremental block expander that rejects the lists whose first item starts with "Pines" late:
-after it has elaborated their items' blocks with {name}`Incremental.elabChildrenUsing`. It rejects
-the other lists before it uses the bundle.
+after it has elaborated their items' blocks with {name}`Incremental.elabChildrenByPriority`. It
+rejects the other lists before it uses the bundle.
 -/
 @[block_expander Lean.Doc.Parser.Block.ul, incremental]
 public meta def lateList : BlockExpander
   | .ul v => do
     unless firstWordIs v "Pines" do throwUnsupportedSyntax
-    discard <| Incremental.elabChildrenUsing (v.items.map (·.stx.raw)) fun item => do
+    discard <| Incremental.elabChildrenByPriority (v.items.map (·.stx.raw)) fun item _ => do
       discard <| Incremental.elabChildren (item[1].getArgs.map (⟨·⟩))
       ``(())
     throwUnsupportedSyntax
@@ -245,9 +245,9 @@ run_cmd do
     every snapshot task finished: {finished}"
 
 /--
-Runs {name}`act` on an atom for each of {name}`names` with {name}`Incremental.elabChildrenUsing`, in
-the environment {name}`env`, with a bundle whose old snapshot is {name}`old?` and whose promise is
-{name}`new`.
+Runs {name}`act` on an atom for each of {name}`names` with
+{name}`Incremental.elabChildrenByPriority`, in the environment {name}`env`, with a bundle whose old
+snapshot is {name}`old?` and whose promise is {name}`new`.
 -/
 meta def runChildrenIn (env : Environment) (new : IO.Promise DynamicSnapshot)
     (old? : Option DynamicSnapshot) (names : Array String) (act : Syntax → DocElabM Term) :
@@ -258,7 +258,9 @@ meta def runChildrenIn (env : Environment) (new : IO.Promise DynamicSnapshot)
     { (default : DocElabContext) with snap? := some snap, candidate? := some `test }
   let coreCtx : Core.Context := { fileName := "<test>", fileMap := default }
   let x : CoreM (Array Term) :=
-    (·.1) <$> (((Incremental.elabChildrenUsing (names.map mkAtom) act).run ctx {} default).run').run'
+    (·.1) <$>
+      (((Incremental.elabChildrenByPriority (names.map mkAtom) (fun stx _ => act stx)).run ctx {}
+        default).run').run'
   (x.run' coreCtx { env }).toBaseIO
 
 /-- The snapshot of the own children of the first child in {name}`parent`, once it is resolved. -/
@@ -293,7 +295,7 @@ A child that is elaborated by {name}`fernList`, the incremental candidate, and w
 -/
 meta def asFernList (act : Syntax → DocElabM Term) (_ : Syntax) : DocElabM Term :=
   withCandidate ``fernList do
-    discard <| Incremental.elabChildrenUsing #[mkAtom "a"] act
+    discard <| Incremental.elabChildrenByPriority #[mkAtom "a"] fun stx _ => act stx
     return quote "list"
 
 /-

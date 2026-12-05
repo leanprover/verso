@@ -750,7 +750,7 @@ public structure BlockChildResult where
   /-- Whether the child's errors were suppressed and whether it ended at a parse error. -/
   errorSettings : ChildErrorSettings
 
-/-- The snapshot of one child run by {lit}`elabChildrenUsing`. -/
+/-- The snapshot of one child run by {lit}`elabChildrenByPriority`. -/
 public structure BlockChildSnapshot extends Snapshot where
   /-- The child's syntax without trailing whitespace. -/
   stx : Syntax
@@ -792,9 +792,9 @@ public instance : ToSnapshotTree BlockChildSnapshot where
     withReader (·.compose { addTrailing := s.trailing }) do
       return ⟨← s.toSnapshot.transform, #[info] ++ (← s.moreSnaps.mapM (·.transform))⟩
 
-/-- The snapshot of the children run by one call of {lit}`elabChildrenUsing`. -/
+/-- The snapshot of the children run by one call of {lit}`elabChildrenByPriority`. -/
 public structure BlockChildrenSnapshot extends Snapshot where
-  /-- The snapshot tasks of the children, in order. -/
+  /-- The snapshot tasks of the children, in the order of elaboration. -/
   children : Array (ChildTasks BlockChildSnapshot)
   /-- The declaration name of the candidate that ran the children, if there was one. -/
   candidate? : Option Name
@@ -879,12 +879,31 @@ public def unusedBundle? : DocElabM (Option (SnapshotBundle DynamicSnapshot)) :=
   if ← passesOn snap.new then throwInterruptException
   return none
 
-/-- A child of a block, as run by {lit}`elabChildrenUsing`. -/
+/-- A child of a block, as run by {lit}`elabChildrenByPriority`. -/
 structure BlockChild where
   /-- The child's syntax, with its trailing whitespace. -/
   stx : Syntax
   /-- Whether the child's elaboration errors are suppressed and whether it ends at a parse error. -/
   errorSettings : ChildErrorSettings
+  /-- The child's index among the block's children in source order. -/
+  index : Nat
+  /-- The child's place in the order of elaboration, counted from 0. -/
+  place : Nat := 0
+
+/--
+The children {name}`children` by descending {name}`priority` and in source order among equal
+priorities, each with its place in that order. {name}`priority` runs on the children in source
+order.
+-/
+def inPriorityOrder (children : Array BlockChild) (priority : Syntax → DocElabM Nat) :
+    DocElabM (Array BlockChild) := do
+  let prioritized ← children.mapM fun c => return (← priority c.stx, c)
+  let sorted := prioritized.qsort fun (p, c) (p', c') => p > p' || (p == p' && c.index < c'.index)
+  return sorted.mapIdx fun place (_, c) => { c with place }
+
+/-- The terms {name}`terms`, each with its child's index in source order, in source order. -/
+def inSourceOrder (terms : Array (Nat × Term)) : Array Term :=
+  terms.qsort (·.1 < ·.1) |>.map (·.2)
 
 /--
 Restores a reused child of a block from its old snapshot {name}`old`, and resolves the child's
@@ -1009,28 +1028,38 @@ def runBlockChild (act : Syntax → DocElabM Term) (child : BlockChild)
   | .error ex => throw ex
 
 /--
-Elaborates the children of a block in order with {name}`act` and rethrows a child's exception.
+Elaborates the children of a block with {name}`act` by descending {name}`priority` and in source
+order among equal priorities, and returns their terms in source order. A child's exception is
+rethrown.
 
-With an unused snapshot bundle in the context, it reports each child through a snapshot of its own,
-with a bundle for the child's own children unless {name}`nonIncremental` is true, and it reuses the
-unchanged children before an edit that were run by the same candidate
-({name}`DocElabContext.candidate?`) and start on the old children's lines and columns. The caller
-must make sure that the children's elaboration depends on nothing that the caller computed before
-them, apart from syntax compared with {lit}`withNarrowedReuse`.
+{name}`priority` runs on every child in source order before the first child is elaborated.
+{name}`act` receives a child's syntax and its place in the order of elaboration, counted from 0.
+
+With an unused snapshot bundle in the context, each child is reported through a snapshot of its own,
+with a bundle for the child's own children unless {name}`nonIncremental` is true. The children are
+reused along the order of elaboration, when they were run by the same candidate
+({name}`DocElabContext.candidate?`). A child is reused when every child before it in that order was
+reused, its syntax is that of the old child at its place, and it starts on the old child's line and
+column. The caller must make sure that the children's elaboration depends on nothing that the
+caller computed before them, apart from syntax compared with {lit}`withNarrowedReuse`.
 
 When the next version of the block took over the tree that the block received in its bundle, the
 function throws an interrupt. It also throws one when it is cancelled before it has taken over that
 tree, and then the block passes the tree on to the next version.
 -/
-public def elabChildrenUsing (children : Array Syntax) (act : Syntax → DocElabM Term)
-    (nonIncremental : Syntax → DocElabM Bool := fun _ => pure false) : DocElabM (Array Term) := do
+public def elabChildrenByPriority (children : Array Syntax) (act : Syntax → Nat → DocElabM Term)
+    (nonIncremental : Syntax → DocElabM Bool := fun _ => pure false)
+    (priority : Syntax → DocElabM Nat := fun _ => pure 0) : DocElabM (Array Term) := do
   let snap? ← unusedBundle?
   let children ← children.mapIdxM fun i stx => do
     return {
-      stx, errorSettings := ← childErrorSettings stx (i + 1 == children.size) : BlockChild }
+      stx, errorSettings := ← childErrorSettings stx (i + 1 == children.size), index := i
+      : BlockChild }
   withTheReader DocElabContext ({ · with snap? := none }) do
+  let children ← inPriorityOrder children priority
   let some snap := snap?
-    | children.mapM fun c => withChildErrorSettings c.errorSettings (act c.stx)
+    | inSourceOrder <$> children.mapM fun c =>
+        return (c.index, ← withChildErrorSettings c.errorSettings (act c.stx c.place))
   let opts ← getOptions
   let candidate? := (← readThe DocElabContext).candidate?
   let fileMap ← getFileMap
@@ -1079,7 +1108,8 @@ public def elabChildrenUsing (children : Array Syntax) (act : Syntax → DocElab
           a parse error at {old.stx}"
       return none
     return some (old, result)
-  runWithOldChildren children old agreeing reuse (runBlockChild act)
+  inSourceOrder <$> runWithOldChildren children old agreeing reuse fun c promises reused? =>
+    return (c.index, ← runBlockChild (act · c.place) c promises reused?)
 
 /--
 Runs {name}`act` with the context's bundle, whose old snapshot is used only when {name}`outer`

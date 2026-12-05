@@ -7,6 +7,7 @@ module
 public import VersoGen.Server.Reuse
 public import VersoGen.Fuzz.Report
 import Verso.SyntaxUtils
+import Verso.Doc.PartialDirectiveView
 
 set_option doc.verso true
 
@@ -27,6 +28,8 @@ open Lean Lean.Lsp
 open VersoGen.Server Verso.Doc.Concrete.ReuseMeasure
 
 open Verso.Doc.Concrete (BlockOutline BlockElabOutline OpeningLineOutline)
+
+open Verso.Doc (PartialDirectiveView)
 
 open VersoGen.Edit (profiles)
 
@@ -165,14 +168,17 @@ change is at {name}`editPos`, given the outlines {name}`after` of the top-level 
 elaborated after the edit.
 
 The result is the prefix of each node on a path inward from the top-level block that contains
-{name}`editPos`: the longest prefix of the node's children that end before {name}`editPos`, have an
-equal outline in {name}`after` and aren't {name}`excluded`. The path follows the nodes that contain
-{name}`editPos` as long as each satisfies {name}`runsChildren` and {name}`onPath` and comes right
-after its parent's prefix.
+{name}`editPos`. The prefix is the longest prefix of the node's children in {name}`order` that end
+before {name}`editPos`, have an equal outline in {name}`after` and aren't {name}`excluded`. The path
+follows the nodes that contain {name}`editPos` as long as each satisfies {name}`runsChildren` and
+{name}`onPath` and comes right after its parent's prefix in {name}`order`.
+
+{name}`order` gives a node's children in the order of elaboration, as far as the server can reuse
+them along it. By default it is source order.
 -/
 public def requiredReusedChildren (before after : Array BlockOutline) (editPos : String.Pos.Raw)
-    (excluded : BlockOutline → Bool := fun _ => false) (onPath : BlockOutline → Bool := fun _ => true) :
-    Array BlockOutline := Id.run do
+    (excluded : BlockOutline → Bool := fun _ => false) (onPath : BlockOutline → Bool := fun _ => true)
+    (order : BlockOutline → Array BlockOutline := (·.children)) : Array BlockOutline := Id.run do
   let afterNodes := after.flatMap (·.flatten)
   let required (k : BlockOutline) :=
     k.range?.isSome && k.stopPos < editPos && afterNodes.contains k && !excluded k
@@ -181,12 +187,12 @@ public def requiredReusedChildren (before after : Array BlockOutline) (editPos :
     |>.takeWhile fun b => runsChildren b && onPath b
   let mut result := #[]
   for p in path, next? in path.map some |>.extract 1 |>.push none do
-    let reused := p.children.takeWhile required
+    let reused := (order p).takeWhile required
     result := result ++ reused
     -- The next node of the path is a child of this one, and it follows the reused children only
     -- when every child before it is reused.
     let some next := next? | break
-    unless p.children[reused.size]?.any (·.startPos == next.startPos) do break
+    unless (order p)[reused.size]?.any (·.startPos == next.startPos) do break
   return result
 
 /--
@@ -342,17 +348,68 @@ def keptPath (states : Array (Array Syntax)) (editPos : String.Pos.Raw) : Array 
     nodes.map (·.extract 0 size)
 
 /--
+The children of the directive syntax node {name}`d`, each with its place in the order of
+elaboration by the priorities that {name}`priority` gives them, or {name}`none` when
+{name}`priority` throws on one of them.
+-/
+def placesIn (priority : Syntax → Option Nat) (d : Syntax) : Option (Array (Syntax × Nat)) := do
+  let view ← PartialDirectiveView.of ⟨d⟩
+  let prioritized ← view.content.zipIdx.mapM fun (c, i) => return (← priority c, i, c.raw)
+  -- By descending priority, and in source order among equal priorities.
+  let sorted := prioritized.qsort fun (p, i, _) (p', i', _) => p > p' || (p == p' && i < i')
+  return sorted.zipIdx.map fun ((_, _, c), place) => (c, place)
+
+/--
+The priority function of the directive syntax node {name}`d`: that of the genre profiles' directive
+of its name, or priority 0 for every child when no profile has the directive.
+-/
+def directivePriority (d : Syntax) : Syntax → Option Nat :=
+  let spec? : Option Genre.DirectiveSpec := do
+    let .named name _ := (← PartialDirectiveView.of ⟨d⟩).openingLine | none
+    profiles.findSome? fun profile => profile.directives.find? (·.name.toName == name.getId)
+  (spec?.map (·.priority)).getD fun _ => some 0
+
+/--
+The children of {name}`p` in the order of elaboration of the first of the states {name}`states`, up
+to the first child whose place differs in a later state. Each state is given by its top-level
+blocks.
+
+The children of a directive are elaborated by the priorities of the function that
+{name}`priorityOf` gives for the directive's syntax, and the children of other blocks in source
+order. No child is in the result when the priority function throws on a child in one of the states.
+-/
+def orderAcross (priorityOf : Syntax → Syntax → Option Nat) (states : Array (Array Syntax))
+    (p : BlockOutline) : Array BlockOutline :=
+  if p.kind != ``Lean.Doc.Parser.Block.directive then p.children else
+  let isAt (k : BlockOutline) (n : Syntax) :=
+    n.getKind == k.kind && syntaxStart? n == some k.startPos
+  let nodes := states.map fun blocks => (blocks.flatMap blockNodes).find? (isAt p)
+  let placesInState (n? : Option Syntax) := n?.bind fun n => placesIn (priorityOf n) n
+  let placeOf? (places : Array (Syntax × Nat)) (k : BlockOutline) :=
+    places.findSome? fun (c, place) => if isAt k c then some place else none
+  match nodes.mapM placesInState with
+  | some all =>
+    let ordered := match all[0]? with
+      | some first => p.children.filterMap (fun k => (placeOf? first k).map (·, k))
+          |>.qsort (·.1 < ·.1)
+      | none => #[]
+    ordered.zipIdx.takeWhile (fun ((place, k), i) =>
+      place == i && all.all fun places => placeOf? places k == some i) |>.map (·.1.2)
+  | none => #[]
+
+/--
 The children that the reuse oracle requires to be reused after an edit sequence of several LSP edits
 when the fuzzer didn't wait for the diagnostics between them. {name}`states` are the top-level
 blocks of each state of the sequence, from the state before it to the state after it.
 
-They are the children of {name}`requiredReusedChildren` on the path of {name}`keptPath` that have a
-trace record among {name}`prev`, the diagnostics before the sequence. Each of them also has the same
-syntax in every state, inside the node of its parent. A block whose syntax outside its children
-differs in some state may lose its children's snapshots in that state, so it ends the path. A state
-in which error recovery gives the top-level block as a null node ends the path too. So does a state
-that changes where the top-level block starts. A child whose syntax differs in some state is
-elaborated again in that state, as when it takes in the text after it.
+They are the children of {name}`requiredReusedChildren` on the path of {name}`keptPath`, along the
+order of elaboration of {name}`orderAcross`, that have a trace record among {name}`prev`, the
+diagnostics before the sequence. Each of them also has the same syntax in every state, inside the
+node of its parent. A block whose syntax outside its children differs in some state may lose its
+children's snapshots in that state, so it ends the path. A state in which error recovery gives the
+top-level block as a null node ends the path too. So does a state that changes where the top-level
+block starts. A child whose syntax differs in some state is elaborated again in that state, as when
+it takes in the text after it.
 -/
 def requiredAcrossStates (before : Array BlockOutline) (prev diags : Array TextDiagnostic)
     (editPos : String.Pos.Raw) (states : Array (Array Syntax)) : Array BlockOutline :=
@@ -373,6 +430,7 @@ def requiredAcrossStates (before : Array BlockOutline) (prev diags : Array TextD
   let onPath (b : BlockOutline) :=
     path.any fun n => n.getKind == b.kind && syntaxStart? n == some b.startPos
   requiredReusedChildren before (blocksElaboratedAgain prev diags) editPos (onPath := onPath)
+    (order := orderAcross directivePriority states)
     |>.filter fun r => recorded.any (sameChild r) && unchanged r
 
 /--
@@ -394,6 +452,35 @@ Whether the block outline {name}`r` is missing from the trace records of one of 
 def changedInIntermediate (intermediate : Array (Array TextDiagnostic)) (r : BlockOutline) : Bool :=
   intermediate.any fun state => !((blockOutlines state).flatMap (·.flatten)).contains r
 
+/-- The trace records of children among {name}`diags`. -/
+def childRecords (diags : Array TextDiagnostic) : Array BlockElabOutline :=
+  diags.filterMap (blockElabOutline? ·.text) |>.filter (·.nested)
+
+/--
+The place in the order of elaboration that one of the trace records {name}`records` gives a child
+for which {name}`same` is true.
+-/
+def placeOf? (records : Array BlockElabOutline) (same : BlockOutline → Bool) : Option Nat :=
+  records.findSome? fun r => if r.blocks[0]?.any same then r.place? else none
+
+/--
+The children of {name}`p` in the order of elaboration given by the trace records {name}`before`, up
+to the first child whose place differs in one of the states whose trace records are {name}`later`.
+
+A child without a place in {name}`before` is at its index in source order. In a state of
+{name}`later`, a child's record is the one with the child's start and kind, since a child that
+contains the edit ends elsewhere there. A child without a record in a state of {name}`later` keeps
+its place there.
+-/
+def childrenInOrder (before : Array BlockElabOutline) (later : Array (Array BlockElabOutline))
+    (p : BlockOutline) : Array BlockOutline :=
+  let placed := p.children.zipIdx.map fun (k, i) => ((placeOf? before (sameChild k)).getD i, k)
+  let ordered := placed.qsort (·.1 < ·.1)
+  let sameStart (k b : BlockOutline) := b.startPos == k.startPos && b.kind == k.kind
+  ordered.zipIdx.takeWhile (fun ((place, k), i) =>
+    place == i && later.all fun records => (placeOf? records (sameStart k)).all (· == i))
+    |>.map (·.1.2)
+
 /--
 The children of {name}`requiredReusedChildren` that no trace record unchanged from {name}`prev`
 reports with their range and kind.
@@ -402,9 +489,11 @@ Children are required after a sequence of one LSP edit ({name}`oneEdit`), after 
 when the fuzzer waited for the diagnostics after each of its LSP edits ({name}`waited`), and after
 an LSP edit of a longer sequence ({name}`lspEdit`) when trace records show the edited block before
 and after it. Children of {name}`childrenAtParseError` aren't required, and neither are children
-that differ in one of the intermediate diagnostics {name}`intermediate`. After a longer sequence
-that the fuzzer didn't wait between, the children of {name}`requiredAcrossStates` are required,
-given the top-level blocks {name}`states` of the sequence's states.
+that differ in one of the intermediate diagnostics {name}`intermediate`. Children are required along
+the order of elaboration in {name}`prev`, up to the first child whose place differs in {name}`diags`
+or in an intermediate state. After a longer sequence that the fuzzer didn't wait between, the
+children of {name}`requiredAcrossStates` are required, given the top-level blocks {name}`states` of
+the sequence's states.
 -/
 def childViolations (before : Array BlockOutline) (editPos : String.Pos.Raw)
     (oneEdit waited lspEdit : Bool) (prev diags : Array TextDiagnostic)
@@ -418,6 +507,7 @@ def childViolations (before : Array BlockOutline) (editPos : String.Pos.Raw)
       requiredReusedChildren before (blocksElaboratedAgain prev diags) editPos
         (excluded := fun r =>
           atParseError.any (sameChild r) || changedInIntermediate intermediate r)
+        (order := childrenInOrder (childRecords prev) ((intermediate.push diags).map childRecords))
     else requiredAcrossStates before prev diags editPos states
   let reusedChildren := childrenReused prev diags
   requiredChildren.filter fun r => !reusedChildren.any (sameChild r)

@@ -55,9 +55,9 @@ meta def parseBlocks (text : String) : CommandElabM (Array Syntax) := do
 abbrev Run := Task (Except IO.Error (Except Exception (Array Term)))
 
 /--
-Starts {name}`Incremental.elabChildrenUsing` on the blocks {name}`blocks` of the text {name}`text`
-with {name}`act` in a task of its own, with a new bundle whose old snapshot is {name}`old?`. Returns
-the snapshot of the blocks once it is resolved, and the task.
+Starts {name}`Incremental.elabChildrenByPriority` on the blocks {name}`blocks` of the text
+{name}`text` with {name}`act` in a task of its own, with a new bundle whose old snapshot is
+{name}`old?`. Returns the snapshot of the blocks once it is resolved, and the task.
 
 The blocks are elaborated in the command's environment, namespace and open declarations.
 -/
@@ -72,7 +72,8 @@ meta def start (text : String) (blocks : Array Syntax) (act : Syntax → DocElab
     fileName := "<test>", fileMap := FileMap.ofString text, currNamespace := ← getCurrNamespace
     openDecls := ← getOpenDecls }
   let elabBlocks : CoreM (Array Term) :=
-    (·.1) <$> (((Incremental.elabChildrenUsing blocks act).run ctx {} default).run').run'
+    (·.1) <$> (((Incremental.elabChildrenByPriority blocks fun stx _ => act stx).run ctx {}
+      default).run').run'
   let run ← IO.asTask (prio := .dedicated) (elabBlocks.run' coreCtx { env := ← getEnv }).toBaseIO
   let some dyn ← waitInTime new.result? | throwError "the snapshot of the blocks wasn't resolved"
   let some snap := dyn.toTyped? Incremental.BlockChildrenSnapshot
@@ -195,7 +196,7 @@ of each directive in it.
 -/
 meta def item (before : IO Unit) (stx : Syntax) : DocElabM Term := do
   Incremental.withNarrowedReuse (·[0]) stx do
-    discard <| Incremental.elabChildrenUsing stx[1].getArgs fun block => do
+    discard <| Incremental.elabChildrenByPriority stx[1].getArgs fun block _ => do
       if block.isOfKind ``Lean.Doc.Parser.Block.directive then
         before
         Core.checkInterrupted
