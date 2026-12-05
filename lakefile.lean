@@ -315,11 +315,19 @@ private def byPackage (packageOf : Lean.NameMap String) (mods : Array Lean.Name)
     | none => groups := groups.push (pkg, #[m])
   return groups
 
-/-- The term that gathers the tests of the given modules, each labeled with its package. -/
-private def gatherTests (groups : PackageModules) : String :=
-  if groups.isEmpty then "(#[] : Array Errata.TestEntry)"
-  else " ++ ".intercalate <| groups.toList.map fun (pkg, mods) =>
-    s!"getAllTests% {pkg.quote} {" ".intercalate (mods.toList.map (·.toString))}"
+/--
+The definitions that gather the tests of the given modules, each labeled with its package, and
+the term that joins them. Each module's tests have their own definition, named {lit}`pre` and a
+number, so that no definition's elaboration grows deeper with the number of tests.
+-/
+private def gatherTests (groups : PackageModules) (pre : String) : String × String :=
+  let mods := groups.toList.flatMap fun (pkg, mods) => mods.toList.map (pkg, ·)
+  let defs := mods.zipIdx.map fun ((pkg, m), i) =>
+    s!"def {pre}{i} : Array Errata.TestEntry := getAllTests% {pkg.quote} {m}\n"
+  let term :=
+    if mods.isEmpty then "(#[] : Array Errata.TestEntry)"
+    else " ++ ".intercalate <| (List.range mods.length).map (s!"{pre}{·}")
+  ("".intercalate defs, term)
 
 /--
 Generate the bridge module: `import all` the module-system test modules so their private tests
@@ -328,8 +336,8 @@ are reachable, gathering them into `allTests` through `getAllTests%`.
 private def discoveredSource (groups : PackageModules) : String :=
   let imports :=
     "\n".intercalate ("public import Errata" :: groups.all.toList.map (s!"import all {·}"))
-  s!"module\n\n{imports}\n\n\
-    public def allTests : Array Errata.TestEntry := {gatherTests groups}\n"
+  let (defs, term) := gatherTests groups "moduleTests"
+  s!"module\n\n{imports}\n\n{defs}\npublic def allTests : Array Errata.TestEntry := {term}\n"
 
 /--
 The flag that marks the generated runner as started by the Errata driver (that is, the `Errata.run`
@@ -354,11 +362,12 @@ private def mainSource (groups moduleGroups : PackageModules)
   let imports := "\n".intercalate <|
     "import Errata" :: s!"import {discovered} -- source hash {bridgeHash}"
       :: (groups.all ++ moduleGroups.all).toList.map (s!"import {·}")
-  s!"{imports}\n\n\
+  let (defs, term) := gatherTests groups "nonModuleTests"
+  s!"{imports}\n\n{defs}\n\
     def main (args : List String) : IO UInt32 :=\n  \
     Errata.driverMain {errataDriverFlag.quote}\n    \
     \{ run := {run.quote}, runner := {runner.quote} }\n    \
-    (allTests ++ {gatherTests groups}) args\n"
+    (allTests ++ {term}) args\n"
 
 /--
 How the Errata driver (the `Errata.run` script in this file) should be invoked: the command that
