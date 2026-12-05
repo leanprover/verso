@@ -71,6 +71,8 @@ The exporter packages local images and links to text, PDF, and ZIP files from th
 It ignores URL queries on local assets and reports an error for unresolved local links.
 Remote images use their alternate text.
 Diagram blocks render as SVG images that work offline.
+Math renders as MathML using the bundled KaTeX. Install Node.js to export a manual that contains math.
+The EPUB reader needs MathML support to display the equations.
 Custom extensions should emit structured HTML. The exporter writes raw HTML strings as text.
 
 # Content Security Policy

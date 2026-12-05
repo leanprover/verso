@@ -7,6 +7,7 @@ module
 public import VersoManual.Basic
 public import Verso.BuildLog
 import Std.Time
+import VersoManual.Epub.Math
 import Verso.Output.Html
 import Verso.Output.Html.Hoist
 import Verso.Output.Html.Nesting
@@ -44,6 +45,7 @@ private structure Chapter where
   part : Part Manual
   path : String
   body : Html
+  mathml : Bool := false
 
 private def getAttr (attrs : Array (String × String)) (key : String) : Option String :=
   (attrs.find? (·.1 == key)).map (·.2)
@@ -286,7 +288,9 @@ private def package (title language : String) (authors : List String) (modified 
     authors.toArray.map (textElement "dc:creator" ·)
 
   let xhtmlMime := "application/xhtml+xml"
-  let chapterItems := chapters.mapIdx fun i c => manifestItem s!"chapter-{i}" c.path xhtmlMime
+  let chapterItems := chapters.mapIdx fun i chapter =>
+    let attrs := if chapter.mathml then #[("properties", "mathml")] else #[]
+    manifestItem s!"chapter-{i}" chapter.path xhtmlMime attrs
   let (assetItems, assetRefs) := Id.run do
     let mut items := #[]
     let mut refs := #[]
@@ -359,6 +363,8 @@ public def write (output : System.FilePath) (language : String)
 
     pure chapters : StateT (Verso.Code.Hover.State Html) _ (Array Chapter)).run .empty
 
+  let bodies ← Math.render (chapters.map (·.body))
+  let chapters := chapters.zipWith (fun chapter (body, mathml) => { chapter with body, mathml }) bodies
   let anchors := anchorPages chapters
   let (contents, assets) ← (chapters.mapM fun chapter => do
     let body ← chapterBody files state anchors chapter
