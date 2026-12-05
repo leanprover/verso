@@ -65,6 +65,7 @@ For an EPUB-only build, also pass `--without-html-multi` and `--without-html-sin
 Use `--epub-language` to set a language tag such as `en-GB` or `fr`. The default is `en`.
 
 Each top-level section gets its own chapter file.
+The table of contents links to chapters and their nested sections.
 EPUB uses its own stylesheet and omits the site's scripts, search interface, and code popups.
 The exporter packages local images and links to text, PDF, and ZIP files from the manual's extra files.
 It ignores URL queries on local assets and reports an error for unresolved local links.

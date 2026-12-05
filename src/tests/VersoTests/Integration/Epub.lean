@@ -52,6 +52,12 @@ tag := "second"
 ## Nested
 %%%
 tag := "nested"
+shortTitle := "Nested section"
+%%%
+
+### Proof
+%%%
+tag := "proofs"
 %%%
 
 Return to {ref "first"}[the first chapter].
@@ -131,7 +137,9 @@ private def checkBook : IO Unit := IO.FS.withTempDir fun destination => do
   let nav ← readEntry book "EPUB/nav.xhtml"
   expectText nav "epub:type=\"toc\""
   expectText nav "href=\"chapter-1.xhtml\">First</a>"
-  expectText nav "href=\"chapter-2.xhtml\">Second</a>"
+  expectText nav "href=\"chapter-2.xhtml\">Second</a><ol><li>"
+  expectText nav "href=\"chapter-2.xhtml#nested\">Nested section</a><ol><li>"
+  expectText nav "href=\"chapter-2.xhtml#proofs\">Proof</a></li></ol></li></ol>"
 
   let first ← readEntry book "EPUB/chapter-1.xhtml"
   expectText first "xml:lang=\"en-US\""

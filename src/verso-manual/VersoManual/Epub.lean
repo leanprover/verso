@@ -41,7 +41,7 @@ private def xhtml (language title : String) (body : Html) : Html :=
     #[head, .element "body" #[] body]
 
 private structure Chapter where
-  title : String
+  part : Part Manual
   path : String
   body : Html
 
@@ -226,13 +226,35 @@ private def chapterBody (files : List (System.FilePath × String)) (state : Trav
       return .element "div" attrs (element "img" #[("src", src), ("alt", "Diagram")])
     | h => pure h
 
-private def navigation (language : String) (chapters : Array Chapter) : Html :=
-  let items := chapters.map fun chapter =>
-    element "li" (children := #[textElement "a" chapter.title #[("href", chapter.path)]])
+private def tocItem (part : Part Manual) (href : String) (sections : Array Html) : Html :=
+  let title := (part.metadata.bind (·.shortTitle)).getD part.titleString
+  let entry := textElement "a" title #[("href", href)]
+  let children := if sections.isEmpty then #[entry] else
+    #[entry, element "ol" (children := sections)]
+
+  element "li" (children := children)
+
+private partial def sectionItem (state : TraverseState) (anchors : HashMap String String)
+    (part : Part Manual) : IO Html := do
+  let some tag := (part.metadata.bind (·.id)).bind (fun id => state.externalTags[id]?)
+    | throw <| IO.userError s!"Missing EPUB section tag: {part.titleString}"
+  let id := tag.htmlId.toString
+  let some path := anchors[id]?
+    | throw <| IO.userError s!"Missing EPUB section anchor: {id}"
+
+  let children ← part.subParts.mapM (sectionItem state anchors)
+  return tocItem part (path ++ "#" ++ System.Uri.escapeUri id) children
+
+/-- Builds the navigation list from the part tree and its rendered anchors. -/
+private def navigation (language : String) (chapters : Array Chapter) (state : TraverseState)
+    (anchors : HashMap String String) : IO Html := do
+  let items ← chapters.mapM fun chapter => do
+    let sections ← chapter.part.subParts.mapM (sectionItem state anchors)
+    return tocItem chapter.part chapter.path sections
+
   let nav := element "nav" #[("epub:type", "toc")]
     #[textElement "h1" "Contents", element "ol" (children := items)]
-
-  xhtml language "Contents" nav
+  return xhtml language "Contents" nav
 
 private def manifestItem (id path mime : String) (attrs : Array (String × String) := #[]) : Html :=
   element "item" (#[ ("id", id), ("href", path), ("media-type", mime) ] ++ attrs)
@@ -326,14 +348,14 @@ public def write (output : System.FilePath) (language : String)
 
   let authors : List String := text.metadata.map (·.authors) |>.getD []
   let (chapters, _) ← (do
-    let title ← render context { text with subParts := #[] }
+    let front := { text with subParts := #[] }
+    let title ← render context front
     let names := authors.toArray.map fun author => html%{<p class="author">{Html.text author}</p>}
-    let mut chapters := #[{ title := text.titleString, path := "title.xhtml", body := prepare (title ++ .seq names) }]
+    let mut chapters := #[{ part := front, path := "title.xhtml", body := prepare (title ++ .seq names) }]
 
-    for i in [0:text.subParts.size] do
-      let chapter := text.subParts[i]!
-      let body ← render (context.inPart chapter) chapter
-      chapters := chapters.push { title := chapter.titleString, path := s!"chapter-{i + 1}.xhtml", body := prepare body }
+    for (part, i) in text.subParts.zipIdx do
+      let body ← render (context.inPart part) part
+      chapters := chapters.push { part, path := s!"chapter-{i + 1}.xhtml", body := prepare body }
 
     pure chapters : StateT (Verso.Code.Hover.State Html) _ (Array Chapter)).run .empty
 
@@ -341,8 +363,9 @@ public def write (output : System.FilePath) (language : String)
   let (contents, assets) ← (chapters.mapM fun chapter => do
     let body ← chapterBody files state anchors chapter
     let path := "EPUB/" ++ chapter.path
-    return (path, (renderXml (xhtml language chapter.title body)).toByteArray)).run {}
+    return (path, (renderXml (xhtml language chapter.part.titleString body)).toByteArray)).run {}
 
+  let nav ← navigation language chapters state anchors
   let assets := (assets.toArray.map (·.2)).qsort (fun a b => a.path < b.path)
   let now ← Std.Time.DateTime.now
   let utc := Std.Time.DateTime.ofTimestampWithZone now.toTimestamp .UTC
@@ -357,7 +380,7 @@ public def write (output : System.FilePath) (language : String)
     ("mimetype", "application/epub+zip".toByteArray, Verso.Zip.CompressionMethod.store),
     ("META-INF/container.xml", (renderXml container).toByteArray, .deflate),
     ("EPUB/book.opf", (renderXml (package text.titleString language authors modified chapters assets)).toByteArray, .deflate),
-    ("EPUB/nav.xhtml", (renderXml (navigation language chapters)).toByteArray, .deflate),
+    ("EPUB/nav.xhtml", (renderXml nav).toByteArray, .deflate),
     ("EPUB/book.css", css.toByteArray, .deflate)
   ] ++ contents.map (fun (path, bytes) => (path, bytes, .deflate)) ++
     assets.map (fun asset => ("EPUB/" ++ asset.path, asset.contents, .deflate)) ++ fallbacks
