@@ -440,6 +440,7 @@ img { max-width: 100%; height: auto; }
 .diagram img { width: 100%; }
 
 table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+caption { text-align: start; font-weight: bold; margin-bottom: 0.25em; }
 th, td {
   padding: 0.3em;
   vertical-align: top;

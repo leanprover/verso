@@ -52,7 +52,7 @@ example : True := by
   trivial
 ```
 
-:::table +header
+:::table +header (tag := "terms") (caption := "Terms & meanings")
 * * Term
   * Meaning
 * * `Nat.succ`
@@ -217,6 +217,7 @@ private def checkBook (jar : Option String) : IO Unit := IO.FS.withTempDir fun d
   expectText first "class=\"comment line token\""
   expectText first "<p class=\"example-file-label\">File: <code>Proof.lean</code></p>"
   expectText first "<pre><code>example : True := by\n  trivial\n</code></pre>"
+  expectText first "<caption>Terms &amp; meanings</caption>"
   expectText first "<th scope=\"col\"><p>Term</p></th>"
   expectText css "table-layout: fixed"
   expectText css "white-space: pre-wrap"

@@ -52,27 +52,41 @@ structure TableConfig where
   header : Bool := false
   /-- Alignment in the text (`none` means defer to stylesheet default) -/
   alignment : Option TableConfig.Alignment := none
+  /-- A caption describing the table. -/
+  caption : Option String := none
 
-block_extension Block.table (columns : Nat) (header : Bool) (tag : Option String) (alignment : Option TableConfig.Alignment) (assignedTag : Option Tag := none) where
-  data := ToJson.toJson (columns, header, tag, assignedTag, alignment)
+private abbrev TableData :=
+  Nat × Bool × Option String × Option Tag × Option TableConfig.Alignment × Option String
+
+/-- Reads table data from current and older traversals. -/
+private def decodeTable (data : Json) : Except String TableData :=
+  FromJson.fromJson? data <|> do
+    let (columns, header, tag, assignedTag, align) ←
+      FromJson.fromJson? (α := Nat × Bool × Option String × Option Tag × Option TableConfig.Alignment) data
+    return (columns, header, tag, assignedTag, align, none)
+
+block_extension Block.table (columns : Nat) (header : Bool) (tag : Option String)
+    (alignment : Option TableConfig.Alignment) (assignedTag : Option Tag := none)
+    (caption : Option String := none) where
+  data := ToJson.toJson ((columns, header, tag, assignedTag, alignment, caption) : TableData)
 
   traverse id data contents := do
-    match FromJson.fromJson? data (α := Nat × Bool × Option String × Option Tag × Option TableConfig.Alignment) with
+    match decodeTable data with
     | .error e => reportError s!"Error deserializing table data: {e}"; pure none
-    | .ok (_, _, none, _) => pure none
-    | .ok (c, hdr, some x, none, align) =>
+    | .ok (c, hdr, some x, none, align, cap) =>
       let path ← (·.path) <$> read
       let tag ← Verso.Genre.Manual.externalTag id path x
-      pure <| some <| Block.other {Block.table c hdr (some x) (assignedTag := some tag) align with id := some id} contents
-    | .ok (_, _, some _, some _, _) => pure none
+      let block := Block.table c hdr (some x) align (assignedTag := some tag) (caption := cap)
+      pure (some (.other { block with id := some id } contents))
+    | .ok _ => pure none
 
   toTeX := some <| fun _ goB _ data blocks =>
       open Verso.Output.TeX in do
-      match FromJson.fromJson? data (α := Nat × Bool × Option String × Option Tag × Option TableConfig.Alignment) with
+      match decodeTable data with
       | .error e =>
         IO.println s!"Error deserializing table data: {e}"
         return .empty
-      | .ok (columns, header, _, _, _align) =>
+      | .ok (columns, header, _, _, _align, cap) =>
       if let #[.ul items] := blocks then
         let mut items := items
         let mut rows := #[]
@@ -91,7 +105,11 @@ block_extension Block.table (columns : Nat) (header : Bool) (tag : Option String
             cols.toList |> List.intersperse (Output.TeX.raw "&") |>.toArray |> Output.TeX.seq |> pure
         let columnSpec : Output.TeX := String.join (List.replicate columns "l") -- TODO: get this from align?
         let tableContent : Output.TeX := (← rowsOut).map (· ++ Output.TeX.raw "\\\\\n")
-        pure \TeX{\begin{tabular}{\Lean{columnSpec}} \Lean{tableContent} \end{tabular} }
+        let table := \TeX{\begin{tabular}{\Lean{columnSpec}} \Lean{tableContent} \end{tabular} }
+        if let some cap := cap then
+          pure \TeX{\begin{table} \caption{\Lean{Output.TeX.text cap}} \Lean{table} \end{table}}
+        else
+          pure table
       else
         IO.println "Malformed table"
         pure .empty
@@ -99,11 +117,11 @@ block_extension Block.table (columns : Nat) (header : Bool) (tag : Option String
     open Verso.Doc.Html in
     open Verso.Output.Html in
     some <| fun _goI goB id data blocks => do
-      match FromJson.fromJson? data (α := Nat × Bool × Option String × Option Tag × Option TableConfig.Alignment) with
+      match decodeTable data with
       | .error e =>
         reportError s!"Error deserializing table data: {e}"
         return .empty
-      | .ok (columns, header, _, _, align) =>
+      | .ok (columns, header, _, _, align, cap) =>
       if let #[.ul items] := blocks then
         let xref ← HtmlT.state
         let attrs := xref.htmlId id
@@ -116,6 +134,7 @@ block_extension Block.table (columns : Nat) (header : Bool) (tag : Option String
 
         return html%{
           <table class={«class»} {...attrs}>
+            {cap.map (fun text => html%{<caption>{text}</caption>})}
             {← rows.mapIdxM fun i r => do
               let cols ← Html.seq <$> r.mapM fun c => do
                 let cell : Html ← c.mapM goB
@@ -170,6 +189,7 @@ variable [Monad m] [MonadInfoTree m] [MonadLiftT CoreM m] [MonadEnv m] [MonadErr
 
 meta def TableConfig.parse : ArgParse m TableConfig :=
   TableConfig.mk <$> .named `tag .string true <*> .flag `header true <*> .named `align alignment true
+    <*> .named `caption .string true
 where
   alignment := {
     description := "Alignment of the table ('left', 'right', or 'center')"
@@ -213,4 +233,7 @@ meta def table : DirectiveExpanderOf TableConfig
 
       let flattened := rows.flatten
       let blocks : Array (Syntax.TSepArray `term ",") ← flattened.mapM (·.mapM elabBlock)
-      ``(Block.other (Block.table $(quote columns) $(quote cfg.header) $(quote cfg.name) $(quote cfg.alignment)) #[Block.ul #[$[Verso.Doc.ListItem.mk #[$blocks,*]],*]])
+      ``(Block.other
+        (Block.table $(quote columns) $(quote cfg.header) $(quote cfg.name) $(quote cfg.alignment)
+          (caption := $(quote cfg.caption)))
+        #[Block.ul #[$[Verso.Doc.ListItem.mk #[$blocks,*]],*]])
