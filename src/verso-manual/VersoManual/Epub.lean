@@ -97,7 +97,8 @@ private def sectionId (state : TraverseState) (part : Part Manual) : IO String :
   return tag.htmlId.toString
 
 private def makeChapter (title path : String) (body : Html) : Chapter :=
-  { title, path, body, bytes := (renderXml body).utf8ByteSize }
+  let bytes := (renderXml body).utf8ByteSize - (renderXml .empty).utf8ByteSize
+  { title, path, body, bytes }
 
 /-- Groups consecutive section pages within the size target. -/
 private def groupPages (limit : Nat) (first : Chapter) (rest : Array Chapter) : Array Chapter := Id.run do
@@ -113,19 +114,28 @@ private def groupPages (limit : Nat) (first : Chapter) (rest : Array Chapter) : 
 
   return pages.push pending
 
-/-- Splits oversized chapters at section boundaries and keeps the rendered anchors. -/
+/-- Renders each section once and splits large subtrees at section boundaries. -/
 private partial def sectionPages (limit : Nat) (state : TraverseState)
     (render : TraverseContext → Part Manual → ChapterM Html)
     (context : TraverseContext) (part : Part Manual) : ChapterM (Array Chapter) := do
   let id ← sectionId state part
-  let path := s!"section-{id}.xhtml"
-  let page := makeChapter part.titleString path (prepare (← render context part))
-  if limit == 0 || page.bytes <= limit || part.subParts.isEmpty then return #[page]
-
   let intro ← render context { part with subParts := #[] }
-  let first := makeChapter part.titleString path (prepare intro)
-  let rest ← part.subParts.mapM fun p => sectionPages limit state render (context.inPart p) p
-  return groupPages limit first rest.flatten
+  let first := makeChapter part.titleString s!"section-{id}.xhtml" (prepare intro)
+  if part.subParts.isEmpty then return #[first]
+
+  let pages ← part.subParts.mapM fun p => sectionPages limit state render (context.inPart p) p
+  let rest := pages.flatten
+  let size := rest.foldl (fun n page => n + page.bytes) first.bytes
+
+  -- When the subtree fits, all its children fit. Keep them nested in this section.
+  if limit == 0 || size <= limit then
+    let children := Html.seq (rest.map (·.body))
+    let body := match first.body with
+      | .element "section" attrs content => .element "section" attrs (content ++ children)
+      | content => content ++ children
+    return #[{ first with body, bytes := size }]
+
+  return groupPages limit first rest
 
 /-- Records the chapter file that contains each anchor in the rendered content. -/
 private def anchorPages (chapters : Array Chapter) : HashMap String String :=
