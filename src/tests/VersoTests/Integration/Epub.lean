@@ -101,6 +101,20 @@ n : Nat
 ```leanOutput missingName
 Unknown identifier `missingEpubFixtureName`
 ```
+
+## Summary
+%%%
+tag := "summary"
+%%%
+
+Key points.
+
+## Further reading
+%%%
+tag := "reading"
+%%%
+
+Return to {ref "summary"}[the summary].
 :::::::
 
 private def buildEpub (part : Verso.Doc.Part Manual) (config : RenderConfig)
@@ -195,7 +209,7 @@ private def checkBook (jar : Option String) : IO Unit := IO.FS.withTempDir fun d
   expectText nav "href=\"section-first.xhtml\">First</a>"
   expectText nav "href=\"section-second.xhtml\">Second</a><ol><li>"
   expectText nav "href=\"section-second.xhtml#nested\">Nested section</a><ol><li>"
-  expectText nav "href=\"section-second.xhtml#proofs\">Proof</a></li></ol></li></ol>"
+  expectText nav "href=\"section-second.xhtml#proofs\">Proof</a></li></ol></li><li>"
 
   let first ← readEntry book "EPUB/section-first.xhtml"
   if jar.isSome then checkListing first
@@ -232,7 +246,7 @@ private def checkBook (jar : Option String) : IO Unit := IO.FS.withTempDir fun d
   expectText (← readEntry book "EPUB/asset-3.svg") "<svg xmlns=\"http://www.w3.org/2000/svg\""
 
   let second ← readEntry book "EPUB/section-second.xhtml"
-  expectText second "id=\"nested\""
+  expectText second "</h1><section><h2 id=\"nested\""
   expectText second "href=\"section-first.xhtml#first\""
   expectText second "<p class=\"lean-output-label\">Lean goals</p>"
   expectText second "<p class=\"lean-output-label\">Lean error</p>"
@@ -316,10 +330,36 @@ private def checkSplit (jar : Option String) : IO Unit := IO.FS.withTempDir fun 
   let nav ← readEntry book "EPUB/nav.xhtml"
   expectText nav "href=\"section-proofs.xhtml#proofs\">Proof</a>"
 
-/-- Checks section headings, the reading order, and links after splitting a chapter. -/
+/-- Checks section headings and links after splitting a chapter. -/
 @[test]
 def splitsChapters : Errata.Test := do
   checkSplit (← Errata.option? "epubcheck-jar")
+
+private def checkGrouping (jar : Option String) : IO Unit := IO.FS.withTempDir fun destination => do
+  let book ← buildFixture destination ["--epub-max-page-bytes", "512"]
+  jar.forM (validate · book)
+
+  let nav ← readEntry book "EPUB/nav.xhtml"
+  expectText nav "href=\"section-summary.xhtml#reading\">Further reading</a>"
+
+  let page ← readEntry book "EPUB/section-summary.xhtml"
+  expectText page "<h2 id=\"summary\""
+  expectText page "<p>Key points.</p></section><section><h2 id=\"reading\""
+  expectText page "<a href=\"#summary\">the summary</a>"
+
+  let opf ← readEntry book "EPUB/book.opf"
+  let paths := #["title", "section-first", "section-second", "section-proofs", "section-summary"]
+  let mut spine := "<spine>"
+  for (path, i) in paths.zipIdx do
+    expectText opf s!"<item id=\"chapter-{i}\" href=\"{path}.xhtml\""
+    spine := spine ++ s!"<itemref idref=\"chapter-{i}\"/>"
+
+  expectText opf (spine ++ "<itemref idref=\"asset-")
+
+/-- Checks grouping within a file and reading order across files. -/
+@[test]
+def groupsSections : Errata.Test := do
+  checkGrouping (← Errata.option? "epubcheck-jar")
 
 #docs (Manual) mathDoc "EPUB math" :=
 :::::::
