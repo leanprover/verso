@@ -40,7 +40,7 @@ Illuminate.Diagram.rect 30 20
 ```
 
 ```lean
--- Double a natural number.
+-- Double a natural number: n ↦ 2 * n.
 def twice (n : Nat) : Nat :=
   2 * n
 ```
@@ -82,6 +82,14 @@ case left
 case right
 ⊢ True
 ```
+
+```lean +error (name := missingName)
+#check missingEpubFixtureName
+```
+
+```leanOutput missingName
+Unknown identifier `missingEpubFixtureName`
+```
 :::::::
 
 private def buildEpub (part : Verso.Doc.Part Manual) (config : RenderConfig) : IO System.FilePath := do
@@ -122,6 +130,21 @@ private def validate (jar : String) (book : System.FilePath) : IO Unit := do
   unless out.exitCode == 0 do
     throw <| IO.userError s!"EPUBCheck failed:\n{out.stdout}\n{out.stderr}"
 
+/-- Rebuilds the selectable text in the first highlighted listing from its XHTML. -/
+private def checkListing (chapter : String) : IO Unit := do
+  let script := "import sys, xml.etree.ElementTree as ET
+ns = {'h': 'http://www.w3.org/1999/xhtml'}
+for code in ET.parse(sys.stdin).findall('.//h:pre/h:code', ns):
+    if 'hl' in code.get('class', '').split():
+        sys.stdout.write(''.join(code.itertext()))
+        break
+"
+  let text ← IO.Process.run { cmd := "python3", args := #["-c", script] } (some chapter)
+  let expected := "-- Double a natural number: n ↦ 2 * n.\ndef twice (n : Nat) : Nat :=\n  2 * n\n"
+
+  unless text == expected do
+    throw <| IO.userError s!"Lean listing text changed: expected {expected.quote}, got {text.quote}"
+
 /-- Checks the structure and selected content of the fixture archive. -/
 private def checkBook (jar : Option String) : IO Unit := IO.FS.withTempDir fun destination => do
   let book ← buildFixture destination
@@ -160,6 +183,8 @@ private def checkBook (jar : Option String) : IO Unit := IO.FS.withTempDir fun d
   expectText nav "href=\"chapter-2.xhtml#proofs\">Proof</a></li></ol></li></ol>"
 
   let first ← readEntry book "EPUB/chapter-1.xhtml"
+  if jar.isSome then checkListing first
+
   expectText first "xml:lang=\"en-US\""
   expectText first "href=\"chapter-2.xhtml#nested\""
   expectText first "href=\"title.xhtml#title\""
@@ -178,6 +203,7 @@ private def checkBook (jar : Option String) : IO Unit := IO.FS.withTempDir fun d
   expectText first "<p class=\"example-file-label\">File: <code>Proof.lean</code></p>"
   expectText first "<pre><code>example : True := by\n  trivial\n</code></pre>"
   expectText css "white-space: pre-wrap"
+  expectText css "overflow-wrap: anywhere"
   expectText css ".hl.lean .keyword"
   expectText css ".hl.lean .literal"
   expectText css ".hl.lean .comment"
@@ -190,6 +216,8 @@ private def checkBook (jar : Option String) : IO Unit := IO.FS.withTempDir fun d
   let second ← readEntry book "EPUB/chapter-2.xhtml"
   expectText second "id=\"nested\""
   expectText second "href=\"chapter-1.xhtml#first\""
+  expectText second "<p class=\"lean-output-label\">Lean goals</p>"
+  expectText second "<p class=\"lean-output-label\">Lean error</p>"
   expectText second "<span class=\"case-label\">left</span>"
   expectText second "<span class=\"case-label\">right</span>"
 

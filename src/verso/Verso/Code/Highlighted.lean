@@ -807,11 +807,33 @@ public defmethod Highlighted.Message.toHtml (message : Highlighted.Message) (exp
   let contents ← message.contents.toHtml expandTraces maxTraceDepth (·.toHtml)
   return html%{<span class={s!"verso-message"}>{contents}</span>}
 
+private partial def containsGoal : Highlighted.MessageContents expr → Bool
+  | .goal _ => true
+  | .append messages => messages.any containsGoal
+  | .trace _ message children _ => containsGoal message || children.any containsGoal
+  | _ => false
+
+/-- Renders a message block. Static output places a visible label above the message. -/
 public defmethod Highlighted.Message.blockHtml (message : Highlighted.Message) (summarize : Bool) (expandTraces : List Lean.Name := []) (maxTraceDepth : Nat := 10) : HighlightHtmlM g Html := do
-  let wrap html :=
-    if summarize then html%{<details class={s!"lean-output {message.severity.class}"}><summary>Expand...</summary><pre class="hl lean">{html}</pre></details>}
-    else html%{<pre class={s!"hl lean lean-output {message.severity.class}"}>{html}</pre>}
-  wrap <$> message.toHtml expandTraces (maxTraceDepth := maxTraceDepth)
+  let body ← message.toHtml expandTraces (maxTraceDepth := maxTraceDepth)
+  let cls := s!"lean-output {message.severity.class}"
+
+  if !(← options).interactive then
+    let label := match message.severity with
+      | .error => "Lean error"
+      | .warning => "Lean warning"
+      | .info => if containsGoal message.contents then "Lean goals" else "Lean output"
+
+    return html%{
+      <div class={cls}>
+        <p class="lean-output-label">{label}</p>
+        <pre class="hl lean">{body}</pre>
+      </div>
+    }
+  else if summarize then
+    return html%{<details class={cls}><summary>Expand...</summary><pre class="hl lean">{body}</pre></details>}
+  else
+    return html%{<pre class={"hl lean " ++ cls}>{body}</pre>}
 
 
 /--

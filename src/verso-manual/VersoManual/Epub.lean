@@ -67,8 +67,6 @@ private def prepare (body : Html) : Html := Id.run do
         -- The web stylesheet makes these code nodes look like blocks.
         if tag == "code" && hasClass attrs "block" then
           html%{<pre><code {...attrs}>{children}</code></pre>}
-        else if tag == "div" && hasClass attrs "interaction" then
-          html%{<pre {...attrs}>{children}</pre>}
         else
           .element tag attrs children
     | .raw "&shy;" => .empty
@@ -328,8 +326,14 @@ private def container : Html :=
     ("version", "1.0")] #[rootfiles]
 
 private def css : String :=
-  "pre { white-space: pre-wrap; word-wrap: break-word; overflow-wrap: break-word; }
+  "pre {
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
+}
 pre, code { font-family: monospace; }
+pre code { white-space: inherit; }
 
 /* Pair token colors with a code background for consistent contrast. */
 .hl.lean { color: #242424; background-color: #f6f5f2; }
@@ -354,9 +358,15 @@ pre.hl.lean, pre > code.hl.lean { padding: 0.5em; }
 img { max-width: 100%; height: auto; }
 .diagram { max-width: 100%; }
 .diagram img { width: 100%; }
+
+.lean-output-label, .example-file-label {
+  font-weight: bold;
+  margin-bottom: 0.25em;
+  page-break-after: avoid;
+}
+.lean-output > pre, .example-file > pre { margin-top: 0; }
 .goal, .case-label, .hypothesis, .conclusion { display: block; }
 .hypothesis .colon::after { content: ' '; }
-.interaction .command::before { content: '$ '; }
 .interaction .input { font-weight: bold; }
 "
 
