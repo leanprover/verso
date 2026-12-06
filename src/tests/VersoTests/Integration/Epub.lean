@@ -45,6 +45,11 @@ def twice (n : Nat) : Nat :=
   2 * n
 ```
 
+```exampleFile other "Proof.lean"
+example : True := by
+  trivial
+```
+
 # Second
 %%%
 tag := "second"
@@ -170,6 +175,8 @@ private def checkBook (jar : Option String) : IO Unit := IO.FS.withTempDir fun d
   expectText first "class=\"keyword token\">def</span>"
   expectText first "class=\"literal number token\">2</span>"
   expectText first "class=\"comment line token\""
+  expectText first "<p class=\"example-file-label\">File: <code>Proof.lean</code></p>"
+  expectText first "<pre><code>example : True := by\n  trivial\n</code></pre>"
   expectText css "white-space: pre-wrap"
   expectText css ".hl.lean .keyword"
   expectText css ".hl.lean .literal"

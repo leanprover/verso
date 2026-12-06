@@ -75,6 +75,7 @@ Diagram blocks render as SVG images that work offline.
 Math renders as MathML using the bundled KaTeX. Install Node.js to export a manual that contains math.
 The EPUB reader needs MathML support to display the equations.
 Custom extensions should emit structured HTML. The exporter writes raw HTML strings as text.
+Use `HtmlT.options` to check the `static` option when a renderer needs to work without the site's scripts or stylesheet.
 
 # Content Security Policy
 %%%

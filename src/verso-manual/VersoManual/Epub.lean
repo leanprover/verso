@@ -369,7 +369,7 @@ public def write (output : System.FilePath) (language : String)
   let options : Verso.Code.HighlightHtmlM.Options := { interactive := false }
   let definitionIds := state.definitionIds context
   let render := fun context (part : Part Manual) =>
-    Manual.toHtml {} context state definitionIds linkTargets options part
+    Manual.toHtml { static := true } context state definitionIds linkTargets options part
 
   let authors : List String := text.metadata.map (·.authors) |>.getD []
   let (chapters, _) ← (do
