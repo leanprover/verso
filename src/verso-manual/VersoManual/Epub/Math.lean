@@ -65,9 +65,13 @@ public def render (bodies : Array Html) : IO (Array (Html × Bool)) := do
   return bodies.map fun body => (body.rewritePostM (replace trees)).run false
 where
   replace (trees : HashMap Formula Html) (node : Html) : StateM Bool Html := do
-    if let some tree := (formula? node).bind (trees[·]?) then
-      set true
-      return tree
+    if let some formula := formula? node then
+      if let some tree := trees[formula]? then
+        set true
+
+        -- MathML does not reflow across lines. Keep wide expressions in a scrollable box.
+        let cls := if formula.2 then "math-display" else "math-inline"
+        return .element "span" #[("class", cls)] tree
 
     if let .element "math" _ _ := node then set true
     return node

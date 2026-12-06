@@ -359,6 +359,20 @@ img { max-width: 100%; height: auto; }
 .diagram { max-width: 100%; }
 .diagram img { width: 100%; }
 
+table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+th, td {
+  padding: 0.3em;
+  vertical-align: top;
+  word-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+th { text-align: start; border-bottom: 1px solid currentcolor; }
+th > p, td > p { margin: 0; }
+
+.math-inline, .math-display { max-width: 100%; overflow-x: auto; }
+.math-inline { display: inline-block; vertical-align: middle; }
+.math-display { display: block; }
+
 .lean-output-label, .example-file-label {
   font-weight: bold;
   margin-bottom: 0.25em;

@@ -120,7 +120,7 @@ block_extension Block.table (columns : Nat) (header : Bool) (tag : Option String
               let cols ← Html.seq <$> r.mapM fun c => do
                 let cell : Html ← c.mapM goB
                 if header && i == 0 then
-                  pure html%{<th>{cell}</th>}
+                  pure html%{<th scope="col">{cell}</th>}
                 else
                   pure html%{<td>{cell}</td>}
               if header && i == 0 then

@@ -50,6 +50,13 @@ example : True := by
   trivial
 ```
 
+:::table +header
+* * Term
+  * Meaning
+* * `Nat.succ`
+  * Successor
+:::
+
 # Second
 %%%
 tag := "second"
@@ -204,6 +211,8 @@ private def checkBook (jar : Option String) : IO Unit := IO.FS.withTempDir fun d
   expectText first "class=\"comment line token\""
   expectText first "<p class=\"example-file-label\">File: <code>Proof.lean</code></p>"
   expectText first "<pre><code>example : True := by\n  trivial\n</code></pre>"
+  expectText first "<th scope=\"col\"><p>Term</p></th>"
+  expectText css "table-layout: fixed"
   expectText css "white-space: pre-wrap"
   expectText css "overflow-wrap: anywhere"
   expectText css ".hl.lean .keyword"
@@ -266,6 +275,8 @@ private def checkMath (jar : String) : IO Unit := IO.FS.withTempDir fun destinat
   expectText opf "href=\"title.xhtml\" media-type=\"application/xhtml+xml\" properties=\"mathml\""
 
   let body ← readEntry book "EPUB/title.xhtml"
+  expectText body "<span class=\"math-inline\">"
+  expectText body "<span class=\"math-display\">"
   expectText body "<math xmlns=\"http://www.w3.org/1998/Math/MathML\">"
   expectText body "<mfrac><mn>1</mn><mn>2</mn></mfrac>"
   expectText body "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\">"
