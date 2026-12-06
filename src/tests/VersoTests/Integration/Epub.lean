@@ -101,8 +101,9 @@ Unknown identifier `missingEpubFixtureName`
 ```
 :::::::
 
-private def buildEpub (part : Verso.Doc.Part Manual) (config : RenderConfig) : IO System.FilePath := do
-  let args := ["--without-html-multi", "--with-epub", "--epub-language", "en-US"]
+private def buildEpub (part : Verso.Doc.Part Manual) (config : RenderConfig)
+    (options : List String := []) : IO System.FilePath := do
+  let args := ["--without-html-multi", "--with-epub", "--epub-language", "en-US"] ++ options
   let code ← manualMain part args (config := config) (extensionImpls := extension_impls%)
   unless code == 0 do
     throw <| IO.userError s!"EPUB export exited with code {code}"
@@ -110,7 +111,7 @@ private def buildEpub (part : Verso.Doc.Part Manual) (config : RenderConfig) : I
   return config.destination / "book.epub"
 
 /-- Builds a book with chapters, cross-references, highlighted code, and assets. -/
-private def buildFixture (destination : System.FilePath) : IO System.FilePath := do
+private def buildFixture (destination : System.FilePath) (options : List String := []) : IO System.FilePath := do
   let image := destination / "square.svg"
   let notes := destination / "notes"
   IO.FS.createDirAll notes
@@ -118,7 +119,7 @@ private def buildFixture (destination : System.FilePath) : IO System.FilePath :=
     "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><rect id=\"square\" width=\"10\" height=\"10\"/></svg>"
   IO.FS.writeFile (notes / "handout one.txt") "A handout.\n"
 
-  buildEpub doc.toPart { destination, extraFiles := [(image, "images/square.svg"), (notes, "notes")] }
+  buildEpub doc.toPart { destination, extraFiles := [(image, "images/square.svg"), (notes, "notes")] } options
 
 private def readEntry (book : System.FilePath) (name : String) : IO String := do
   let out ← IO.Process.output { cmd := "unzip", args := #["-p", book.toString, name] }
@@ -186,16 +187,16 @@ private def checkBook (jar : Option String) : IO Unit := IO.FS.withTempDir fun d
 
   let nav ← readEntry book "EPUB/nav.xhtml"
   expectText nav "epub:type=\"toc\""
-  expectText nav "href=\"chapter-1.xhtml\">First</a>"
-  expectText nav "href=\"chapter-2.xhtml\">Second</a><ol><li>"
-  expectText nav "href=\"chapter-2.xhtml#nested\">Nested section</a><ol><li>"
-  expectText nav "href=\"chapter-2.xhtml#proofs\">Proof</a></li></ol></li></ol>"
+  expectText nav "href=\"section-first.xhtml\">First</a>"
+  expectText nav "href=\"section-second.xhtml\">Second</a><ol><li>"
+  expectText nav "href=\"section-second.xhtml#nested\">Nested section</a><ol><li>"
+  expectText nav "href=\"section-second.xhtml#proofs\">Proof</a></li></ol></li></ol>"
 
-  let first ← readEntry book "EPUB/chapter-1.xhtml"
+  let first ← readEntry book "EPUB/section-first.xhtml"
   if jar.isSome then checkListing first
 
   expectText first "xml:lang=\"en-US\""
-  expectText first "href=\"chapter-2.xhtml#nested\""
+  expectText first "href=\"section-second.xhtml#nested\""
   expectText first "href=\"title.xhtml#title\""
   expectText first "src=\"asset-1.svg#square\""
   expectText first "href=\"asset-2.txt\""
@@ -224,9 +225,9 @@ private def checkBook (jar : Option String) : IO Unit := IO.FS.withTempDir fun d
   expectText (← readEntry book "EPUB/asset-2.txt.xhtml") "<pre>A handout."
   expectText (← readEntry book "EPUB/asset-3.svg") "<svg xmlns=\"http://www.w3.org/2000/svg\""
 
-  let second ← readEntry book "EPUB/chapter-2.xhtml"
+  let second ← readEntry book "EPUB/section-second.xhtml"
   expectText second "id=\"nested\""
-  expectText second "href=\"chapter-1.xhtml#first\""
+  expectText second "href=\"section-first.xhtml#first\""
   expectText second "<p class=\"lean-output-label\">Lean goals</p>"
   expectText second "<p class=\"lean-output-label\">Lean error</p>"
   expectText second "<span class=\"case-label\">case left</span>\n"
@@ -259,6 +260,28 @@ private def checkBook (jar : Option String) : IO Unit := IO.FS.withTempDir fun d
 @[test]
 def exportsManual : Errata.Test := do
   checkBook (← Errata.option? "epubcheck-jar")
+
+private def checkSplit (jar : Option String) : IO Unit := IO.FS.withTempDir fun destination => do
+  let book ← buildFixture destination ["--epub-max-page-bytes", "1"]
+  jar.forM (validate · book)
+
+  let first ← readEntry book "EPUB/section-first.xhtml"
+  expectText first "href=\"section-nested.xhtml#nested\""
+
+  let nested ← readEntry book "EPUB/section-nested.xhtml"
+  expectText nested "<h2 id=\"nested\""
+
+  let proof ← readEntry book "EPUB/section-proofs.xhtml"
+  expectText proof "<h3 id=\"proofs\""
+  expectText proof "href=\"section-first.xhtml#first\""
+
+  let nav ← readEntry book "EPUB/nav.xhtml"
+  expectText nav "href=\"section-proofs.xhtml#proofs\">Proof</a>"
+
+/-- Checks section headings, the reading order, and links after splitting a chapter. -/
+@[test]
+def splitsChapters : Errata.Test := do
+  checkSplit (← Errata.option? "epubcheck-jar")
 
 #docs (Manual) mathDoc "EPUB math" :=
 :::::::

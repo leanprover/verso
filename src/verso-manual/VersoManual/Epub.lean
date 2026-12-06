@@ -42,10 +42,14 @@ private def xhtml (language title : String) (body : Html) : Html :=
     #[head, .element "body" #[] body]
 
 private structure Chapter where
-  part : Part Manual
+  title : String
   path : String
   body : Html
+  bytes : Nat := 0
   mathml : Bool := false
+
+private abbrev ChapterM :=
+  StateT (Verso.Code.Hover.State Html) (ReaderT AllRemotes (ReaderT ExtensionImpls (BuildLogT IO)))
 
 private def getAttr (attrs : Array (String × String)) (key : String) : Option String :=
   (attrs.find? (·.1 == key)).map (·.2)
@@ -73,6 +77,42 @@ private def prepare (body : Html) : Html := Id.run do
     | node => node
 
   return repairNesting body
+
+private def sectionId (state : TraverseState) (part : Part Manual) : IO String := do
+  let some tag := (part.metadata.bind (·.id)).bind (fun id => state.externalTags[id]?)
+    | throw <| IO.userError s!"Missing EPUB section tag: {part.titleString}"
+  return tag.htmlId.toString
+
+private def makeChapter (title path : String) (body : Html) : Chapter :=
+  { title, path, body, bytes := (renderXml body).utf8ByteSize }
+
+/-- Groups consecutive section pages within the size target. -/
+private def groupPages (limit : Nat) (first : Chapter) (rest : Array Chapter) : Array Chapter := Id.run do
+  let mut pages := #[]
+  let mut pending := first
+  for page in rest do
+    let size := pending.bytes + page.bytes
+    if size <= limit then
+      pending := { pending with body := pending.body ++ page.body, bytes := size }
+    else
+      pages := pages.push pending
+      pending := page
+
+  return pages.push pending
+
+/-- Splits oversized chapters at section boundaries and keeps the rendered anchors. -/
+private partial def sectionPages (limit : Nat) (state : TraverseState)
+    (render : TraverseContext → Part Manual → ChapterM Html)
+    (context : TraverseContext) (part : Part Manual) : ChapterM (Array Chapter) := do
+  let id ← sectionId state part
+  let path := s!"section-{id}.xhtml"
+  let page := makeChapter part.titleString path (prepare (← render context part))
+  if limit == 0 || page.bytes <= limit || part.subParts.isEmpty then return #[page]
+
+  let intro ← render context { part with subParts := #[] }
+  let first := makeChapter part.titleString path (prepare intro)
+  let rest ← part.subParts.mapM fun p => sectionPages limit state render (context.inPart p) p
+  return groupPages limit first rest.flatten
 
 /-- Records the chapter file that contains each anchor in the rendered content. -/
 private def anchorPages (chapters : Array Chapter) : HashMap String String :=
@@ -235,23 +275,20 @@ private def tocItem (part : Part Manual) (href : String) (sections : Array Html)
   element "li" (children := children)
 
 private partial def sectionItem (state : TraverseState) (anchors : HashMap String String)
-    (part : Part Manual) : IO Html := do
-  let some tag := (part.metadata.bind (·.id)).bind (fun id => state.externalTags[id]?)
-    | throw <| IO.userError s!"Missing EPUB section tag: {part.titleString}"
-  let id := tag.htmlId.toString
+    (part : Part Manual) (root : Bool := false) : IO Html := do
+  let id ← sectionId state part
   let some path := anchors[id]?
     | throw <| IO.userError s!"Missing EPUB section anchor: {id}"
 
-  let children ← part.subParts.mapM (sectionItem state anchors)
-  return tocItem part (path ++ "#" ++ System.Uri.escapeUri id) children
+  let children ← part.subParts.mapM fun p => sectionItem state anchors p
+  let href := if root then path else path ++ "#" ++ System.Uri.escapeUri id
+  return tocItem part href children
 
 /-- Builds the navigation list from the part tree and its rendered anchors. -/
-private def navigation (language : String) (chapters : Array Chapter) (state : TraverseState)
+private def navigation (language : String) (text : Part Manual) (state : TraverseState)
     (anchors : HashMap String String) : IO Html := do
-  let items ← chapters.mapM fun chapter => do
-    let sections ← chapter.part.subParts.mapM (sectionItem state anchors)
-    return tocItem chapter.part chapter.path sections
-
+  let items ← text.subParts.mapM fun p => sectionItem state anchors p true
+  let items := #[tocItem text "title.xhtml" #[]] ++ items
   let nav := element "nav" #[("epub:type", "toc")]
     #[textElement "h1" "Contents", element "ol" (children := items)]
   return xhtml language "Contents" nav
@@ -384,28 +421,27 @@ th > p, td > p { margin: 0; }
 "
 
 /-- Writes an EPUB from a manual traversed in single-page mode. -/
-public def write (output : System.FilePath) (language : String)
+public def write (output : System.FilePath) (language : String) (maxPageBytes : Nat)
     (files : List (System.FilePath × String)) (text : Part Manual) (state : TraverseState)
     (linkTargets : Verso.Code.LinkTargets TraverseContext) :
     ReaderT AllRemotes (ReaderT ExtensionImpls (BuildLogT IO)) Unit := do
   let context : TraverseContext := {}
   let options : Verso.Code.HighlightHtmlM.Options := { interactive := false }
   let definitionIds := state.definitionIds context
-  let render := fun context (part : Part Manual) =>
-    Manual.toHtml { static := true } context state definitionIds linkTargets options part
+  let render := fun (context : TraverseContext) (part : Part Manual) =>
+    Manual.toHtml { static := true, headerLevel := max 1 context.headers.size }
+      context state definitionIds linkTargets options part
 
   let authors : List String := text.metadata.map (·.authors) |>.getD []
   let (chapters, _) ← (do
     let front := { text with subParts := #[] }
     let title ← render context front
     let names := authors.toArray.map fun author => html%{<p class="author">{Html.text author}</p>}
-    let mut chapters := #[{ part := front, path := "title.xhtml", body := prepare (title ++ .seq names) }]
+    let first := makeChapter text.titleString "title.xhtml" (prepare (title ++ .seq names))
+    let chapters ← text.subParts.mapM fun part =>
+      sectionPages maxPageBytes state render (context.inPart part) part
 
-    for (part, i) in text.subParts.zipIdx do
-      let body ← render (context.inPart part) part
-      chapters := chapters.push { part, path := s!"chapter-{i + 1}.xhtml", body := prepare body }
-
-    pure chapters : StateT (Verso.Code.Hover.State Html) _ (Array Chapter)).run .empty
+    pure (#[first] ++ chapters.flatten) : ChapterM (Array Chapter)).run .empty
 
   let bodies ← Math.render (chapters.map (·.body))
   let chapters := chapters.zipWith (fun chapter (body, mathml) => { chapter with body, mathml }) bodies
@@ -413,9 +449,9 @@ public def write (output : System.FilePath) (language : String)
   let (contents, assets) ← (chapters.mapM fun chapter => do
     let body ← chapterBody files state anchors chapter
     let path := "EPUB/" ++ chapter.path
-    return (path, (renderXml (xhtml language chapter.part.titleString body)).toByteArray)).run {}
+    return (path, (renderXml (xhtml language chapter.title body)).toByteArray)).run {}
 
-  let nav ← navigation language chapters state anchors
+  let nav ← navigation language text state anchors
   let assets := (assets.toArray.map (·.2)).qsort (fun a b => a.path < b.path)
   let now ← Std.Time.DateTime.now
   let utc := Std.Time.DateTime.ofTimestampWithZone now.toTimestamp .UTC

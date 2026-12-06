@@ -64,7 +64,10 @@ Pass `--with-epub` to a manual's executable to write `book.epub` in its output d
 For an EPUB-only build, also pass `--without-html-multi` and `--without-html-single`.
 Use `--epub-language` to set a language tag such as `en-GB` or `fr`. The default is `en`.
 
-Each top-level section gets its own chapter file.
+Each top-level section starts a new chapter file.
+Verso splits large chapters at section boundaries and groups short sections.
+Use `--epub-max-page-bytes` to set the chapter file size target. The default is 256 KiB.
+Use `--epub-max-page-bytes 0` to put each chapter in one file.
 The table of contents links to chapters and their nested sections.
 EPUB uses its own stylesheet and omits the site's scripts, search interface, and code popups.
 Lean code keeps its syntax highlighting and remains selectable text.
