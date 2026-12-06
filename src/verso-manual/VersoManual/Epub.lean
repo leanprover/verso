@@ -365,8 +365,7 @@ img { max-width: 100%; height: auto; }
   page-break-after: avoid;
 }
 .lean-output > pre, .example-file > pre { margin-top: 0; }
-.goal, .case-label, .hypothesis, .conclusion { display: block; }
-.hypothesis .colon::after { content: ' '; }
+.case-label { font-weight: bold; }
 .interaction .input { font-weight: bold; }
 "
 

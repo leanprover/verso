@@ -69,18 +69,20 @@ tag := "proofs"
 Return to {ref "first"}[the first chapter].
 
 ```lean (name := proof)
-example : True ∧ True := by
+example (n : Nat) : n = n ∧ n = n := by
   constructor
   trace_state
-  all_goals trivial
+  all_goals rfl
 ```
 
 ```leanOutput proof
 case left
-⊢ True
+n : Nat
+⊢ n = n
 
 case right
-⊢ True
+n : Nat
+⊢ n = n
 ```
 
 ```lean +error (name := missingName)
@@ -218,8 +220,10 @@ private def checkBook (jar : Option String) : IO Unit := IO.FS.withTempDir fun d
   expectText second "href=\"chapter-1.xhtml#first\""
   expectText second "<p class=\"lean-output-label\">Lean goals</p>"
   expectText second "<p class=\"lean-output-label\">Lean error</p>"
-  expectText second "<span class=\"case-label\">left</span>"
-  expectText second "<span class=\"case-label\">right</span>"
+  expectText second "<span class=\"case-label\">case left</span>\n"
+  expectText second "<span class=\"case-label\">case right</span>\n"
+  expectText second "<span class=\"colon\"> : </span>"
+  expectText second "</span>\n</span><span class=\"conclusion\">"
 
   -- Named goals belong in the output block.
   let listing := (second.splitOn "</pre>").headD ""

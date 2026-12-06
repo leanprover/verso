@@ -591,6 +591,11 @@ public defmethod Token.toHtml (tok : Token) : HighlightHtmlM g Html := do
 
 public defmethod Highlighted.Goal.toHtml (exprHtml : expr → HighlightHtmlM g Html) (index : Nat) : Highlighted.Goal expr → HighlightHtmlM g Html
   | {name, goalPrefix, hypotheses, conclusion, ..} => do
+    let opts ← options
+    let space := Html.text (if opts.interactive then " " else " ")
+    let colon := if opts.interactive then ":" else " : "
+    let newline := if opts.interactive then Html.empty else Html.text "\n"
+
     let hypsHtml : Html ←
       if hypotheses.size = 0 then pure .empty
       else pure html%{
@@ -598,9 +603,9 @@ public defmethod Highlighted.Goal.toHtml (exprHtml : expr → HighlightHtmlM g H
           {← hypotheses.mapM fun
               | ⟨names, t, _⟩ => do pure html%{
                   <span class="hypothesis">
-                    <span class="name">{(← names.mapM (·.toHtml)).toList.intersperse html%{{" "}} }</span><span class="colon">:</span>
+                    <span class="name">{(← names.mapM (·.toHtml)).toList.intersperse space}</span><span class="colon">{colon}</span>
                     <span class="type">{← exprHtml t}</span>
-                  </span>
+                  </span>{newline}
                 }
           }
         </span>
@@ -610,9 +615,8 @@ public defmethod Highlighted.Goal.toHtml (exprHtml : expr → HighlightHtmlM g H
           <span class="prefix">{goalPrefix}</span><span class="type">{← exprHtml conclusion}</span>
         </span>
       }
-    let opts ← options
-    let id ← uniqueId
 
+    let id ← uniqueId
     let collapsePolicy := opts.collapseGoals
     pure html%{
       <span class="goal">
@@ -634,7 +638,7 @@ public defmethod Highlighted.Goal.toHtml (exprHtml : expr → HighlightHtmlM g H
             }
             else html%{
               <span class="labeled-case">
-                <span class="case-label">{n}</span>
+                <span class="case-label">{s!"case {n}"}</span>{newline}
                 {hypsHtml}
                 {conclHtml}
               </span>
