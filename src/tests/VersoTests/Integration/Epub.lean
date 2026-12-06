@@ -20,6 +20,8 @@ tag := "title"
 authors := ["A & B"]
 %%%
 
+Copyright fixture.
+
 Start with {ref "first"}[the first chapter].
 
 # First
@@ -187,6 +189,9 @@ private def checkBook (jar : Option String) : IO Unit := IO.FS.withTempDir fun d
 
   let nav ← readEntry book "EPUB/nav.xhtml"
   expectText nav "epub:type=\"toc\""
+  expectText nav "epub:type=\"landmarks\""
+  expectText nav "epub:type=\"titlepage\" href=\"title.xhtml\""
+  expectText nav "epub:type=\"bodymatter\" href=\"section-first.xhtml\""
   expectText nav "href=\"section-first.xhtml\">First</a>"
   expectText nav "href=\"section-second.xhtml\">Second</a><ol><li>"
   expectText nav "href=\"section-second.xhtml#nested\">Nested section</a><ol><li>"
@@ -260,6 +265,38 @@ private def checkBook (jar : Option String) : IO Unit := IO.FS.withTempDir fun d
 @[test]
 def exportsManual : Errata.Test := do
   checkBook (← Errata.option? "epubcheck-jar")
+
+private def checkEdition (jar : Option String) : IO Unit := IO.FS.withTempDir fun destination => do
+  let cover := destination / "cover.png"
+  -- A one-pixel white PNG.
+  IO.FS.writeBinFile cover ⟨#[137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82,
+    0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0, 144, 119, 83, 222, 0, 0, 0, 12, 73, 68, 65, 84,
+    120, 156, 99, 248, 255, 255, 63, 0, 5, 254, 2, 254, 13, 239, 70, 184, 0, 0, 0, 0, 73, 69,
+    78, 68, 174, 66, 96, 130]⟩
+  let book ← buildFixture destination ["--epub-cover", cover.toString, "--epub-edition", "Second edition",
+    "--epub-rights", "CC BY 4.0", "--epub-lean-version", "4.33.0"]
+  jar.forM (validate · book)
+
+  let opf ← readEntry book "EPUB/book.opf"
+  expectText opf "<dc:rights>CC BY 4.0</dc:rights>"
+  expectText opf "<meta property=\"dcterms:hasVersion\">Second edition</meta>"
+  expectText opf "href=\"cover.png\" media-type=\"image/png\" properties=\"cover-image\""
+  expectText opf "<spine><itemref idref=\"cover\"/><itemref idref=\"chapter-0\"/>"
+
+  let page ← readEntry book "EPUB/cover.xhtml"
+  expectText page "<img src=\"cover.png\" alt=\"Lean &amp; λ\"/>"
+
+  let nav ← readEntry book "EPUB/nav.xhtml"
+  expectText nav "epub:type=\"cover\" href=\"cover.xhtml\""
+
+  let title ← readEntry book "EPUB/title.xhtml"
+  expectText title "</h1><div class=\"authors\"><span class=\"author\">A &amp; B</span></div>"
+  expectText title "<p>Second edition</p><p>Tested with Lean 4.33.0</p><p>Copyright fixture.</p>"
+
+/-- Checks publication metadata, the cover, and the author placement. -/
+@[test]
+def exportsEdition : Errata.Test := do
+  checkEdition (← Errata.option? "epubcheck-jar")
 
 private def checkSplit (jar : Option String) : IO Unit := IO.FS.withTempDir fun destination => do
   let book ← buildFixture destination ["--epub-max-page-bytes", "1"]

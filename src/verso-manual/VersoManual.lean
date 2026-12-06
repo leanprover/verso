@@ -28,7 +28,7 @@ public import MultiVerso
 public import VersoManual.Basic
 public import VersoManual.TeX
 public import VersoManual.TeX.Config
-import VersoManual.Epub
+public import VersoManual.Epub
 public import VersoManual.Html
 public import Verso.Output.Html.Hoist
 public import VersoManual.Html.Config
@@ -257,6 +257,8 @@ structure OutputConfig where
   epubLanguage : String := "en"
   /-- Target XHTML file size in bytes. Splits occur between sections. Zero disables splitting. -/
   epubMaxPageBytes : Nat := 256 * 1024
+  /-- Cover and publication details for the EPUB. -/
+  epubEdition : Epub.Edition := {}
   wordCount : Option System.FilePath := none
   draft : Bool := false
   /-- Be verbose while generating output -/
@@ -1040,6 +1042,14 @@ where
       match value.toNat? with
       | some size => opts { cfg with epubMaxPageBytes := size } more
       | none => throw <| IO.userError "--epub-max-page-bytes expects a nonnegative integer"
+    | ("--epub-cover"::path::more) =>
+      opts { cfg with epubEdition.cover := some path } more
+    | ("--epub-edition"::label::more) =>
+      opts { cfg with epubEdition.label := some label } more
+    | ("--epub-rights"::rights::more) =>
+      opts { cfg with epubEdition.rights := some rights } more
+    | ("--epub-lean-version"::version::more) =>
+      opts { cfg with epubEdition.leanVersion := some version } more
 
     | ("--with-word-count"::more) =>
       match requireFilename "--with-word-count" more with
@@ -1078,7 +1088,8 @@ where
 
         let (part, state) ← traverseHtmlSingle cfg text
         let remotes ← updateRemotes false cfg.remoteConfigFile (if cfg.verbose then IO.println else fun _ => pure ())
-        (Epub.write output cfg.epubLanguage cfg.epubMaxPageBytes (cfg.extraFiles ++ cfg.extraFilesHtml) part state
+        (Epub.write output cfg.epubLanguage cfg.epubMaxPageBytes cfg.epubEdition
+          (cfg.extraFiles ++ cfg.extraFilesHtml) part state
           (cfg.linkTargets state remotes)).run remotes
 
       if let some wcFile := cfg.wordCount then

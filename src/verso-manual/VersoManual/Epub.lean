@@ -8,6 +8,7 @@ public import VersoManual.Basic
 public import Verso.BuildLog
 import Std.Time
 import VersoManual.Epub.Math
+import VersoManual.Html
 import Verso.Output.Html
 import Verso.Output.Html.Hoist
 import Verso.Output.Html.Nesting
@@ -18,11 +19,23 @@ import VersoUtil.Zip
 
 namespace Verso.Genre.Manual.Epub
 
-open Lean (Html)
+open Lean (FromJson Html ToJson)
 open Std (HashMap)
 open Verso.Doc (Part)
 open Verso.Multi (AllRemotes)
 open Verso.Output.Html
+
+/-- Optional cover and publication details for an EPUB edition. -/
+public structure Edition where
+  /-- Path to a PNG or JPEG cover image. -/
+  cover : Option System.FilePath := none
+  /-- Edition name or number. -/
+  label : Option String := none
+  /-- Copyright or license statement for the package metadata. -/
+  rights : Option String := none
+  /-- Lean version tested by the book, which may differ from the build toolchain. -/
+  leanVersion : Option String := none
+  deriving ToJson, FromJson
 
 private def element (tag : String) (attrs : Array (String × String) := #[])
     (children : Array Html := #[]) : Html :=
@@ -149,6 +162,14 @@ private def mediaType (ext : String) : Option String :=
   | "pdf" => some "application/pdf"
   | "zip" => some "application/zip"
   | _ => none
+
+private def readCover (file : System.FilePath) : IO Asset := do
+  let (path, mime) ← match (file.extension.getD "").toLower with
+    | "png" => pure ("cover.png", "image/png")
+    | "jpg" | "jpeg" => pure ("cover.jpg", "image/jpeg")
+    | _ => throw <| IO.userError s!"EPUB cover must be PNG or JPEG: {file}"
+
+  return { path, mime, contents := ← IO.FS.readBinFile file }
 
 private def isExternal (url : String) : Bool :=
   url.startsWith "//" || (url.toSlice.takeWhile (· ∉ ['/', '?', '#'])).contains ':'
@@ -284,14 +305,28 @@ private partial def sectionItem (state : TraverseState) (anchors : HashMap Strin
   let href := if root then path else path ++ "#" ++ System.Uri.escapeUri id
   return tocItem part href children
 
+private def landmark (kind href title : String) : Html :=
+  element "li" (children := #[textElement "a" title #[("epub:type", kind), ("href", href)]])
+
 /-- Builds the navigation list from the part tree and its rendered anchors. -/
 private def navigation (language : String) (text : Part Manual) (state : TraverseState)
-    (anchors : HashMap String String) : IO Html := do
+    (anchors : HashMap String String) (hasCover : Bool) : IO Html := do
   let items ← text.subParts.mapM fun p => sectionItem state anchors p true
   let items := #[tocItem text "title.xhtml" #[]] ++ items
   let nav := element "nav" #[("epub:type", "toc")]
     #[textElement "h1" "Contents", element "ol" (children := items)]
-  return xhtml language "Contents" nav
+
+  let cover := if hasCover then #[landmark "cover" "cover.xhtml" "Cover"] else #[]
+  let start ← text.subParts[0]?.mapM fun part => do
+    let id ← sectionId state part
+    let some path := anchors[id]?
+      | throw <| IO.userError s!"Missing EPUB section anchor: {id}"
+    return landmark "bodymatter" path "Start of text"
+  let links := cover ++ #[landmark "titlepage" "title.xhtml" "Title page"] ++ start.toArray
+  let landmarks := element "nav" #[("epub:type", "landmarks")]
+    #[textElement "h2" "Landmarks", element "ol" (children := links)]
+
+  return xhtml language "Contents" (nav ++ landmarks)
 
 private def manifestItem (id path mime : String) (attrs : Array (String × String) := #[]) : Html :=
   element "item" (#[ ("id", id), ("href", path), ("media-type", mime) ] ++ attrs)
@@ -314,15 +349,20 @@ private def assetFallback (language : String) (asset : Asset) : Option Html := d
 
 /-- Builds the OPF package with the book metadata, file list, and reading order. -/
 private def package (title language : String) (authors : List String) (modified : String)
-    (chapters : Array Chapter) (assets : Array Asset) : Html :=
+    (edition : Edition) (cover : Option Asset) (chapters : Array Chapter) (assets : Array Asset) : Html :=
   let id := s!"urn:verso:{hash (title, authors)}"
   let metadata := element "metadata" #[("xmlns:dc", "http://purl.org/dc/elements/1.1/")] <|
     #[textElement "dc:identifier" id #[("id", "book-id")],
       textElement "dc:title" title, textElement "dc:language" language,
       textElement "meta" modified #[("property", "dcterms:modified")]] ++
-    authors.toArray.map (textElement "dc:creator" ·)
+    authors.toArray.map (textElement "dc:creator" ·) ++
+    edition.rights.toArray.map (textElement "dc:rights" ·) ++
+    edition.label.toArray.map (textElement "meta" · #[("property", "dcterms:hasVersion")])
 
   let xhtmlMime := "application/xhtml+xml"
+  let coverItems := cover.toArray.flatMap fun image => #[
+    manifestItem "cover" "cover.xhtml" xhtmlMime,
+    manifestItem "cover-image" image.path image.mime #[("properties", "cover-image")]]
   let chapterItems := chapters.mapIdx fun i chapter =>
     let attrs := if chapter.mathml then #[("properties", "mathml")] else #[]
     manifestItem s!"chapter-{i}" chapter.path xhtmlMime attrs
@@ -347,9 +387,10 @@ private def package (title language : String) (authors : List String) (modified 
 
   let manifest := element "manifest" (children :=
     #[manifestItem "nav" "nav.xhtml" xhtmlMime #[("properties", "nav")],
-      manifestItem "css" "book.css" "text/css"] ++ chapterItems ++ assetItems)
+      manifestItem "css" "book.css" "text/css"] ++ coverItems ++ chapterItems ++ assetItems)
+  let coverRefs := cover.toArray.map fun _ => element "itemref" #[("idref", "cover")]
   let chapterRefs := chapters.mapIdx fun i _ => element "itemref" #[("idref", s!"chapter-{i}")]
-  let spine := element "spine" (children := chapterRefs ++ assetRefs)
+  let spine := element "spine" (children := coverRefs ++ chapterRefs ++ assetRefs)
 
   element "package" #[("xmlns", "http://www.idpf.org/2007/opf"),
     ("version", "3.0"), ("unique-identifier", "book-id")] #[metadata, manifest, spine]
@@ -393,6 +434,8 @@ pre.hl.lean, pre > code.hl.lean { padding: 0.5em; }
 }
 
 img { max-width: 100%; height: auto; }
+.cover { margin: 0; text-align: center; }
+.author { display: block; }
 .diagram { max-width: 100%; }
 .diagram img { width: 100%; }
 
@@ -421,7 +464,7 @@ th > p, td > p { margin: 0; }
 "
 
 /-- Writes an EPUB from a manual traversed in single-page mode. -/
-public def write (output : System.FilePath) (language : String) (maxPageBytes : Nat)
+public def write (output : System.FilePath) (language : String) (maxPageBytes : Nat) (edition : Edition)
     (files : List (System.FilePath × String)) (text : Part Manual) (state : TraverseState)
     (linkTargets : Verso.Code.LinkTargets TraverseContext) :
     ReaderT AllRemotes (ReaderT ExtensionImpls (BuildLogT IO)) Unit := do
@@ -432,12 +475,22 @@ public def write (output : System.FilePath) (language : String) (maxPageBytes : 
     Manual.toHtml { static := true, headerLevel := max 1 context.headers.size }
       context state definitionIds linkTargets options part
 
-  let authors : List String := text.metadata.map (·.authors) |>.getD []
+  let cover ← edition.cover.mapM fun file => liftM (readCover file)
+  let authors := text.metadata.map (·.authors) |>.getD []
   let (chapters, _) ← (do
-    let front := { text with subParts := #[] }
-    let title ← render context front
-    let names := authors.toArray.map fun author => html%{<p class="author">{Html.text author}</p>}
-    let first := makeChapter text.titleString "title.xhtml" (prepare (title ++ .seq names))
+    let opts : Verso.Doc.Html.Options := { static := true }
+    let title := Html.seq (← text.title.mapM
+      (Manual.toHtml opts context state definitionIds linkTargets options))
+    let heading := partHeading state context (text.metadata.bind (·.id)) 1 title
+      (showNumber := false) (showPermalink := false)
+    let intro := Html.seq (← text.content.mapM
+      (Manual.toHtml opts context state definitionIds linkTargets options))
+    let version := edition.leanVersion.toArray.map (fun v => textElement "p" s!"Tested with Lean {v}")
+    let details := edition.label.toArray.map (textElement "p" ·) ++ version
+    let titlePage := Html.titlePage heading authors (text.metadata.bind (·.authorshipNote))
+      (.seq details ++ intro)
+    let body := element "section" #[("epub:type", "titlepage")] #[titlePage]
+    let first := makeChapter text.titleString "title.xhtml" (prepare body)
     let chapters ← text.subParts.mapM fun part =>
       sectionPages maxPageBytes state render (context.inPart part) part
 
@@ -451,7 +504,7 @@ public def write (output : System.FilePath) (language : String) (maxPageBytes : 
     let path := "EPUB/" ++ chapter.path
     return (path, (renderXml (xhtml language chapter.title body)).toByteArray)).run {}
 
-  let nav ← navigation language text state anchors
+  let nav ← navigation language text state anchors cover.isSome
   let assets := (assets.toArray.map (·.2)).qsort (fun a b => a.path < b.path)
   let now ← Std.Time.DateTime.now
   let utc := Std.Time.DateTime.ofTimestampWithZone now.toTimestamp .UTC
@@ -461,14 +514,23 @@ public def write (output : System.FilePath) (language : String) (maxPageBytes : 
     let body ← assetFallback language asset
     return ("EPUB/" ++ fallbackPath asset, (renderXml body).toByteArray, Verso.Zip.CompressionMethod.deflate)
 
+  let coverEntries := cover.toArray.flatMap fun image =>
+    let body := element "div" #[("epub:type", "cover"), ("class", "cover")] #[
+      element "img" #[("src", image.path), ("alt", text.titleString)]]
+    let page := xhtml language text.titleString body
+    #[("EPUB/cover.xhtml", (renderXml page).toByteArray, Verso.Zip.CompressionMethod.deflate),
+      ("EPUB/" ++ image.path, image.contents, .store)]
+
+  let opf := package text.titleString language authors modified edition cover chapters assets
+
   -- The EPUB container requires an uncompressed mimetype entry at the start of the ZIP.
   let entries := #[
     ("mimetype", "application/epub+zip".toByteArray, Verso.Zip.CompressionMethod.store),
     ("META-INF/container.xml", (renderXml container).toByteArray, .deflate),
-    ("EPUB/book.opf", (renderXml (package text.titleString language authors modified chapters assets)).toByteArray, .deflate),
+    ("EPUB/book.opf", (renderXml opf).toByteArray, .deflate),
     ("EPUB/nav.xhtml", (renderXml nav).toByteArray, .deflate),
     ("EPUB/book.css", css.toByteArray, .deflate)
-  ] ++ contents.map (fun (path, bytes) => (path, bytes, .deflate)) ++
+  ] ++ coverEntries ++ contents.map (fun (path, bytes) => (path, bytes, .deflate)) ++
     assets.map (fun asset => ("EPUB/" ++ asset.path, asset.contents, .deflate)) ++ fallbacks
 
   if let some dir := output.parent then

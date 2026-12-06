@@ -69,6 +69,11 @@ Verso splits large chapters at section boundaries and groups short sections.
 Use `--epub-max-page-bytes` to set the chapter file size target. The default is 256 KiB.
 Use `--epub-max-page-bytes 0` to put each chapter in one file.
 The table of contents links to chapters and their nested sections.
+Landmarks link to the title page and the start of the text.
+Use `--epub-cover` with the path to a PNG or JPEG to add a cover.
+Use `--epub-edition` and `--epub-lean-version` to show the edition and the tested Lean version on the title page.
+Use `--epub-rights` to record a license or copyright statement in the package metadata.
+
 EPUB uses its own stylesheet and omits the site's scripts, search interface, and code popups.
 Lean code keeps its syntax highlighting and remains selectable text.
 The exporter packages local images and links to text, PDF, and ZIP files from the manual's extra files.
