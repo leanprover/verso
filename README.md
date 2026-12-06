@@ -364,6 +364,16 @@ In this output, Verso docstrings and moduledocs are rendered. Setting
 
 The main tests can be run using `lake test`.
 
+### EPUB Tests
+
+To validate the EPUB fixtures, install Java and Node.js and download
+[EPUBCheck 5.3.0](https://github.com/w3c/epubcheck/releases/tag/v5.3.0).
+Run the tests with the path to the extracted JAR:
+
+```bash
+lake test -- VersoTests --test-options -- --epubcheck-jar=/path/to/epubcheck.jar
+```
+
 ### Browser Tests
 
 Additionally, some aspects of Verso's JavaScript can be tested using

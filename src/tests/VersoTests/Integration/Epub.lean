@@ -78,6 +78,14 @@ case right
 ```
 :::::::
 
+private def buildEpub (part : Verso.Doc.Part Manual) (config : RenderConfig) : IO System.FilePath := do
+  let args := ["--without-html-multi", "--with-epub", "--epub-language", "en-US"]
+  let code ← manualMain part args (config := config) (extensionImpls := extension_impls%)
+  unless code == 0 do
+    throw <| IO.userError s!"EPUB export exited with code {code}"
+
+  return config.destination / "book.epub"
+
 /-- Builds a book with chapters, cross-references, highlighted code, and assets. -/
 private def buildFixture (destination : System.FilePath) : IO System.FilePath := do
   let image := destination / "square.svg"
@@ -87,13 +95,7 @@ private def buildFixture (destination : System.FilePath) : IO System.FilePath :=
     "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><rect id=\"square\" width=\"10\" height=\"10\"/></svg>"
   IO.FS.writeFile (notes / "handout one.txt") "A handout.\n"
 
-  let cfg : RenderConfig := { destination, extraFiles := [(image, "images/square.svg"), (notes, "notes")] }
-  let args := ["--without-html-multi", "--with-epub", "--epub-language", "en-US"]
-  let code ← manualMain doc.toPart args (config := cfg) (extensionImpls := extension_impls%)
-  unless code == 0 do
-    throw <| IO.userError s!"EPUB export exited with code {code}"
-
-  return destination / "book.epub"
+  buildEpub doc.toPart { destination, extraFiles := [(image, "images/square.svg"), (notes, "notes")] }
 
 private def readEntry (book : System.FilePath) (name : String) : IO String := do
   let out ← IO.Process.output { cmd := "unzip", args := #["-p", book.toString, name] }
@@ -106,9 +108,19 @@ private def expectText (entry needle : String) : IO Unit := do
   unless (entry.splitOn needle).length > 1 do
     throw <| IO.userError s!"Expected to find {needle.quote} in {entry}"
 
+/-- Checks the fixture against the EPUB 3 rules when a checker is available. -/
+private def validate (jar : String) (book : System.FilePath) : IO Unit := do
+  let out ← IO.Process.output {
+    cmd := "java", args := #["-jar", jar, book.toString, "--failonwarnings"]
+  }
+  unless out.exitCode == 0 do
+    throw <| IO.userError s!"EPUBCheck failed:\n{out.stdout}\n{out.stderr}"
+
 /-- Checks the structure and selected content of the fixture archive. -/
-private def checkBook : IO Unit := IO.FS.withTempDir fun destination => do
+private def checkBook (jar : Option String) : IO Unit := IO.FS.withTempDir fun destination => do
   let book ← buildFixture destination
+  jar.forM (validate · book)
+
   let bytes ← IO.FS.readBinFile book
 
   -- The EPUB container starts with an uncompressed mimetype entry with no extra fields.
@@ -186,7 +198,33 @@ private def checkBook : IO Unit := IO.FS.withTempDir fun destination => do
 /-- Checks the EPUB container, manifest, navigation, chapter links, and code whitespace. -/
 @[test]
 def exportsManual : Errata.Test := do
-  checkBook
+  checkBook (← Errata.option? "epubcheck-jar")
+
+#docs (Manual) mathDoc "EPUB math" :=
+:::::::
+A fraction: $`\frac{1}{2}\,x`.
+
+A sum: $$`\sum_{i=1}^n i`.
+:::::::
+
+private def checkMath (jar : String) : IO Unit := IO.FS.withTempDir fun destination => do
+  let book ← buildEpub mathDoc.toPart { destination }
+  validate jar book
+
+  let opf ← readEntry book "EPUB/book.opf"
+  expectText opf "href=\"title.xhtml\" media-type=\"application/xhtml+xml\" properties=\"mathml\""
+
+  let body ← readEntry book "EPUB/title.xhtml"
+  expectText body "<math xmlns=\"http://www.w3.org/1998/Math/MathML\">"
+  expectText body "<mfrac><mn>1</mn><mn>2</mn></mfrac>"
+  expectText body "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\">"
+  expectText body "<munderover>"
+
+/-- Checks the inline and display MathML produced by the build-time renderer. -/
+@[test]
+def exportsMath : Errata.Test := do
+  if let some jar ← Errata.option? "epubcheck-jar" then
+    checkMath jar
 
 #docs (Manual) brokenLink "Broken EPUB link" :=
 :::::::
