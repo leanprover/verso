@@ -328,8 +328,29 @@ private def container : Html :=
     ("version", "1.0")] #[rootfiles]
 
 private def css : String :=
-  "pre { white-space: pre-wrap; overflow-wrap: break-word; }
-code { font-family: monospace; }
+  "pre { white-space: pre-wrap; word-wrap: break-word; overflow-wrap: break-word; }
+pre, code { font-family: monospace; }
+
+/* Pair token colors with a code background for consistent contrast. */
+.hl.lean { color: #242424; background-color: #f6f5f2; }
+pre > code.hl.lean { display: block; }
+pre.hl.lean, pre > code.hl.lean { padding: 0.5em; }
+.hl.lean a { color: inherit; }
+
+.hl.lean .keyword, .hl.lean .sort { color: #75338a; font-weight: bold; }
+.hl.lean .const, .hl.lean .module-name { color: #245681; }
+.hl.lean .literal { color: #815013; }
+.hl.lean .comment { color: #4c6460; font-style: italic; }
+.hl.lean .var, .hl.lean .level-var { font-style: italic; }
+
+@media (prefers-color-scheme: dark) {
+  .hl.lean { color: #e6e6e6; background-color: #242424; }
+  .hl.lean .keyword, .hl.lean .sort { color: #dda6ed; }
+  .hl.lean .const, .hl.lean .module-name { color: #9acaef; }
+  .hl.lean .literal { color: #f2c078; }
+  .hl.lean .comment { color: #a4c0b9; }
+}
+
 img { max-width: 100%; height: auto; }
 .diagram { max-width: 100%; }
 .diagram img { width: 100%; }

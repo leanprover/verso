@@ -40,8 +40,9 @@ Illuminate.Diagram.rect 30 20
 ```
 
 ```lean
+-- Double a natural number.
 def twice (n : Nat) : Nat :=
-  n + n
+  2 * n
 ```
 
 # Second
@@ -161,8 +162,19 @@ private def checkBook (jar : Option String) : IO Unit := IO.FS.withTempDir fun d
   expectText first "href=\"asset-2.txt\""
   expectText first "href=\"asset-1.svg#square\""
   expectText first "<img src=\"asset-3.svg\" alt=\"Diagram\"/>"
-  expectText first "<pre><code class=\"hl lean block\""
   expectText first "\n  <"
+
+  let css ← readEntry book "EPUB/book.css"
+  expectText first "href=\"book.css\""
+  expectText first "<pre><code class=\"hl lean block\""
+  expectText first "class=\"keyword token\">def</span>"
+  expectText first "class=\"literal number token\">2</span>"
+  expectText first "class=\"comment line token\""
+  expectText css "white-space: pre-wrap"
+  expectText css ".hl.lean .keyword"
+  expectText css ".hl.lean .literal"
+  expectText css ".hl.lean .comment"
+
   expectText (← readEntry book "EPUB/asset-1.svg") "<rect"
   expectText (← readEntry book "EPUB/asset-2.txt") "A handout."
   expectText (← readEntry book "EPUB/asset-2.txt.xhtml") "<pre>A handout."
