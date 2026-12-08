@@ -24,7 +24,7 @@ public import Verso.Doc.Elab.InlineString
 meta import Verso.Doc.Elab.InlineString
 public import Verso.Doc.Elab.Basic
 public import Verso.Doc.Elab.CallbackM
-import Verso.Doc.Elab.Chunks
+public import Verso.Doc.Elab.Chunks
 import Verso.Doc.Elab.ExpanderAttribute
 public import Verso.Doc.Name
 import Verso.Doc.DocName
@@ -207,6 +207,18 @@ public structure DocElabContext where
   the last child of each block, as {lit}`Incremental.childErrorSettings` decides.
   -/
   inParseErrorRecovery : Bool := false
+
+  /--
+  The prefix of the names of the chunks of the children of the blocks being elaborated. When it is
+  anonymous, the children don't have chunks.
+  -/
+  childDefinitionPrefix : Name := .anonymous
+
+  /--
+  Whether the elaboration errors of the top-level block being elaborated are suppressed. The chunks
+  of the children of its blocks are compiled with this setting.
+  -/
+  topLevelSuppressElabErrors : Bool := false
 deriving Inhabited
 
 /--
@@ -249,6 +261,11 @@ public structure DocElabM.State where
   block's children are elaborated as more than one array, as for two block quotes in a directive.
   -/
   delayedHighlightChildSequences : Nat := 0
+  /--
+  The chunks of the children of blocks that failed to compile. The value of each of them is the
+  empty array.
+  -/
+  failedChildChunks : NameSet := {}
 deriving Inhabited
 
 /--
@@ -286,6 +303,11 @@ public structure PartElabM.State where
   child contains {lean}`Syntax.missing`.
   -/
   blockHasMissing : Bool := false
+  /--
+  The names of the block definitions that each compiled chunk of consecutive top-level blocks
+  contains, in order, by the chunk's name.
+  -/
+  blockChunks : NameMap (Array Name) := {}
 deriving Inhabited
 
 public def PartElabM.State.init (rangeSyntax : Syntax) (selectionSyntax : Syntax) (expandedTitle : Option (String × Array (TSyntax `term)) := none) : PartElabM.State where
@@ -604,9 +626,12 @@ The term is elaborated with {name}`name` as its declaration name, so the names o
 definitions are assigned based on the definition's name. An error without a position of its own is
 reported at {name}`value`. It is an error for {name}`value` to refer to local variables. The
 definition has the reducibility hint that Lean gives an ordinary {lit}`def`.
+
+Large arrays in the value are moved into chunks, as {name}`chunkLargeArrays` describes, with the
+thresholds {name}`chunkThreshold` and {name}`bodyThreshold`.
 -/
-def compileDefinition (typeSyntax : Term) (name : Name) (value : Term) (skipIfErrors := false) :
-    TermElabM Bool :=
+public def compileDefinition (typeSyntax : Term) (name : Name) (value : Term)
+    (skipIfErrors := false) (bodyThreshold := chunkThreshold) : TermElabM Bool :=
   Term.withDeclName name <| withRef value <| withCurrHeartbeats do
     let mut type ← Term.elabType typeSyntax
     let mut valueExpr ← Term.elabTerm value (some type)
@@ -629,6 +654,7 @@ def compileDefinition (typeSyntax : Term) (name : Name) (value : Term) (skipIfEr
         let refs := MessageData.joinSep (fvars.map (m!"`{mkFVar ·}`")).toList ", "
         throwError m!"Can't refer to a local variable here (reference to {refs})."
       valueExpr ← chunkLargeArrays isContentType chunkThreshold name valueExpr
+        (bodyThreshold := bodyThreshold)
       let decl := Declaration.defnDecl {
         name,
         levelParams,
@@ -671,9 +697,78 @@ def PartElabM.nextDefinitionName : PartElabM Name := do
   else if !(← getEnv).contains ctx.declName then pure ctx.declName
   else pure (blockDefinitionName ctx.declName (← incrementBlockIndex))
 
+/-- The number of blocks, or of chunks of one level, that a chunk of a part's blocks contains. -/
+def blockChunkSize : Nat := 64
+
+/-- The name of the block definition that {name}`block` refers to, when it refers to one. -/
+def blockDefinitionName? (block : Term) : Option Name :=
+  match block with
+  | `($f:ident $_:ident) => some f.getId.eraseMacroScopes
+  | _ => none
+
+/--
+The name of the chunk of level {name}`level` of the blocks that start with the block definition
+{name}`first`.
+
+A chunk of level 0 contains 64 blocks. A chunk of a higher level contains 64 chunks of the level
+below.
+-/
+def blockChunkName (first : Name) (level : Nat) : Name :=
+  (first ++ `blocks).num level
+
+/--
+Whether the chunk {name}`name` was compiled with the block definitions {name}`members`, in this
+order, as {name}`chunks` records.
+-/
+def isBlockChunkOf (env : Environment) (chunks : NameMap (Array Name)) (name : Name)
+    (members : Array Name) : Bool :=
+  env.contains name && chunks.find? name == some members
+
+/--
+Compiles the chunks of the current part's blocks that its last block completes, and records the
+block definitions that each of them contains. The document's constant refers to these chunks in
+place of their blocks when the part has those blocks there, in the same order.
+
+The last block completes a chunk of level 0 when the part's number of blocks is a multiple of
+64, one of level 1 when the number is a multiple of 64 times 64, and so on.
+-/
+def PartElabM.compileBlockChunks : PartElabM Unit := do
+  let ctx ← read
+  let .some placeholder := ctx.docReconstructionPlaceholder
+    | throwError "No doc reconstruction placeholder available"
+  let genre : Term := ⟨ctx.genreSyntax⟩
+  let blocks := (← getThe State).partContext.blocks
+  let mut size := blockChunkSize
+  let mut level := 0
+  while blocks.size % size == 0 do
+    let first := blocks.size - size
+    let some members := (blocks.extract first).mapM blockDefinitionName? | return
+    let name := blockChunkName members[0]! level
+    let value ← if level == 0 then
+        ``((#[$(blocks.extract first),*] : Array (Doc.Block $genre)))
+      else
+        let below := size / blockChunkSize
+        let chunks := (← getThe State).blockChunks
+        let env ← getEnv
+        let mut refs := #[]
+        for i in [0:blockChunkSize] do
+          let lower := members.extract (i * below) ((i + 1) * below)
+          let lowerName := blockChunkName lower[0]! (level - 1)
+          unless isBlockChunkOf env chunks lowerName lower do return
+          refs := refs.push (← ``($(mkCIdent lowerName) $placeholder))
+        ``(Array.flatten (#[$refs,*] : Array (Array (Doc.Block $genre))))
+    let type ← ``(DocReconstruction $genre → Array (Doc.Block $genre))
+    if ← compileDefinition type name (← `(fun $placeholder => $value))
+        (bodyThreshold := Chunks.definitionBodyThreshold) then
+      modifyThe State fun st => { st with blockChunks := st.blockChunks.insert name members }
+    size := size * blockChunkSize
+    level := level + 1
+
 /--
 Creates and compiles the definition of {name}`block` as a function of {name}`param`, and adds the
 block to the current part. The definition's name comes from {name}`PartElabM.nextDefinitionName`.
+Then the chunks of blocks that the block completes are compiled, as
+{name}`PartElabM.compileBlockChunks` describes.
 -/
 def PartElabM.addBlockWithParameter (param : Ident) (block : Term) : PartElabM Unit := do
   let ctx ← read
@@ -685,6 +780,7 @@ def PartElabM.addBlockWithParameter (param : Ident) (block : Term) : PartElabM U
   let blockRefSyntax ← ``($(mkCIdent name) $docReconstructionPlaceholder)
   modifyThe PartElabM.State fun st =>
     { st with partContext.blocks := st.partContext.blocks.push blockRefSyntax }
+  compileBlockChunks
 
 /--
 {given -show}`g : Genre`
@@ -707,13 +803,25 @@ The block is elaborated with the document reconstruction placeholder {lit}`docRe
 becomes the parameter of the block's definition and doesn't capture an identifier in the document.
 Every block uses the same placeholder, so the reused terms of a block's children refer to the
 parameter after an edit of the block.
+
+While a top-level block is elaborated, the children of its blocks are compiled in chunks, named
+under the block's declaration name, with the suppression of elaboration errors of the top-level
+block.
 -/
 public def PartElabM.elabAndAddBlock (elabBlock : PartElabM Term) : PartElabM Unit := do
   -- Lean's reserved macro scope keeps the parameter from capturing an identifier in the document.
   let placeholder :=
     mkIdent (addMacroScope (← getMainModule) `docReconstInBlock reservedMacroScope)
+  let ctx ← read
+  let childDefinitionPrefix :=
+    if ctx.declName != ctx.docConstName && ctx.docConstName.isPrefixOf ctx.declName then
+      ctx.declName
+    else .anonymous
+  let topLevelSuppressElabErrors := (← readThe Core.Context).suppressElabErrors
   let block ←
-    withTheReader DocElabContext ({ · with docReconstructionPlaceholder := some placeholder })
+    withTheReader DocElabContext ({ · with
+        docReconstructionPlaceholder := some placeholder, childDefinitionPrefix,
+        topLevelSuppressElabErrors })
       elabBlock
   addBlockWithParameter placeholder block
 
@@ -980,9 +1088,10 @@ public def FinishedPart.toVersoDoc
       logAt stx msg severity
 
   -- Generate and return outermost syntax
-  let finishedSyntax ← finished.toSyntax genreSyntax
   let .some docReconstructionPlaceholder := ctx.docReconstructionPlaceholder
     | throwError "No doc reconstruction placeholder available"
+  let finishedSyntax ← finished.toSyntax genreSyntax
+    (blocksTerm docReconstructionPlaceholder partElabState.blockChunks)
 
   -- The delayed highlights are added to the table in the order of their names, so that the table
   -- doesn't depend on the order in which they were added or computed.
@@ -1003,6 +1112,45 @@ public def FinishedPart.toVersoDoc
   let body ← refTables docReconstructionPlaceholder partElabState finishedSyntax
   ``(VersoDoc.mk (fun $docReconstructionPlaceholder => $body) $(quote reconstJson.compress))
 where
+  /--
+  The term of the array {name}`blocks` of a part's blocks. The term refers to a chunk of blocks that
+  {name}`PartElabM.compileBlockChunks` compiled in place of the consecutive blocks that the chunk
+  contains, as {name}`chunks` records them.
+  -/
+  blocksTerm (docReconst : Ident) (chunks : NameMap (Array Name)) (blocks : Array Term) :
+      TermElabM Term := do
+    let env ← getEnv
+    let mut arrays : Array Term := #[]
+    let mut unchunked : Array Term := #[]
+    let mut i := 0
+    while h : i < blocks.size do
+      -- The largest chunk that contains the blocks from `i` on, if there is one.
+      let mut found := none
+      let mut size := blockChunkSize
+      let mut level := 0
+      while i + size ≤ blocks.size do
+        if let some first := blockDefinitionName? blocks[i] then
+          let name := blockChunkName first level
+          if let some members := chunks.find? name then
+            if (blocks.extract i (i + size)).mapM blockDefinitionName? == some members &&
+                isBlockChunkOf env chunks name members then
+              found := some (name, size)
+        size := size * blockChunkSize
+        level := level + 1
+      match found with
+      | some (name, chunkSize) =>
+        unless unchunked.isEmpty do
+          arrays := arrays.push (← `((#[$unchunked,*] : Array (Block $genreSyntax))))
+          unchunked := #[]
+        arrays := arrays.push (← ``($(mkCIdent name) $docReconst))
+        i := i + chunkSize
+      | none =>
+        unchunked := unchunked.push (← `(($(blocks[i]) : Block $genreSyntax)))
+        i := i + 1
+    if arrays.isEmpty then return ← `(#[$unchunked,*])
+    unless unchunked.isEmpty do
+      arrays := arrays.push (← `((#[$unchunked,*] : Array (Block $genreSyntax))))
+    ``(Array.flatten (#[$arrays,*] : Array (Array (Block $genreSyntax))))
   /--
   Wraps {name}`body` so that the document reconstruction data {name}`docReconst` also holds the
   document's link table and footnote table.
@@ -1091,7 +1239,8 @@ Runs {name}`act`, the candidate {name}`declName`, with {name}`declName` as the c
 
 The candidate sees the context's snapshot bundle only when its declaration has the attribute
 {lit}`incremental`. A candidate that rejects the block after it ran children leaves their snapshots,
-messages and state in place, and the next candidate runs its children without a bundle.
+messages and state in place, and the next candidate runs its children without a bundle. The children
+elaborated by a candidate without the attribute don't have chunks at any depth.
 -/
 def withCandidate [Monad m] [MonadEnv m] [MonadLiftT IO m] [MonadLiftT BaseIO m] [MonadOptions m]
     [MonadReaderOf DocElabContext m] [MonadWithReaderOf DocElabContext m]
@@ -1099,7 +1248,9 @@ def withCandidate [Monad m] [MonadEnv m] [MonadLiftT IO m] [MonadLiftT BaseIO m]
   withTheReader DocElabContext ({ · with candidate? := some declName }) do
   if ← isIncrementalElab declName then act
   else
-    let result ← withTheReader DocElabContext ({ · with snap? := none }) act
+    let result ←
+      withTheReader DocElabContext
+        ({ · with snap? := none, childDefinitionPrefix := .anonymous }) act
     if let some snap := (← readThe DocElabContext).snap? then
       if let some old := snap.old? then
         if (← getOptions).getBool `trace.Elab.reuse then
@@ -1487,12 +1638,16 @@ The children are elaborated by descending {name}`priority`, in source order amon
 {name}`priority` reads a child's syntax and, through {name}`CallbackM`, the state before the
 children. After an edit, the children are reused along the order of elaboration, up to the first
 child that changed or moved, if the directive's opening line, with its opening delimiter, is
-unchanged. {name}`toResult` receives a term for the array of the children's blocks in source
-order. It runs after the children each time the directive is elaborated, also when every child is
-reused. {name}`cleanup` runs afterwards in any case, like a {lit}`finally` block, and is for undoing
-the expander's changes to the elaboration state. When {name}`withoutModifyingEnv` is true, the
-changes to the environment that the children and {name}`toResult` make are discarded before
-{name}`cleanup` runs.
+unchanged. {name}`toResult` receives a term for the array of the children's blocks in source order.
+It runs after the children each time the directive is elaborated, also when every child is reused.
+
+The terms that result from elaborating children can't refer to local variables bound in
+{name}`toResult`.
+
+{name}`cleanup` runs afterwards in any case, like a {lit}`finally` block, and is for undoing the
+expander's changes to the elaboration state. When {name}`withoutModifyingEnv` is true, the changes
+to the environment that the children and {name}`toResult` make are discarded before {name}`cleanup`
+runs. The children at every depth then don't have chunks.
 -/
 public def Incremental.elabChildrenThen (children : Array VersoBlock)
     (toResult : Term → DocElabM Term) (cleanup : DocElabM Unit := pure ())

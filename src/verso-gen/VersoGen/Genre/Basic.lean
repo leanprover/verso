@@ -117,13 +117,17 @@ public def small : Sizes := {}
 
 /--
 Medium documents: 36 top-level blocks and 9 parts. Containers that are top-level blocks have three to
-eight children, and each item of such a list has one to three blocks. Other containers are as in
-small documents.
+eight children, and each item of such a list has one to three blocks. With a chance of 10 percent,
+such a container has 60 to 140 children instead, which make up to two chunks of 64 children.
+Other containers are as in small documents.
 -/
 public def medium : Sizes := {
   topLevelBlocks := 36, parts := 9
   topLevel := { listItems := 3...=8, itemBlocks := 1...=3, descriptionItems := 3...=8,
-                quoteBlocks := 3...=8, directiveBlocks := 3...=8 } }
+                quoteBlocks := 3...=8, directiveBlocks := 3...=8 }
+  largeChance := 10
+  large := { listItems := 60...=140, descriptionItems := 60...=140, quoteBlocks := 60...=140,
+             directiveBlocks := 60...=140 } }
 
 /--
 Very large documents: 480 top-level blocks and 120 parts. A container that is a top-level block has

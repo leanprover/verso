@@ -1057,20 +1057,18 @@ structure BlockChild where
   errorSettings : ChildErrorSettings
   /-- The child's index among the block's children in source order. -/
   index : Nat
-  /-- The child's place in the order of elaboration, counted from 0. -/
-  place : Nat := 0
 
 /--
 The children {name}`children` by descending {name}`priority` and in source order among equal
-priorities, each with its place in that order. {name}`priority` runs on the children in source
-order, and the environment and the message log are set back afterwards.
+priorities. {name}`priority` runs on the children in source order, and the environment and the
+message log are set back afterwards.
 -/
 def inPriorityOrder (children : Array BlockChild) (priority : Syntax → CallbackM Nat) :
     DocElabM (Array BlockChild) := do
   let prioritized ← CallbackM.runRestoringState <|
     children.mapM fun c => return (← priority c.stx, c)
   let sorted := prioritized.qsort fun (p, c) (p', c') => p > p' || (p == p' && c.index < c'.index)
-  return sorted.mapIdx fun place (_, c) => { c with place }
+  return sorted.map (·.2)
 
 /-- The terms {name}`terms`, each with its child's index in source order, in source order. -/
 def inSourceOrder (terms : Array (Nat × Term)) : Array Term :=
@@ -1234,36 +1232,17 @@ def runBlockChild (act : Syntax → DocElabM Term) (child : BlockChild)
 
 /--
 Elaborates the children of a block with {name}`act` by descending {name}`priority` and in source
-order among equal priorities, and returns their terms in source order. A child's exception is
-rethrown.
+order among equal priorities, as {lit}`elabChildrenByPriority` describes. Returns the children and
+their terms in the order of elaboration.
 
-{name}`priority` runs on every child in source order before the first child is elaborated.
-{name}`act` receives a child's syntax and its place in the order of elaboration, counted from 0.
-Each child runs on its syntax without trailing whitespace, and what it prints becomes a message at
-its start, as {name}`withOutputAsMessage` describes. The child's
-{name}`PartElabM.State.blockHasMissing` says whether that syntax contains {name}`Syntax.missing`.
-Each child runs with names of delayed highlights of its own, which depend on the child's place
-and on the child sequence that this call starts, as {name}`withChildDelayedHighlightNames`
-describes.
-
-With an unused snapshot bundle in the context, each child is reported through a snapshot of its own,
-with a bundle for the child's own children unless {name}`nonIncremental` is true. The children are
-reused along the order of elaboration, when they were run by the same candidate
-({name}`DocElabContext.candidate?`). A child is reused when every child before it in that order was
-reused, its syntax is that of the old child at its place, and it starts on the old child's line and
-column. The caller must make sure that the children's elaboration depends on nothing that the
-caller computed before them, apart from syntax compared with {lit}`withNarrowedReuse`.
-
-When the next version of the block took over the tree that the block received in its bundle, the
-function throws an interrupt. It also throws one when it is cancelled before it has taken over that
-tree, and then the block passes the tree on to the next version. When it is cancelled during the
-calls of {name}`priority`, it throws an interrupt before any child runs.
+{name}`act` receives a child's syntax and the terms of the children that were elaborated before it.
+A reused child doesn't run {name}`act`, and the state after its earlier run is restored.
 -/
-public def elabChildrenByPriority (children : Array Syntax) (act : Syntax → Nat → DocElabM Term)
-    (nonIncremental : Syntax → DocElabM Bool := fun _ => pure false)
-    (priority : Syntax → CallbackM Nat := fun _ => pure 0) : DocElabM (Array Term) := do
-  let act (stx : Syntax) (place : Nat) :=
-    withTheReader PartElabM.State ({ · with blockHasMissing := stx.hasMissing }) (act stx place)
+def runChildrenByPriority (children : Array Syntax) (act : Syntax → Array Term → DocElabM Term)
+    (nonIncremental : Syntax → DocElabM Bool) (priority : Syntax → CallbackM Nat) :
+    DocElabM (Array BlockChild × Array Term) := do
+  let act (stx : Syntax) (before : Array Term) :=
+    withTheReader PartElabM.State ({ · with blockHasMissing := stx.hasMissing }) (act stx before)
   let snap? ← unusedBundle?
   let children ← children.mapIdxM fun i stx => do
     return {
@@ -1276,11 +1255,13 @@ public def elabChildrenByPriority (children : Array Syntax) (act : Syntax → Na
   if let some tk := cancelTk? then
     if ← tk.isSet then throwInterruptException
   let some snap := snap?
-    | inSourceOrder <$> children.mapM fun c => do
+    | let mut terms := #[]
+      for c in children do
         -- As with a bundle, child expanders are passed their syntax without trailing whitespace.
         let stx := c.stx.unsetTrailing
-        return (c.index, ← withChildDelayedHighlightNames sequence c.place <|
-          withChildErrorSettings c.errorSettings (withOutputAsMessage stx (act stx c.place)))
+        terms := terms.push (← withChildDelayedHighlightNames sequence terms.size <|
+          withChildErrorSettings c.errorSettings (withOutputAsMessage stx (act stx terms)))
+      return (children, terms)
   let opts ← getOptions
   let candidate? := (← readThe DocElabContext).candidate?
   let fileMap ← getFileMap
@@ -1333,9 +1314,337 @@ public def elabChildrenByPriority (children : Array Syntax) (act : Syntax → Na
           a parse error at {old.stx}"
       return none
     return some (old, result)
-  inSourceOrder <$> runWithOldChildren children old agreeing reuse fun c promises reused? =>
-    return (c.index, ← withChildDelayedHighlightNames sequence c.place <|
-      runBlockChild (act · c.place) c promises reused?)
+  let terms ← IO.mkRef #[]
+  discard <| runWithOldChildren children old agreeing reuse fun c promises reused? => do
+    let before ← terms.get
+    let term ← withChildDelayedHighlightNames sequence before.size <|
+      runBlockChild (act · before) c promises reused?
+    terms.modify (·.push term)
+  return (children.map (·.1), ← terms.get)
+
+/--
+Elaborates the children of a block with {name}`act` by descending {name}`priority` and in source
+order among equal priorities, and returns their terms in source order. A child's exception is
+rethrown.
+
+{name}`priority` runs on every child in source order before the first child is elaborated.
+{name}`act` receives a child's syntax and its place in the order of elaboration, counted from 0.
+Each child runs on its syntax without trailing whitespace, and what it prints becomes a message at
+its start, as {name}`withOutputAsMessage` describes. The child's
+{name}`PartElabM.State.blockHasMissing` says whether that syntax contains {name}`Syntax.missing`.
+Each child runs with names of delayed highlights of its own, which depend on the child's place
+and on the child sequence that this call starts, as {name}`withChildDelayedHighlightNames`
+describes.
+
+With an unused snapshot bundle in the context, each child is reported through a snapshot of its own,
+with a bundle for the child's own children unless {name}`nonIncremental` is true. The children are
+reused along the order of elaboration, when they were run by the same candidate
+({name}`DocElabContext.candidate?`). A child is reused when every child before it in that order was
+reused, its syntax is that of the old child at its place, and it starts on the old child's line and
+column. The caller must make sure that the children's elaboration depends on nothing that the
+caller computed before them, apart from syntax compared with {lit}`withNarrowedReuse`.
+
+When the next version of the block took over the tree that the block received in its bundle, the
+function throws an interrupt. It also throws one when it is cancelled before it has taken over that
+tree, and then the block passes the tree on to the next version. When it is cancelled during the
+calls of {name}`priority`, it throws an interrupt before any child runs.
+-/
+public def elabChildrenByPriority (children : Array Syntax) (act : Syntax → Nat → DocElabM Term)
+    (nonIncremental : Syntax → DocElabM Bool := fun _ => pure false)
+    (priority : Syntax → CallbackM Nat := fun _ => pure 0) : DocElabM (Array Term) := do
+  let (children, terms) ←
+    runChildrenByPriority children (fun stx before => act stx before.size) nonIncremental priority
+  return inSourceOrder (children.zipWith (fun c t => (c.index, t)) terms)
+
+/-! # Chunks of the Children of a Block -/
+
+/--
+The number of consecutive children, or of consecutive chunks of one level, that a chunk of the
+children of a block contains.
+-/
+def childChunkSize : Nat := 64
+
+/--
+What names, compiles and refers to the chunks of the children of one block.
+
+A chunk of level 0 contains 64 consecutive children in the order of elaboration. A chunk of a higher
+level contains 64 consecutive chunks of the level below. Each chunk is a definition of a function
+from the document reconstruction data to the array of its children's terms.
+-/
+structure ChildDefinitions where
+  /-- The prefix of the names of the chunks. -/
+  «prefix» : Name
+  /-- The document reconstruction placeholder, which is the parameter of every chunk. -/
+  placeholder : Ident
+  /-- The type of the children's terms. -/
+  elemType : Term
+  /-- The document's genre. -/
+  genre : Term
+  /-- Whether the elaboration errors of the chunks are suppressed. -/
+  suppressElabErrors : Bool
+
+/-- The name of the chunk number {name}`k` of level {name}`level` under {name}`pre`. -/
+def childDefinitionName (pre : Name) (level k : Nat) : Name :=
+  ((pre ++ `children).num level).num k
+
+/-- The name of the chunk number {name}`k` of level {name}`level`. -/
+def ChildDefinitions.defName (d : ChildDefinitions) (level k : Nat) : Name :=
+  childDefinitionName d.prefix level k
+
+/-- The prefix of the names of the chunks of the children of the child at {name}`place`. -/
+def ChildDefinitions.prefixOfChild (d : ChildDefinitions) (place : Nat) : Name :=
+  (d.prefix ++ `child).num place
+
+/-- The term of the array of the chunk number {name}`k` of level {name}`level`. -/
+def ChildDefinitions.ref (d : ChildDefinitions) (level k : Nat) : DocElabM Term :=
+  ``($(mkCIdent (d.defName level k)) $(d.placeholder))
+
+/-- The term of the concatenation of the arrays {name}`arrays`. -/
+def ChildDefinitions.flatten (d : ChildDefinitions) (arrays : Array Term) : DocElabM Term :=
+  if h : arrays.size = 1 then return arrays[0]
+  else ``(Array.flatten (#[$arrays,*] : Array (Array $(d.elemType))))
+
+/--
+Runs {name}`act`, which elaborates children's terms, and adds to each of its unknown-identifier
+errors that a child's term can't refer to a local variable that its parent's term binds. An error
+that has this note already doesn't get it again.
+-/
+def withChildTermNote [Monad m] [MonadExcept Exception m] [MonadFinally m]
+    [MonadStateOf Core.State m] (act : m α) : m α := do
+  let tag := `Verso.Doc.Elab.Incremental.childTermNote
+  let note := .tagged tag
+    m!"\n\nA child's term can't refer to a local variable that its parent's term binds."
+  let withNote (msg : MessageData) :=
+    if msg.hasTag (· == tag) || !msg.hasTag (· == unknownIdentifierMessageTag) then msg
+    else msg ++ note
+  let before := (← getThe Core.State).messages.unreported.size
+  try act
+  catch
+    | .error ref msg => throw (.error ref (withNote msg))
+    | ex => throw ex
+  finally
+    modifyThe Core.State fun s => { s with messages := { s.messages with
+      unreported := (List.range' before (s.messages.unreported.size - before)).foldl
+        (init := s.messages.unreported) fun msgs i =>
+          msgs.modify i fun m =>
+            if m.severity == .error then { m with data := withNote m.data } else m } }
+
+/--
+{lit}`child_array% [p] T xs` is the array {lit}`xs` of children's terms of type {lit}`Array T`. The
+document reconstruction placeholder {lit}`p` is its only local variable, and without {lit}`p` it
+doesn't have local variables.
+-/
+scoped syntax (name := childArray)
+  "child_array% " ("[" ident "] ")? term:max ppSpace term:max : term
+
+open Meta Term in
+/--
+Elaborates {lit}`child_array% [p] T xs` in a local context that contains only the document
+reconstruction placeholder {lit}`p`, or in the empty local context without {lit}`p`.
+
+The array's expected type is the term's expected type when that type is closed, and
+{lit}`Array T` otherwise. Postponed problems of {lit}`xs` are solved before it returns. Its
+unknown-identifier errors say that a child's term can't refer to a local variable that its parent's
+term binds.
+-/
+public def elabChildArraySyntax : TermElab := fun stx expectedType? => do
+  let `(child_array% $[[$placeholder?]]? $elemType $array) := stx | throwUnsupportedSyntax
+  let lctx ← match placeholder? with
+    | some placeholder =>
+      let some param := (← getLCtx).findFromUserName? placeholder.getId
+        | throwErrorAt placeholder "The children's terms are elaborated outside of the scope of \
+            the document reconstruction placeholder `{placeholder}`"
+      pure <| ({} : LocalContext).mkLocalDecl param.fvarId param.userName param.type
+        param.binderInfo
+    | none => pure {}
+  -- Most containers have a closed expected type, which saves elaborating `Array T` again.
+  let known? ← match expectedType? with
+    | some type => do
+      let type ← instantiateMVars type
+      pure (if type.hasMVar || type.hasFVar then none else some type)
+    | none => pure none
+  withChildTermNote <| withLCtx lctx #[] <| withSynthesize do
+    let type ← match known? with
+      | some type => pure type
+      | none => elabType (← `(Array $elemType))
+    elabTermEnsuringType array type
+
+/--
+The term of the array of the children's terms {name}`terms`. The context's document reconstruction
+placeholder is the terms' only local variable, as {lit}`child_array%` describes.
+-/
+def childArrayTerm (elemType : Term) (terms : Array Term) : DocElabM Term := do
+  match (← readThe DocElabContext).docReconstructionPlaceholder with
+  | some placeholder => `(child_array% [$placeholder] $elemType #[$terms,*])
+  | none => `(child_array% $elemType #[$terms,*])
+
+/--
+Compiles the chunk {name}`name` whose value is the array {name}`array`. An unknown-identifier error
+of the compilation says that a child's term can't refer to a local variable of its parent's term.
+
+When {name}`array` has errors, they are logged, the chunk's value is the empty array, the chunk is
+recorded in {name}`DocElabM.State.failedChildChunks`, and the elaboration of the block's other
+children continues.
+-/
+def ChildDefinitions.compile (d : ChildDefinitions) (name : Name) (array : Term) :
+    DocElabM Unit := do
+  let type ← ``(DocReconstruction $(d.genre) → Array $(d.elemType))
+  let compiled ← withChildTermNote <|
+      withTheReader Core.Context ({ · with suppressElabErrors := d.suppressElabErrors }) do
+    try
+      compileDefinition type name (← `(fun $(d.placeholder) => $array)) (skipIfErrors := true)
+        (bodyThreshold := Chunks.definitionBodyThreshold)
+    catch ex =>
+      if ex.isInterrupt then throw ex
+      logException ex
+      pure false
+  unless compiled do
+    discard <| compileDefinition type name (← `(fun _ => #[]))
+    modifyThe DocElabM.State fun st =>
+      { st with failedChildChunks := st.failedChildChunks.insert name }
+
+/--
+Compiles the chunks that the child with the term {name}`term` completes. The terms
+{name}`before` are those of the children before it in the order of elaboration.
+-/
+def ChildDefinitions.compileCompleted (d : ChildDefinitions) (before : Array Term) (term : Term) :
+    DocElabM Unit := do
+  let place := before.size
+  unless (place + 1) % childChunkSize == 0 do return
+  let k := place / childChunkSize
+  let elems := (before.extract (place + 1 - childChunkSize)).push term
+  d.compile (d.defName 0 k) (← childArrayTerm d.elemType elems)
+  let mut level := 1
+  let mut completed := k
+  while (completed + 1) % childChunkSize == 0 do
+    let k := completed / childChunkSize
+    let refs ← (List.range childChunkSize).toArray.mapM fun i =>
+      d.ref (level - 1) (k * childChunkSize + i)
+    d.compile (d.defName level k) (← d.flatten refs)
+    completed := k
+    level := level + 1
+
+/--
+The term of the array of the children's terms {name}`terms`, which are in the order of elaboration.
+The term refers to every complete chunk and contains the terms of the children after them.
+-/
+def ChildDefinitions.arrayTerm (d : ChildDefinitions) (terms : Array Term) : DocElabM Term := do
+  let levelZero := terms.size / childChunkSize
+  -- The number of complete chunks of each level, from level 0.
+  let mut counts := #[]
+  let mut count := levelZero
+  while count > 0 do
+    counts := counts.push count
+    count := count / childChunkSize
+  -- The chunks of each level that the level above doesn't contain, from the top.
+  let mut refs := #[]
+  let mut contained := 0
+  for (complete, level) in counts.zipIdx.reverse do
+    let first := contained * childChunkSize
+    refs := refs ++ (← (List.range' first (complete - first)).toArray.mapM (d.ref level))
+    contained := complete
+  let rest := terms.extract (levelZero * childChunkSize)
+  if refs.isEmpty then childArrayTerm d.elemType rest
+  else if rest.isEmpty then d.flatten refs
+  else d.flatten (refs.push (← childArrayTerm d.elemType rest))
+
+/--
+The concatenation of the slices of {name}`xs` that {name}`runs` lists. {name}`runs` consists of
+decimal numbers separated by spaces, and each two consecutive numbers are the start and the stop of
+a slice.
+
+The terms that Verso generates for the children of blocks use this function, and it isn't part of
+the API for authors of extensions.
+-/
+public def extractRuns (xs : Array α) (runs : String) : Array α :=
+  go ((runs.splitOn " ").filterMap String.toNat?) #[]
+where
+  go : List Nat → Array α → Array α
+    | start :: stop :: more, acc => go more (acc ++ xs.extract start stop)
+    | _, acc => acc
+
+/--
+Reorders the term {name}`array` into the source order of {name}`children`. Without the children at
+the places for which {name}`dropped` is true, {name}`array` has an element for each child in the
+order of elaboration.
+
+The size of the resulting term doesn't depend on the number of children.
+-/
+def inSourceOrderTerm (children : Array BlockChild) (dropped : Nat → Bool) (array : Term) :
+    DocElabM Term := do
+  -- The number of dropped places before each place.
+  let droppedBefore := (List.range children.size).toArray.foldl (init := #[0]) fun acc place =>
+    acc.push (acc.back! + if dropped place then 1 else 0)
+  let places := (children.zipIdx.qsort (·.1.index < ·.1.index)).filterMap fun (_, place) =>
+    if dropped place then none else some (place - droppedBefore[place]!)
+  if places.zipIdx.all fun (place, i) => place == i then return array
+  -- The source order is a sequence of runs of consecutive places.
+  let mut runs : Array (Nat × Nat) := #[]
+  for place in places do
+    runs := match runs.back? with
+      | some (start, stop) => if stop == place then runs.pop.push (start, stop + 1)
+        else runs.push (place, place + 1)
+      | none => runs.push (place, place + 1)
+  let text := " ".intercalate <|
+    runs.toList.flatMap fun (start, stop) => [toString start, toString stop]
+  ``(extractRuns $array $(quote text))
+
+/--
+The chunks of the children of a block whose terms have the type {name}`elemType`, or {name}`none`
+when the children don't have chunks.
+
+The names are under the context's {name}`DocElabContext.childDefinitionPrefix`, extended when
+needed so that they differ from those of the definitions that the environment has already.
+-/
+def childDefinitions? (elemType : Term) : DocElabM (Option ChildDefinitions) := do
+  let ctx ← readThe DocElabContext
+  if ctx.childDefinitionPrefix.isAnonymous then return none
+  let some placeholder := ctx.docReconstructionPlaceholder
+    | throwError "The children of a block have chunks only in a block's definition, which has a \
+        document reconstruction placeholder"
+  let env ← getEnv
+  let mut «prefix» := ctx.childDefinitionPrefix
+  let mut n := 0
+  while env.contains (childDefinitionName «prefix» 0 0) do
+    n := n + 1
+    «prefix» := (ctx.childDefinitionPrefix ++ `next).num n
+  return some {
+    «prefix», placeholder, elemType, genre := ⟨ctx.genreSyntax⟩
+    suppressElabErrors := ctx.topLevelSuppressElabErrors }
+
+/--
+Elaborates the children of a block as {name}`elabChildrenByPriority` does, and returns the term of
+the array of their terms in source order. {name}`elemType` is the type of the terms.
+
+In a top-level block of a document, every 64 consecutive children in the order of elaboration are
+compiled as a chunk, which the array refers to. The chunks are compiled with the suppression of
+elaboration errors of the top-level block. A chunk that fails to compile is left out of the array,
+and the other children stay in source order. An edit keeps a chunk when it reuses all of the
+chunk's children. The document reconstruction placeholder is the only local variable of the
+children's terms, so a child's term can't refer to a local variable that its parent's term binds.
+-/
+public def elabChildArray (children : Array Syntax) (act : Syntax → Nat → DocElabM Term)
+    (elemType : Term) (nonIncremental : Syntax → DocElabM Bool := fun _ => pure false)
+    (priority : Syntax → CallbackM Nat := fun _ => pure 0) : DocElabM Term := do
+  let some defs ← childDefinitions? elemType
+    | childArrayTerm elemType (← elabChildrenByPriority children act nonIncremental priority)
+  let (children, terms) ← runChildrenByPriority children (nonIncremental := nonIncremental)
+    (priority := priority) fun stx before => do
+      let term ← withTheReader DocElabContext
+        ({ · with childDefinitionPrefix := defs.prefixOfChild before.size }) (act stx before.size)
+      defs.compileCompleted before term
+      return term
+  let failed := (← getThe DocElabM.State).failedChildChunks
+  -- Whether a chunk that contains the child at `place` failed to compile.
+  let dropped (place : Nat) : Bool := Id.run do
+    let mut size := childChunkSize
+    let mut level := 0
+    while size ≤ terms.size do
+      if failed.contains (defs.defName level (place / size)) then return true
+      size := size * childChunkSize
+      level := level + 1
+    return false
+  inSourceOrderTerm children dropped (← defs.arrayTerm terms)
 
 /--
 Runs {name}`act` with the context's bundle, whose old snapshot is used only when {name}`outer`

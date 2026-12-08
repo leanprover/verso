@@ -114,9 +114,10 @@ The options `--blocks`, `--parts` and `--edits` replace these ranges
 for every size. A script has at most the number of edits wanted, and
 exactly as many unless the document runs out of nodes that take an
 edit. Containers that are top-level blocks have one to four children
-in small documents and three to eight in medium ones. In very large
-documents, each has 20 to 200 children with a chance of 10 percent.
-For example, `--sizes very-large:1` runs very large documents only.
+in small documents and three to eight in medium ones. With a chance of
+10 percent, such a container has 60 to 140 children in medium
+documents and 20 to 200 in very large ones. For example,
+`--sizes very-large:1` runs very large documents only.
 
 A fuzz run of a very large document checks less, and its line in the
 output shows how: it gets a delay other than `wait` when `--delays`
