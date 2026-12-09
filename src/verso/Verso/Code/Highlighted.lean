@@ -100,10 +100,16 @@ public def mkHighlightingContext
     BaseIO Context := do
   return { definitionsPossible, includeUnparsed, suppressNamespaces, sigCache := ← IO.mkRef {} }
 
-/-- Highlights pretty-printed code, such as a signature from the delaborator, in the given context. -/
-public def highlightCodeWithInfos (ctx : Context) (code : Lean.Widget.CodeWithInfos) :
-    Lean.MetaM Highlighted :=
-  (renderTagged none code : ReaderT AliasTable (ReaderT Context Lean.MetaM) _) {} ctx
+/--
+Highlights pretty-printed code, such as a signature from the delaborator, in the given context.
+
+Its variables are distinct from those of code highlighted with a different {name}`scope`, such as
+another declaration's name.
+-/
+public def highlightCodeWithInfos (scope : Lean.Name) (ctx : Context)
+    (code : Lean.Widget.CodeWithInfos) : Lean.MetaM Highlighted :=
+  (renderTagged none code : ReaderT AliasTable (ReaderT Context Lean.MetaM) _)
+    { scope := .num `_sig (hash scope).toNat } ctx
 
 namespace Hover
 public structure Dedup (α) extends BEq α, Hashable α where
