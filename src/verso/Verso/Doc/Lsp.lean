@@ -452,9 +452,10 @@ meta def handleDef (params : TextDocumentPositionParams) (prev : RequestTask (Ar
   let doc ← readDoc
   let text := doc.meta.text
   let pos := text.lspPosToUtf8Pos params.position
-  bindWaitFindSnap doc (·.endPos + ' ' >= pos) (notFoundX := pure prev) fun snap =>
-    withFallbackAs (!·.isEmpty) prev <| do
-      let here := docRefsAt snap pos
+  bindWaitFindSnap doc (·.endPos + ' ' >= pos) (notFoundX := pure prev) fun snap => do
+    let here := docRefsAt snap pos
+    if here.isEmpty then return prev
+    withFallbackAs (fun _ => true) prev <| do
       let origin := here[0]?.bind (·.1.lspRange text)
       let mut locs : Array LeanLocationLink := #[]
       for (labelStx, r) in ← relatedDocRefs snap here do
