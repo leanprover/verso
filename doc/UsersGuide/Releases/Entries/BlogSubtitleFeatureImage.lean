@@ -7,7 +7,7 @@ open Verso.Genre Manual InlineLean UsersGuide.Releases
 set_option linter.verso.manual.headerTags false
 
 release_note
-  version := ⟨4, 36, 0⟩
+  version := ⟨4, 37, 0⟩
   breaking := false
   tag := "feat-blog-subtitle-feature-image"
   prs := [1047]
