@@ -8,6 +8,7 @@ import Lean.Data.Lsp.Internal
 import Lean.Data.OpenDecl
 import Lean.Data.Json
 import Std.Data.HashMap
+import Std.Data.Iterators.Combinators.DropWhile
 public import SubVerso.Highlighting
 public import Verso.Doc
 import Verso.Method
@@ -378,6 +379,15 @@ public partial defmethod Highlighted.trimLeft (hl : Highlighted) : Highlighted :
 Removes leading and trailing whitespace from highlighted code.
 -/
 public defmethod Highlighted.trim (hl : Highlighted) : Highlighted := hl.trimLeft.trimRight
+
+/--
+Removes leading blank lines from highlighted code.
+-/
+public defmethod Highlighted.trimLeadingBlankLines (hl : Highlighted) : Highlighted :=
+  let firstLine? := hl.toString.lines.dropWhile (·.all Char.isWhitespace) |>.first?
+  let indent := firstLine?.map (·.takeWhile Char.isWhitespace |>.copy) |>.getD ""
+  let hl := hl.trimLeft
+  if indent.isEmpty then hl else .seq #[.text indent, hl]
 
 /--
 Removes redundant proof states. A proof state is redundant if either it has no open goals and ends
@@ -778,7 +788,7 @@ public partial defmethod Highlighted.toHtml : Highlighted → HighlightHtmlM g H
   | .seq hls => hls.mapM toHtml
 
 public defmethod Highlighted.blockHtml (contextName : String) (code : Highlighted) (trim : Bool := true) (htmlId : Option String := none) : HighlightHtmlM g Html := do
-  let code := (if trim then code.trim else code).elideRedundantProofStates
+  let code := (if trim then code.trimLeadingBlankLines.trimRight else code).elideRedundantProofStates
   let idAttr := htmlId.map (fun x => #[("id", x)]) |>.getD #[]
   pure html%{<code class="hl lean block" data-lean-context={toString contextName} {...idAttr}>{ ← code.toHtml }</code>}
 
