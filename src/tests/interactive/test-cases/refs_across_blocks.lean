@@ -9,14 +9,15 @@ and uses for the editor, or the language server handlers that answer these reque
 In this section, each top-level block of the `#doc` document is its own command, so each answer
 combines definitions and uses from several snapshots. The requests are, in order: go to definition
 and highlight from a link use and a footnote use before their definitions, highlight from the link
-definition, and go to definition from a link use and a footnote use after their definitions. The
-`#docs` document `otherDoc` defines the same link label `site`. Highlight on its use lists only its
-own use and definition.
+definition, go to definition from a link use and a footnote use after their definitions, and go to
+definition from a link use with a label that is never defined. The `#docs` document `otherDoc`
+defines the same link label `site`. Highlight on its use lists only its own use and definition.
 
 Each answer lists the definition, or the definition and every use, of the label in the same
 document. An answer without a definition in a later block would mean that the request read only
 the snapshot under the cursor. An answer with a range in `otherDoc` would mean that the requests
-confused the two documents.
+confused the two documents. The answer for the label that is never defined is empty. An answer
+with a location in Verso's source would mean that the request fell back to Lean's answer.
 -/
 
 #docs (.none) otherDoc "Other" :=
@@ -44,6 +45,9 @@ A [forward link][site] and a forward footnote.[^note]
 A [backward link][site] and a backward footnote.[^note]
                 --^ textDocument/definition
                                                 --^ textDocument/definition
+
+A [link][nowhere] with a label that is never defined.
+         --^ textDocument/definition
 -- RESET
 import Verso
 
@@ -56,6 +60,10 @@ it have finished. The role `slow` then keeps the document elaborating for ten se
 the requests are answered. The answers list the definitions and uses before `{slow}[]`, and none of
 the uses in the last block. An answer with the last block's uses would mean that the request
 waited for the end of the document.
+
+The link `later` is defined after `{slow}[]`. Go to definition from its use answers twice: first
+with nothing, and then, after the second `waitFor` directive has waited for the error message of
+the last block `{done}[]`, with the definition.
 -/
 
 open Verso Doc Elab
@@ -82,11 +90,20 @@ A [forward link][site] and a forward footnote.[^note]
 A [backward link][site] and a backward footnote.[^note]
                 --^ textDocument/definition
 
+A [link][later] that is defined after `{slow}[]`.
+         --^ textDocument/definition
+--^ waitFor: No registered role `done`.
+         --^ textDocument/definition
+
 {marker}[]
 
 {slow}[]
 
 A [late link][site] and a late footnote.[^note]
+
+[later]: https://example.com/later
+
+{done}[]
 -- RESET
 import Verso
 
