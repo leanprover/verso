@@ -45,7 +45,7 @@
    "type": "git",
    "subDir": null,
    "scope": "",
-   "rev": "afe54f502fc65cbb8a970a5fc76b64d1ca5a4c7e",
+   "rev": "c0ab2360a335e07b4946d70f641e9c23fbbf3ab0",
    "name": "subverso",
    "manifestFile": "lake-manifest.json",
    "inputRev": "main",
