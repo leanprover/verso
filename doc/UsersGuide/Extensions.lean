@@ -168,6 +168,34 @@ Use the `priority` argument to assign an elaboration priority to the child block
 Higher-priority blocks are elaborated first.
 By default, all blocks have priority {lean}`0`.
 
+## Extraction
+%%%
+tag := "incremental-extraction"
+%%%
+
+Some directives cannot be expressed using only prioritization.
+These directives need to have a greater degree of control over elaboration order (for example, they may need to schedule certain inline elements for early elaboration) and they may have a higher degree of interaction between sub-components.
+The most expressive API for custom incremental directives is that based on _extraction_, in which the elaborator first extracts some subcomponents of the original syntax and elaborates them as it pleases, with placeholders left for the extracted syntax.
+After that, the rest of the code is elaborated according to source order.
+
+The {name Verso.Genre.Manual.InlineLean.ioExample}`ioExample` directive of the manual genre is a directive that requires extraction: its code blocks specify a Lean program, the program's input and its expected output, and the program is built and run once for the whole example.
+It is also highlighted for HTML, and Verso roles such as `name` are locally modified to refer to the highlighted example code.
+
+A directive expander can use extraction by calling {name Verso.Doc.Elab.Incremental.extractThen}`Incremental.extractThen` as its final step.
+Anything prioritized by the `select` parameter will be extracted and elaborated according to the assigned priority.
+This elaboration may use additional state of some arbitrary type.
+Additionally, the function may receive any number of steps, which also have access to the state.
+After a particular priority of elaboration, the steps for that priority are run.
+
+Finally, the non-extracted blocks are elaborated in source order.
+The resulting term is passed to the `body` parameter along with the accumulated state.
+
+{docstring Verso.Doc.Elab.Incremental.extractThen}
+
+{docstring Verso.Doc.Elab.Incremental.Step}
+
+{docstring Verso.Doc.Elab.Incremental.ContentView}
+
 # Lean Code Blocks
 %%%
 tag := "lean-code-blocks"

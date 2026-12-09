@@ -8,6 +8,7 @@ public import VersoGen.Server.Basic
 public import VersoGen.Edit.Script
 public import Verso.Doc.Concrete.ReuseMeasure
 import Verso.Doc.Elab.LeanCodeRecord
+import Verso.Doc.Elab.ExtractionRecord
 
 set_option doc.verso true
 
@@ -26,14 +27,15 @@ open VersoGen.Edit VersoGen.TextEdit Verso.Doc.Concrete.ReuseMeasure
 
 open Verso.Doc.Concrete (BlockOutline)
 
-open Verso.Doc.Elab (stripLeanCodeReuse)
+open Verso.Doc.Elab (stripLeanCodeReuse stripExtractionTime)
 
 /--
 The options of language servers whose reuse is measured: {option}`trace.Elab.reuse` and the trace
-classes `Elab.Verso.blocks` and `Elab.Verso.leanCode`.
+classes `Elab.Verso.blocks`, `Elab.Verso.leanCode` and `Elab.Verso.extraction`.
 -/
 public def reuseTraceOptions : Array String :=
-  #["-Dtrace.Elab.reuse=true", "-Dtrace.Elab.Verso.blocks=true", "-Dtrace.Elab.Verso.leanCode=true"]
+  #["-Dtrace.Elab.reuse=true", "-Dtrace.Elab.Verso.blocks=true", "-Dtrace.Elab.Verso.leanCode=true",
+    "-Dtrace.Elab.Verso.extraction=true"]
 
 /-- Whether a diagnostic is a {lit}`reuse stopped` message of {option}`trace.Elab.reuse`. -/
 public def isReuseStopped (d : TextDiagnostic) : Bool := d.text.startsWith "reuse stopped"
@@ -104,7 +106,7 @@ tactics and lose the elaboration times and what was reused.
 -/
 public def comparableDiagnostics (diags : Array TextDiagnostic) : Array TextDiagnostic :=
   diags.filter (!isReuseStopped ·) |>.map fun d =>
-    { d with text := stripLeanCodeReuse (stripElaborationTime d.text) }
+    { d with text := stripExtractionTime (stripLeanCodeReuse (stripElaborationTime d.text)) }
 
 /--
 The cold comparison of the session's diagnostics {name}`warm` with the diagnostics {name}`cold` of a

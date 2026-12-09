@@ -14,6 +14,7 @@ import all VersoGen.Server.Basic
 import Lean.Server.Test.Runner
 import all VersoTests.VersoGen.BlockOutline
 import Verso.Doc.Elab.LeanCodeRecord
+import Verso.Doc.Elab.ExtractionRecord
 
 set_option doc.verso true
 
@@ -884,6 +885,93 @@ def reuseOracleUnwaitedPriorityThrows : Test := do
     let throwsOnX (_ child : Syntax) := if (child.reprint.getD "").contains "Octoberx" then none
       else some 0
     assertBEq #[] (orderAcross throwsOnX states directive)
+
+/-- A directive with extraction whose pieces are a code block and a role, before a paragraph. -/
+def harvestText : String :=
+  ":::harvest\nOaks {crop}`apple` grow.\n\n```sowing\nbirch\n```\n\nLeaves fall in October.\n:::\n"
+
+/--
+The messages of `Elab.Verso.extraction` for the pieces and steps of {name}`harvestText`, in the
+order of elaboration: the code block, the first step, the role and the second step. Those whose
+places are in {name}`again` are elaborated at 10:01, and the others at 10:00.
+-/
+def harvestRecords (again : List Nat) : Array TextDiagnostic :=
+  let text := harvestText
+  let rangeOf (part : String) : Nat × Nat :=
+    let start := (text.find part).offset.byteIdx
+    (start, start + part.utf8ByteSize)
+  let pieces : Array (Option Nat × Lean.SyntaxNodeKind × Nat × Nat) := #[
+    (none, ``Lean.Doc.Parser.Block.codeblock, rangeOf "```sowing\nbirch\n```"),
+    (some 0, nullKind, rangeOf ":::harvest"),
+    (none, ``Lean.Doc.Parser.Inline.role, rangeOf "{crop}`apple`"),
+    (some 1, nullKind, rangeOf ":::harvest")]
+  pieces.mapIdx fun place (step?, kind, start, stop) =>
+    let record : Verso.Doc.Elab.ExtractionRecord := {
+      elaborated := if again.contains place then "10:01" else "10:00", place, step?, kind, start,
+      stop }
+    { pos := ⟨0, 0⟩, severity := "info",
+      text := Verso.Doc.Elab.extractionTracePrefix ++ (toJson record).pretty }
+
+/--
+Tests that the reuse oracle requires the pieces of extracted syntax and the steps of a directive
+with extraction along their order of elaboration up to the first piece or step that doesn't end
+before the edit. It requires the body's children only when every piece and step was reused.
+-/
+@[test]
+def reuseOracleExtraction : Test := do
+  let text := harvestText
+  let some directive := (← outline text)[0]? | failHere "no directive"
+  let some oaks := directive.children[0]? | failHere "no paragraph"
+  let prev := #[blockTrace directive "10:00"] ++
+    childTraces directive (directive.children.flatMap (·.flatten)) #[] ++ harvestRecords []
+  let after (records : List Nat) (children : Array BlockOutline) :=
+    #[blockTrace directive "10:01"] ++
+      childTraces directive (directive.children.flatMap (·.flatten)) children ++
+      harvestRecords records
+  let check (editPos : String.Pos.Raw) (records : List Nat) (children : Array BlockOutline) :=
+    reuseViolation? minimalProfile text (blockOutlines prev) editPos true prev (after records children)
+  let inBody := (text.find "October").offset
+  let inCode := (text.find "birch").offset
+  result "every piece and step and the body's children reused" do
+    assertBEq none (check inBody [] #[])
+  result "a piece before the edit elaborated again" do
+    assertTrue (check inBody [0, 1, 2, 3] #[]).isSome "a violation"
+  result "a step after the pieces elaborated again" do
+    assertTrue (check inBody [3] #[]).isSome "a violation"
+  result "a child of the body elaborated again after every piece and step was reused" do
+    assertTrue (check inBody [] #[oaks]).isSome "a violation"
+  result "an edit in the first piece" do
+    assertBEq none (check inCode [0, 1, 2, 3] #[oaks])
+
+/--
+Tests that the reuse oracle doesn't require a step that is first in the order of elaboration after
+an edit at the end of the directive's opening line, where the step's record ends.
+-/
+@[test]
+def reuseOracleExtractionStepAtOpeningLine : Test := do
+  let text := harvestText
+  let some directive := (← outline text)[0]? | failHere "no directive"
+  let rangeOf (part : String) : Nat × Nat :=
+    let start := (text.find part).offset.byteIdx
+    (start, start + part.utf8ByteSize)
+  let records (elaborated : String) : Array TextDiagnostic :=
+    let items : Array (Option Nat × Lean.SyntaxNodeKind × Nat × Nat) := #[
+      (some 0, nullKind, rangeOf ":::harvest"),
+      (none, ``Lean.Doc.Parser.Block.codeblock, rangeOf "```sowing\nbirch\n```")]
+    items.mapIdx fun place (step?, kind, start, stop) =>
+      let record : Verso.Doc.Elab.ExtractionRecord :=
+        { elaborated, place, step?, kind, start, stop }
+      { pos := ⟨0, 0⟩, severity := "info",
+        text := Verso.Doc.Elab.extractionTracePrefix ++ (toJson record).pretty }
+  let children := directive.children.flatMap (·.flatten)
+  let prev := #[blockTrace directive "10:00"] ++ childTraces directive children #[] ++
+    records "10:00"
+  let after := #[blockTrace directive "10:01"] ++ childTraces directive children children ++
+    records "10:01"
+  let endOfOpeningLine := (rangeOf ":::harvest").2
+  result "the step elaborated again after an edit at the end of the opening line" do
+    assertBEq none
+      (reuseViolation? minimalProfile text (blockOutlines prev) ⟨endOfOpeningLine⟩ true prev after)
 
 /--
 The starts of the children that the reuse oracle requires after an edit at {lit}`October` in a

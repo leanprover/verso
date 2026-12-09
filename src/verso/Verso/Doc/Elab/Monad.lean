@@ -219,6 +219,12 @@ public structure DocElabContext where
   of the children of its blocks are compiled with this setting.
   -/
   topLevelSuppressElabErrors : Bool := false
+
+  /--
+  The variables bound by {lit}`let` around the blocks being elaborated that their children's terms
+  may refer to, besides the document reconstruction placeholder.
+  -/
+  childLetVariables : Array Ident := #[]
 deriving Inhabited
 
 /--
@@ -648,6 +654,8 @@ public def compileDefinition (typeSyntax : Term) (name : Name) (value : Term)
       type ← instantiateMVars type
       valueExpr ← Term.ensureHasType (some type) (← instantiateMVars valueExpr)
       valueExpr ← instantiateMVars valueExpr
+      -- A hole in the type is filled by the value's type.
+      type ← instantiateMVars type
       if skipIfErrors && valueExpr.hasSyntheticSorry then return false
       let fvars := (collectFVars {} valueExpr).fvarIds
       unless fvars.isEmpty do
@@ -1621,14 +1629,53 @@ public abbrev DirectiveExpander := Array Arg → Array VersoBlock → DocElabM (
 
 public abbrev DirectiveExpanderOf α := α → Array VersoBlock → DocElabM Term
 
-/-- The result of an incremental directive expander, made by {lit}`Incremental.elabChildrenThen`. -/
-public structure Incremental.ChildrenThen where
+/--
+How the children of an incremental directive are elaborated, as made by
+{lit}`Incremental.elabChildrenThen`.
+-/
+public structure Incremental.ChildElaboration where
   private mk ::
   children : Array VersoBlock
   toResult : Term → DocElabM Term
   cleanup : DocElabM Unit
   withoutModifyingEnv : Bool
   priority : VersoBlock → CallbackM Nat
+
+/-- A block or an inline of a directive's contents, as core's view of it. -/
+public inductive Incremental.ContentView where
+  /-- A block. -/
+  | block (view : Lean.Doc.BlockView)
+  /-- An inline. -/
+  | inline (view : Lean.Doc.InlineView)
+
+/-- The syntax of the block or inline. -/
+public def Incremental.ContentView.stx : Incremental.ContentView → Syntax
+  | .block v => v.stx
+  | .inline v => v.stx
+
+/--
+One elaboration of a directive with extraction, with a state of its own that the elaborator for
+extracted syntax and the steps change.
+-/
+public structure Incremental.ExtractionRun where
+  private mk ::
+  elabExtracted : Array Ident → Incremental.ContentView → DocElabM Term
+  steps : Array (Nat × DocElabM Term)
+  save : DocElabM Dynamic
+  restore : Dynamic → DocElabM Bool
+  body : Array VersoBlock → DocElabM Incremental.ChildElaboration
+
+/-- A directive's extraction, as made by {lit}`Incremental.extractThen`. -/
+public structure Incremental.Extraction where
+  private mk ::
+  contents : Array VersoBlock
+  select : Incremental.ContentView → CallbackM (Option Nat)
+  start : DocElabM Incremental.ExtractionRun
+
+/-- The result of an incremental directive expander. -/
+public inductive Incremental.ChildrenThen where
+  | children (c : Incremental.ChildElaboration)
+  | extraction (e : Incremental.Extraction)
 
 /--
 Makes an incremental directive's result: the blocks {name}`children` are elaborated after the
@@ -1653,11 +1700,76 @@ public def Incremental.elabChildrenThen (children : Array VersoBlock)
     (toResult : Term → DocElabM Term) (cleanup : DocElabM Unit := pure ())
     (withoutModifyingEnv := false) (priority : VersoBlock → CallbackM Nat := fun _ => pure 0) :
     ChildrenThen :=
-  { children, toResult, cleanup, withoutModifyingEnv, priority }
+  .children { children, toResult, cleanup, withoutModifyingEnv, priority }
+
+/--
+Work of a directive with extraction that isn't tied to a node of its contents. Its term is the
+result that the terms of extracted syntax refer to by name.
+-/
+public structure Incremental.Step (σ : Type) where
+  /-- The step's place in the order of elaboration, as a piece of extracted syntax has. -/
+  priority : Nat := 0
+  /-- Returns the step's term. -/
+  run : StateT σ DocElabM Term
+
+/--
+Makes an incremental directive's result that extracts blocks and inlines of {name}`contents` and
+elaborates them itself before the rest of the contents.
+
+Each node of {name}`contents` occurs once, at a position of its own, and a node that occurs more
+than once is an error at the directive. {name}`select` runs on every block and inline of
+{name}`contents` at any depth, and a priority that it returns makes the node a piece of extracted
+syntax. It reads a node's syntax and, through {name}`CallbackM`, the state before the pieces, and
+the environment is set back after it. The pieces are elaborated with {name}`elabExtracted`
+and the {name}`steps` run by descending priority, threading a state that starts as {name}`init`.
+Among equal priorities, the pieces come first in source order, and then the steps in their order.
+{name}`elabExtracted` receives the names of the steps' results in the order of {name}`steps`, and a
+piece's syntax without trailing whitespace, with each piece inside it replaced by a placeholder. An
+exception in a piece is reported at the piece, the piece's term is empty, and the state is set back
+to the state before the piece. An error in a piece's term is reported once, with the piece's own
+suppression of elaboration errors, and the piece's term is empty. An exception in a step makes the
+directive empty.
+
+{name}`body` receives the final state and the contents with each outermost piece replaced by a
+placeholder, and returns the result of {name}`Incremental.elabChildrenThen` for them. Any other
+result is an error that makes the directive empty. A placeholder elaborates to its piece's term.
+After an edit that keeps the number of steps, the pieces and steps are reused along the order of
+elaboration up to the first piece that changed or moved, and the body's children are reused as
+{name}`Incremental.elabChildrenThen` describes when every piece and step is. When the directive is
+cancelled during the calls of {name}`select`, it throws an interrupt before any piece runs.
+-/
+public def Incremental.extractThen [TypeName σ] (contents : Array VersoBlock)
+    (select : ContentView → CallbackM (Option Nat)) (init : σ)
+    (elabExtracted : Array Ident → ContentView → StateT σ DocElabM Term)
+    (body : σ → Array VersoBlock → DocElabM ChildrenThen) (steps : Array (Step σ) := #[]) :
+    ChildrenThen :=
+  .extraction {
+    contents, select
+    start := do
+      let state ← IO.mkRef init
+      let thread (act : StateT σ DocElabM Term) : DocElabM Term := do
+        let (term, s) ← act.run (← state.get)
+        state.set s
+        return term
+      return {
+        elabExtracted := fun names v => thread (elabExtracted names v)
+        steps := steps.map fun s => (s.priority, thread s.run)
+        save := return Dynamic.mk (← state.get)
+        restore := fun d => match d.get? σ with
+          | some s => do state.set s; return true
+          | none => return false
+        body := fun blocks => do
+          match ← body (← state.get) blocks with
+          | .children c => return c
+          | .extraction _ =>
+            throwError "The body of a directive with extraction is described by the result of \
+              `Incremental.elabChildrenThen`, and this one is described by the result of \
+              `Incremental.extractThen`"
+      } }
 
 /--
 The type of an incremental directive's expander, which returns the result of
-{name}`Incremental.elabChildrenThen`.
+{name}`Incremental.elabChildrenThen` or {name}`Incremental.extractThen`.
 
 The expander runs before the children each time the directive is elaborated. A reused child keeps
 what it observed, so the changes that the expander makes to the state that the children observe must

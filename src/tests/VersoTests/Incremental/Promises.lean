@@ -11,6 +11,7 @@ import Lean.Server.References
 public import Verso.Doc.Elab.Incremental
 import all Verso.Doc.Elab.Incremental
 import all Verso.Doc.Elab.CallbackM
+import Verso.Doc.Elab.Extraction
 
 set_option doc.verso true
 
@@ -1537,6 +1538,34 @@ def prioritiesLeaveEnvironmentAndMessagesUnchanged : Test := do
   let .ok (defined, logged) := result | failHere "the children threw an exception"
   assertBEq (false, false) (defined, logged)
   assertBEq 2 (← runs.get)
+
+/-- An empty state of a directive with extraction. -/
+structure EmptyExtractionState where
+deriving TypeName
+
+/--
+A directive with extraction whose cancellation token is set while the selector runs throws an
+interrupt before any piece or step runs.
+-/
+@[test]
+def cancelledDuringSelectionRunsNoPieceOrStep : Test := do
+  let tk ← IO.CancelToken.new
+  let runs ← IO.mkRef 0
+  let setTokenAndSelect (_ : ContentView) : Verso.Doc.Elab.CallbackM (Option Nat) :=
+    ⟨do tk.set; return some 0⟩
+  let para : Lean.Doc.VersoBlock := ⟨.node .none ``Lean.Doc.Parser.Block.para #[mkNullNode #[]]⟩
+  let countRun : Verso.Doc.Elab.DocElabM Term := do
+    runs.modify (· + 1)
+    ``(Verso.Doc.Block.empty)
+  let children : ChildrenThen :=
+    extractThen #[para] setTokenAndSelect ({} : EmptyExtractionState) (fun _ _ => countRun)
+      (fun _ blocks => return elabChildrenThen blocks fun xs => ``(Verso.Doc.Block.concat $xs))
+      (steps := #[{ run := countRun }])
+  let .extraction e := children | failHere "no extraction"
+  let result ← runDoc { old? := none, new := ← IO.Promise.new } (cancelTk? := some tk) <|
+    runExtraction e para fun _ => countRun
+  assertTrue (match result with | .error ex => ex.isInterrupt | .ok _ => false) "an interrupt"
+  assertBEq 0 (← runs.get)
 
 /--
 When the next version takes over a code block while the code block reads its old data, the code

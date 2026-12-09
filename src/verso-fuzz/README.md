@@ -417,6 +417,21 @@ lake exe verso-internal-fuzz shrink <out>/seed-<n>/shrunk.json
     are required when every state keeps the code block's opening line
     and closing fence.
 
+    In a top-level directive with extraction, the oracle catches a
+    piece of extracted syntax or a step that is elaborated again even
+    though it should be reused. Each piece and step reports a message
+    of the trace class `Elab.Verso.extraction` with its place in the
+    order of elaboration, its range (the directive's opening line for
+    a step) and the time of its elaboration. The oracle requires the
+    pieces and steps along the order of elaboration up to the first
+    piece or step whose range doesn't end before the edit position, as
+    long as each keeps its place and range in every state after the
+    edit and the directive's top-level block has no parse error in any
+    state. The directive's body reuses its children only when every
+    piece and step was reused, so the oracle requires the body's
+    children only then. These requirements apply in the same cases as
+    the tactics'.
+
 - **Language server.** The language server oracle catches responses to
   LSP requests that are wrong for the document. It runs the _language
   server checks_ of `VersoGen` against the surface document after each

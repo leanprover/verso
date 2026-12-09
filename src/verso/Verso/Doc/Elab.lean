@@ -13,6 +13,8 @@ public import Verso.Doc.Elab.Inline
 public meta import Verso.Doc.Elab.Inline
 public import Verso.Doc.Elab.Block
 public meta import Verso.Doc.Elab.Block
+public import Verso.Doc.Elab.Extraction
+public meta import Verso.Doc.Elab.Extraction
 public meta import Verso.Doc.PartialDirectiveView
 
 namespace Verso.Doc.Elab
@@ -120,15 +122,6 @@ meta def appFallback
       f (.node .none nullKind <| arrArg ++ argStx)
   return ⟨appStx⟩
 
-private meta def expanderDocHover (stx : Syntax) (what : String) (name : Name) (doc? : Option String) (sig? : Option SigDoc) : DocElabM Unit := do
-  let mut out := s!"{what} `{name}`"
-  if let some sig := sig? then
-
-    out := out ++ "\n\n" ++ (← sig.toString)
-  if let some d := doc? then
-    out := out ++ "\n\n" ++ d
-  Hover.addCustomHover stx out
-
 private inductive ExtensionResultShape where
   | inline
   | block
@@ -142,7 +135,7 @@ private meta def extensionResult {α : Type}
   let genre := (← readThe DocElabContext).genreSyntax
   tryExtensionExpanders expanders fun (e, doc?, sig?) => do
     let termStxs ← withFreshMacroScope <| run e
-    expanderDocHover nameStx what resolvedName doc? sig?
+    Incremental.expanderDocHover nameStx what resolvedName doc? sig?
     match shape with
     | .inline =>
       let termStxs ← termStxs.mapM fun t => (``(($t : Inline $(⟨genre⟩))))
