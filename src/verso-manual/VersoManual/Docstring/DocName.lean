@@ -58,8 +58,8 @@ public def DocName.ofName (c : Name) (ppWidth : Nat := 40) (showUniverses := tru
     let docstring? ← if checkDocstring then getDocString? env c else Lean.findDocString? env c
 
     let hlCtx ← mkHighlightingContext
-    let hlName ← (renderTagged none name : ReaderT SubVerso.Highlighting.Context MetaM _) hlCtx
-    let signature ← (renderTagged none sig : ReaderT SubVerso.Highlighting.Context MetaM _) hlCtx
+    let hlName ← highlightCodeWithInfos c hlCtx name
+    let signature ← highlightCodeWithInfos c hlCtx sig
     pure { name := c, hlName, signature, docstring? }
   else
     pure { name := c, hlName := .token ⟨.const c "" none false none, c.toString⟩, signature := Highlighted.seq #[], docstring? := none }

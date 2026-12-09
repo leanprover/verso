@@ -18,7 +18,7 @@ public import Std.Data.HashSet
 
 public import VersoManual.Basic
 public import VersoManual.HighlightedCode
-public import VersoManual.Html.Hoist
+public import Verso.Output.Html.Hoist
 public import VersoManual.Index
 public import VersoManual.Markdown
 public meta import VersoManual.Markdown
@@ -56,7 +56,7 @@ open Verso.Doc.Elab.PartElabM
 open Verso.Code
 open Verso.ArgParse
 open Verso.Code.Highlighted.WebAssets
-open Verso.Genre.Manual.Html
+open Verso.Output.Html (Hoist.barrier)
 open Lean.Doc (CodeView)
 
 open SubVerso.Highlighting
@@ -98,9 +98,9 @@ meta def ValDesc.documentableName : ValDesc m (Ident × Name) where
 end Verso.ArgParse
 
 open Verso.Code in
-private meta def renderTaggedInMeta (code : Lean.Widget.CodeWithInfos) : MetaM Highlighted := do
-  let hlCtx ← mkHighlightingContext
-  (renderTagged none code : ReaderT SubVerso.Highlighting.Context MetaM _) hlCtx
+private meta def renderTaggedInMeta (decl : Name) (code : Lean.Widget.CodeWithInfos) :
+    MetaM Highlighted := do
+  highlightCodeWithInfos decl (← mkHighlightingContext) code
 
 namespace Verso.Genre.Manual.Block.Docstring
 
@@ -264,9 +264,9 @@ meta def DeclType.ofName (c : Name)
                 let type ← inferType proj >>= instantiateMVars
                 let projType ← withOptions (·.set `format.width (40 : Int) |>.setBool `pp.tagAppFns true) <| Widget.ppExprTagged type
                 if let .const parentName _  := type.getAppFn then
-                  pure ⟨parentProj, parentName, ← renderTaggedInMeta projType, i⟩
+                  pure ⟨parentProj, parentName, ← renderTaggedInMeta c projType, i⟩
                 else
-                  pure ⟨parentProj, .anonymous, ← renderTaggedInMeta projType, i⟩
+                  pure ⟨parentProj, .anonymous, ← renderTaggedInMeta c projType, i⟩
         let ancestors ← getAllParentStructures c
         let allFields := if hideFields then #[] else getStructureFieldsFlattened env c (includeSubobjectFields := true)
         let fieldInfo ←
@@ -297,10 +297,10 @@ meta def DeclType.ofName (c : Name)
                     let visibility := Visibility.of env projFn
                     let fieldName' := Highlighted.token ⟨.const projFn projType.pretty docString? true none, fieldName.toString⟩
 
-                    pure <| some { fieldName := fieldName', fieldFrom, type := ← renderTaggedInMeta type', subobject?,  projFn, binderInfo, autoParam, docString?, visibility}
+                    pure <| some { fieldName := fieldName', fieldFrom, type := ← renderTaggedInMeta c type', subobject?,  projFn, binderInfo, autoParam, docString?, visibility}
                 else
                   let fieldName' := Highlighted.token ⟨.unknown, fieldName.toString⟩
-                  pure <| some { fieldName := fieldName', fieldFrom, type := ← renderTaggedInMeta type' , subobject?,  projFn := .anonymous, binderInfo, autoParam, docString? := none, visibility := .public}
+                  pure <| some { fieldName := fieldName', fieldFrom, type := ← renderTaggedInMeta c type' , subobject?,  projFn := .anonymous, binderInfo, autoParam, docString? := none, visibility := .public}
 
         let ctor? ←
           if hideStructureConstructor || isPrivateName ctor.name then pure none
@@ -380,8 +380,8 @@ meta def Signature.forName [Monad m] [MonadWithOptions m] [MonadEnv m] [MonadMCt
   let sigWide ← Lean.Widget.tagCodeInfos ctx infos ttWide
 
   return {
-    wide := ← renderTaggedInMeta sigWide
-    narrow := ← renderTaggedInMeta sigNarrow
+    wide := ← renderTaggedInMeta name sigWide
+    narrow := ← renderTaggedInMeta name sigNarrow
   }
 
 

@@ -10,6 +10,7 @@ public import Verso.Doc.Elab
 public import SubVerso.Highlighting.Code
 public import VersoManual.ExternalLean
 public meta import Verso.Doc.Elab.Monad
+public meta import Verso.Doc.SemanticTokens.EmbeddedSyntax
 
 public section
 
@@ -36,6 +37,7 @@ meta def imports : CodeBlockExpanderOf ImportsParams
   | { «show» } , str => do
     let p := Parser.whitespace >> Parser.Module.header.fn
     let headerStx ← parseStrLitWith p str
+    EmbeddedLeanSyntax.save headerStx
     let hl ← highlight headerStx #[] {}
     if «show» then
       ``(Block.other (Block.lean $(quote hl) {}) #[Block.code $(quote str.getVersoCodeBlock)])

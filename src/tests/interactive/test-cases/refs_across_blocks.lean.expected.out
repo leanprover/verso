@@ -1,150 +1,170 @@
 {"textDocument":
  {"uri": "file:///src/tests/interactive/test-cases/refs_across_blocks.lean"},
- "position": {"line": 23, "character": 14}}
+ "position": {"line": 24, "character": 14}}
 [{"range":
-  {"start": {"line": 23, "character": 14},
-   "end": {"line": 23, "character": 18}}},
+  {"start": {"line": 24, "character": 14},
+   "end": {"line": 24, "character": 18}}},
  {"range":
-  {"start": {"line": 27, "character": 1}, "end": {"line": 27, "character": 5}}}]
+  {"start": {"line": 28, "character": 1}, "end": {"line": 28, "character": 5}}}]
 {"textDocument":
  {"uri": "file:///src/tests/interactive/test-cases/refs_across_blocks.lean"},
- "position": {"line": 32, "character": 17}}
+ "position": {"line": 33, "character": 17}}
 [{"targetUri":
   "file:///src/tests/interactive/test-cases/refs_across_blocks.lean",
   "targetSelectionRange":
-  {"start": {"line": 38, "character": 1}, "end": {"line": 38, "character": 5}},
+  {"start": {"line": 39, "character": 1}, "end": {"line": 39, "character": 5}},
   "targetRange":
-  {"start": {"line": 38, "character": 1}, "end": {"line": 38, "character": 5}},
+  {"start": {"line": 39, "character": 1}, "end": {"line": 39, "character": 5}},
   "originSelectionRange":
-  {"start": {"line": 32, "character": 17},
-   "end": {"line": 32, "character": 21}}}]
+  {"start": {"line": 33, "character": 17},
+   "end": {"line": 33, "character": 21}}}]
 {"textDocument":
  {"uri": "file:///src/tests/interactive/test-cases/refs_across_blocks.lean"},
- "position": {"line": 32, "character": 17}}
+ "position": {"line": 33, "character": 17}}
 [{"range":
-  {"start": {"line": 32, "character": 17},
-   "end": {"line": 32, "character": 21}}},
+  {"start": {"line": 33, "character": 17},
+   "end": {"line": 33, "character": 21}}},
  {"range":
-  {"start": {"line": 38, "character": 1}, "end": {"line": 38, "character": 5}}},
+  {"start": {"line": 39, "character": 1}, "end": {"line": 39, "character": 5}}},
  {"range":
-  {"start": {"line": 43, "character": 18},
-   "end": {"line": 43, "character": 22}}}]
+  {"start": {"line": 44, "character": 18},
+   "end": {"line": 44, "character": 22}}}]
 {"textDocument":
  {"uri": "file:///src/tests/interactive/test-cases/refs_across_blocks.lean"},
- "position": {"line": 32, "character": 48}}
+ "position": {"line": 33, "character": 48}}
 [{"targetUri":
   "file:///src/tests/interactive/test-cases/refs_across_blocks.lean",
   "targetSelectionRange":
-  {"start": {"line": 41, "character": 2}, "end": {"line": 41, "character": 6}},
+  {"start": {"line": 42, "character": 2}, "end": {"line": 42, "character": 6}},
   "targetRange":
-  {"start": {"line": 41, "character": 2}, "end": {"line": 41, "character": 6}},
+  {"start": {"line": 42, "character": 2}, "end": {"line": 42, "character": 6}},
   "originSelectionRange":
-  {"start": {"line": 32, "character": 48},
-   "end": {"line": 32, "character": 52}}}]
+  {"start": {"line": 33, "character": 48},
+   "end": {"line": 33, "character": 52}}}]
 {"textDocument":
  {"uri": "file:///src/tests/interactive/test-cases/refs_across_blocks.lean"},
- "position": {"line": 32, "character": 48}}
+ "position": {"line": 33, "character": 48}}
 [{"range":
-  {"start": {"line": 32, "character": 48},
-   "end": {"line": 32, "character": 52}}},
+  {"start": {"line": 33, "character": 48},
+   "end": {"line": 33, "character": 52}}},
  {"range":
-  {"start": {"line": 41, "character": 2}, "end": {"line": 41, "character": 6}}},
+  {"start": {"line": 42, "character": 2}, "end": {"line": 42, "character": 6}}},
  {"range":
-  {"start": {"line": 43, "character": 50},
-   "end": {"line": 43, "character": 54}}}]
+  {"start": {"line": 44, "character": 50},
+   "end": {"line": 44, "character": 54}}}]
 {"textDocument":
  {"uri": "file:///src/tests/interactive/test-cases/refs_across_blocks.lean"},
- "position": {"line": 38, "character": 2}}
+ "position": {"line": 39, "character": 2}}
 [{"range":
-  {"start": {"line": 32, "character": 17},
-   "end": {"line": 32, "character": 21}}},
+  {"start": {"line": 33, "character": 17},
+   "end": {"line": 33, "character": 21}}},
  {"range":
-  {"start": {"line": 38, "character": 1}, "end": {"line": 38, "character": 5}}},
+  {"start": {"line": 39, "character": 1}, "end": {"line": 39, "character": 5}}},
  {"range":
-  {"start": {"line": 43, "character": 18},
-   "end": {"line": 43, "character": 22}}}]
+  {"start": {"line": 44, "character": 18},
+   "end": {"line": 44, "character": 22}}}]
 {"textDocument":
  {"uri": "file:///src/tests/interactive/test-cases/refs_across_blocks.lean"},
- "position": {"line": 43, "character": 18}}
+ "position": {"line": 44, "character": 18}}
 [{"targetUri":
   "file:///src/tests/interactive/test-cases/refs_across_blocks.lean",
   "targetSelectionRange":
-  {"start": {"line": 38, "character": 1}, "end": {"line": 38, "character": 5}},
+  {"start": {"line": 39, "character": 1}, "end": {"line": 39, "character": 5}},
   "targetRange":
-  {"start": {"line": 38, "character": 1}, "end": {"line": 38, "character": 5}},
+  {"start": {"line": 39, "character": 1}, "end": {"line": 39, "character": 5}},
   "originSelectionRange":
-  {"start": {"line": 43, "character": 18},
-   "end": {"line": 43, "character": 22}}}]
+  {"start": {"line": 44, "character": 18},
+   "end": {"line": 44, "character": 22}}}]
 {"textDocument":
  {"uri": "file:///src/tests/interactive/test-cases/refs_across_blocks.lean"},
- "position": {"line": 43, "character": 50}}
+ "position": {"line": 44, "character": 50}}
 [{"targetUri":
   "file:///src/tests/interactive/test-cases/refs_across_blocks.lean",
   "targetSelectionRange":
-  {"start": {"line": 41, "character": 2}, "end": {"line": 41, "character": 6}},
+  {"start": {"line": 42, "character": 2}, "end": {"line": 42, "character": 6}},
   "targetRange":
-  {"start": {"line": 41, "character": 2}, "end": {"line": 41, "character": 6}},
+  {"start": {"line": 42, "character": 2}, "end": {"line": 42, "character": 6}},
   "originSelectionRange":
-  {"start": {"line": 43, "character": 50},
-   "end": {"line": 43, "character": 54}}}]
+  {"start": {"line": 44, "character": 50},
+   "end": {"line": 44, "character": 54}}}]
 {"textDocument":
  {"uri": "file:///src/tests/interactive/test-cases/refs_across_blocks.lean"},
- "position": {"line": 25, "character": 17}}
+ "position": {"line": 48, "character": 11}}
+[]
+{"textDocument":
+ {"uri": "file:///src/tests/interactive/test-cases/refs_across_blocks.lean"},
+ "position": {"line": 29, "character": 17}}
 [{"targetUri":
   "file:///src/tests/interactive/test-cases/refs_across_blocks.lean",
   "targetSelectionRange":
-  {"start": {"line": 31, "character": 1}, "end": {"line": 31, "character": 5}},
+  {"start": {"line": 35, "character": 1}, "end": {"line": 35, "character": 5}},
   "targetRange":
-  {"start": {"line": 31, "character": 1}, "end": {"line": 31, "character": 5}},
+  {"start": {"line": 35, "character": 1}, "end": {"line": 35, "character": 5}},
   "originSelectionRange":
-  {"start": {"line": 25, "character": 17},
-   "end": {"line": 25, "character": 21}}}]
+  {"start": {"line": 29, "character": 17},
+   "end": {"line": 29, "character": 21}}}]
 {"textDocument":
  {"uri": "file:///src/tests/interactive/test-cases/refs_across_blocks.lean"},
- "position": {"line": 25, "character": 17}}
+ "position": {"line": 29, "character": 17}}
 [{"range":
-  {"start": {"line": 25, "character": 17},
-   "end": {"line": 25, "character": 21}}},
+  {"start": {"line": 29, "character": 17},
+   "end": {"line": 29, "character": 21}}},
  {"range":
-  {"start": {"line": 31, "character": 1}, "end": {"line": 31, "character": 5}}},
+  {"start": {"line": 35, "character": 1}, "end": {"line": 35, "character": 5}}},
  {"range":
-  {"start": {"line": 35, "character": 18},
-   "end": {"line": 35, "character": 22}}}]
+  {"start": {"line": 39, "character": 18},
+   "end": {"line": 39, "character": 22}}}]
 {"textDocument":
  {"uri": "file:///src/tests/interactive/test-cases/refs_across_blocks.lean"},
- "position": {"line": 25, "character": 48}}
+ "position": {"line": 29, "character": 48}}
 [{"targetUri":
   "file:///src/tests/interactive/test-cases/refs_across_blocks.lean",
   "targetSelectionRange":
-  {"start": {"line": 33, "character": 2}, "end": {"line": 33, "character": 6}},
+  {"start": {"line": 37, "character": 2}, "end": {"line": 37, "character": 6}},
   "targetRange":
-  {"start": {"line": 33, "character": 2}, "end": {"line": 33, "character": 6}},
+  {"start": {"line": 37, "character": 2}, "end": {"line": 37, "character": 6}},
   "originSelectionRange":
-  {"start": {"line": 25, "character": 48},
-   "end": {"line": 25, "character": 52}}}]
+  {"start": {"line": 29, "character": 48},
+   "end": {"line": 29, "character": 52}}}]
 {"textDocument":
  {"uri": "file:///src/tests/interactive/test-cases/refs_across_blocks.lean"},
- "position": {"line": 25, "character": 48}}
+ "position": {"line": 29, "character": 48}}
 [{"range":
-  {"start": {"line": 25, "character": 48},
-   "end": {"line": 25, "character": 52}}},
+  {"start": {"line": 29, "character": 48},
+   "end": {"line": 29, "character": 52}}},
  {"range":
-  {"start": {"line": 33, "character": 2}, "end": {"line": 33, "character": 6}}},
+  {"start": {"line": 37, "character": 2}, "end": {"line": 37, "character": 6}}},
  {"range":
-  {"start": {"line": 35, "character": 50},
-   "end": {"line": 35, "character": 54}}}]
+  {"start": {"line": 39, "character": 50},
+   "end": {"line": 39, "character": 54}}}]
 {"textDocument":
  {"uri": "file:///src/tests/interactive/test-cases/refs_across_blocks.lean"},
- "position": {"line": 35, "character": 18}}
+ "position": {"line": 39, "character": 18}}
 [{"targetUri":
   "file:///src/tests/interactive/test-cases/refs_across_blocks.lean",
   "targetSelectionRange":
-  {"start": {"line": 31, "character": 1}, "end": {"line": 31, "character": 5}},
+  {"start": {"line": 35, "character": 1}, "end": {"line": 35, "character": 5}},
   "targetRange":
-  {"start": {"line": 31, "character": 1}, "end": {"line": 31, "character": 5}},
+  {"start": {"line": 35, "character": 1}, "end": {"line": 35, "character": 5}},
   "originSelectionRange":
-  {"start": {"line": 35, "character": 18},
-   "end": {"line": 35, "character": 22}}}]
+  {"start": {"line": 39, "character": 18},
+   "end": {"line": 39, "character": 22}}}]
+{"textDocument":
+ {"uri": "file:///src/tests/interactive/test-cases/refs_across_blocks.lean"},
+ "position": {"line": 42, "character": 11}}
+[]
+{"textDocument":
+ {"uri": "file:///src/tests/interactive/test-cases/refs_across_blocks.lean"},
+ "position": {"line": 42, "character": 11}}
+[{"targetUri":
+  "file:///src/tests/interactive/test-cases/refs_across_blocks.lean",
+  "targetSelectionRange":
+  {"start": {"line": 53, "character": 1}, "end": {"line": 53, "character": 6}},
+  "targetRange":
+  {"start": {"line": 53, "character": 1}, "end": {"line": 53, "character": 6}},
+  "originSelectionRange":
+  {"start": {"line": 42, "character": 9},
+   "end": {"line": 42, "character": 14}}}]
 {"textDocument":
  {"uri": "file:///src/tests/interactive/test-cases/refs_across_blocks.lean"},
  "position": {"line": 20, "character": 9}}

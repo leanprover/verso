@@ -16,11 +16,14 @@ public import UsersGuide.Releases.Entries.DevelopmentServer
 public import UsersGuide.Releases.Entries.Diagrams
 public import UsersGuide.Releases.Entries.DocSourceRanges
 public import UsersGuide.Releases.Entries.DocstringLabeledGroups
+public import UsersGuide.Releases.Entries.EmbeddedLeanSyntaxTokens
 public import UsersGuide.Releases.Entries.ExtensionDescriptorVisibility
 public import UsersGuide.Releases.Entries.ExtraStep
 public import UsersGuide.Releases.Entries.FoldingRanges
 public import UsersGuide.Releases.Entries.FullPageSearch
 public import UsersGuide.Releases.Entries.HeadingIds
+public import UsersGuide.Releases.Entries.HtmlNesting
+public import UsersGuide.Releases.Entries.HtmlPageFinalization
 public import UsersGuide.Releases.Entries.IncludeLicense
 public import UsersGuide.Releases.Entries.InlineLeanElaboration
 public import UsersGuide.Releases.Entries.InlineLeanInfoview
@@ -32,8 +35,10 @@ public import UsersGuide.Releases.Entries.LiterateHtmlKatex
 public import UsersGuide.Releases.Entries.LiterateProgramming
 public import UsersGuide.Releases.Entries.ManualMarginalia
 public import UsersGuide.Releases.Entries.MethodInMultiVerso
+public import UsersGuide.Releases.Entries.MissingDocstringMetric
 public import UsersGuide.Releases.Entries.ReleaseNotesChapter
 public import UsersGuide.Releases.Entries.RoleDiagnostics
+public import UsersGuide.Releases.Entries.ScopedVariableHighlighting
 public import UsersGuide.Releases.Entries.SearchPriority
 public import UsersGuide.Releases.Entries.SubprojectRefactor
 public import UsersGuide.Releases.Entries.TestFramework

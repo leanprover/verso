@@ -206,6 +206,7 @@ where
   | .entity _ => ""
   | .latexMath x => .join x.toList
   | .latexMathDisplay x => .join x.toList
+  | .html _ => ""
 
   texts : Array MD4Lean.Text → String
   | xs => xs.map text |>.toList |> String.join
