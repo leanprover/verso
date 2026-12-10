@@ -46,11 +46,11 @@ structure Theme where
   -/
   pageTemplate : Template
   /--
-  Blog posts are rendered using `pageTemplate`, with the result being passed in the `"content"`
+  Blog posts are rendered using `postTemplate`, with the result being passed in the `"content"`
   parameter to `primaryTemplate`. This template should use the `"title"` and `"content"` parameters
   to construct the contents of the post. Additionally, the `"metadata"` template of type
-  `"Post.PartMetadata"` may be present; if so, it can be used to render the author, date, and
-  categories of the post.
+  `Post.PartMetadata` may be present; if so, it can be used to render the author, date, subtitle,
+  featured image, and categories of the post.
   -/
   postTemplate : Template
   /--

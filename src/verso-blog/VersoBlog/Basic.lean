@@ -318,7 +318,12 @@ instance : FromJson Page.Inline := inferInstanceAs (FromJson Blog.InlineExt)
 
 /-- A post's featured image. -/
 structure Post.FeaturedImage where
-  /-- The image's address, which is emitted verbatim as the `src` attribute. -/
+  /--
+  The image's address, which is emitted verbatim as the `src` attribute.
+
+  Because Verso uses `<base>` tags for all HTML output, relative paths are resolved against the root
+  of the site.
+  -/
   src : String
   /--
   Alternative text for the image. This is used as the `alt` attribute.
