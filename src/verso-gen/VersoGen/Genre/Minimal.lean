@@ -103,11 +103,59 @@ private def definesFirst (child : Lean.Syntax) : Option Nat :=
   let defines := (Lean.Doc.CodeBlockView.of ⟨child⟩).any (·.name?.any (·.getId == `defines))
   some (if defines then 1 else 0)
 
+/-- A paragraph of a sentence and the role {lit}`crop` with a word. -/
+private def cropParagraph : LoremGen Unidentified.Block := do
+  let word := bareWord (← Lorem.word) |>.toLower
+  return .para #[.text (← sentence), .role "crop" "" #[.code word]]
+
+/-- A code block {lit}`sowing` of one to four lines. -/
+private def sowingBlock : LoremGen Unidentified.Block := do
+  return .code "sowing" "" ((← (linesContent textLine).generate {}).map Unidentified.Line.mk)
+
+/--
+The {name}`count` children of the directive {lit}`harvest`, given a generator of one child.
+
+From two children on, a code block {lit}`sowing` and a paragraph with the role {lit}`crop` are among
+them, in either order, and the other children come before, between or after them. Fewer than two
+children are given only by {name}`child`.
+-/
+private def harvestChildren (count : Nat) (child : LoremGen Unidentified.Block) :
+    LoremGen (Array Unidentified.Block) := do
+  let children (n : Nat) : LoremGen (Array Unidentified.Block) := do
+    let mut out := #[]
+    for _ in 0...n do
+      out := out.push (← child)
+    return out
+  match count with
+  | others + 2 =>
+    let (first, second) ← if ← chance 50 then pure (sowingBlock, cropParagraph)
+      else pure (cropParagraph, sowingBlock)
+    let before := (← Gen.choose Nat 0 others (Nat.zero_le _)).val
+    let between := (← Gen.choose Nat 0 (others - before) (Nat.zero_le _)).val
+    return (← children before) ++ #[← first] ++ (← children between) ++ #[← second] ++
+      (← children (others - before - between))
+  | _ => children count
+
+/--
+The directive {lit}`harvest` of the test genre, which extracts its code blocks {lit}`sowing` and
+roles {lit}`crop`. It occurs only as a top-level block.
+-/
+public def harvestDirective (weight : Nat) : DirectiveSpec :=
+  { name := "harvest", contains := BlockKind.exceptDefinitions, mayNest := false, weight,
+    children? := harvestChildren }
+
+/-- The code block {lit}`sowing` of the test genre, which {lit}`harvest` extracts. -/
+public def sowingCodeBlock : CodeBlockSpec := { name := "sowing", content := linesContent textLine }
+
+/-- The role {lit}`crop` of the test genre, which {lit}`harvest` extracts. -/
+public def cropRole : RoleSpec :=
+  { name := "crop", inlineContent := false, code := do return bareWord (← Lorem.word) |>.toLower }
+
 /-- The minimal genre profile: Verso core with the small genre {lit}`TestGenre`. -/
 public def minimalProfile : GenreProfile where
   name := "minimal"
   imports := ["VersoGen.Genre.Test"]
-  opens := ["VersoGen.Genre"]
+  opens := ["VersoGen.Genre", "VersoGen.Genre.Harvest"]
   genre := "TestGenre"
   directives := [
     { name := "note",
@@ -117,18 +165,21 @@ public def minimalProfile : GenreProfile where
     { name := "topic", args := quoted Lorem.title, acceptsArgs := oneString,
       contains := BlockKind.exceptDefinitions },
     { name := "exhibit", contains := BlockKind.exceptDefinitions, weight := 6,
-      children? := exhibitChildren, priority := definesFirst }
+      children? := exhibitChildren, priority := definesFirst },
+    harvestDirective (weight := 3)
   ]
   codeBlocks := [
     { name := "plain", content := linesContent textLine },
-    { name := "defines", content := linesContent definedWord }
+    { name := "defines", content := linesContent definedWord },
+    sowingCodeBlock
   ]
   commands := [{ name := "separator" }]
   roles := [
     { name := "highlight" },
     { name := "inTopic" },
     { name := "term", inlineContent := false, code := do return bareWord (← Lorem.word) |>.toLower },
-    { name := "mention", inlineContent := false, code := definedWord }
+    { name := "mention", inlineContent := false, code := definedWord },
+    cropRole
   ]
   metadata := [
     { name := "tag", value := quoted Lorem.label },

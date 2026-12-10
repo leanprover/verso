@@ -181,3 +181,87 @@ public meta def plain : CodeBlockExpanderOf Unit
 @[block_command]
 public meta def separator : BlockCommandOf Unit
   | () => ``(Verso.Doc.Block.concat #[])
+
+/-! # A Directive With Extraction -/
+
+namespace Harvest
+
+/-- The state of a {lit}`harvest`: its crops so far and the result of its count of the sowings. -/
+public meta structure Basket where
+  crops : Array String := #[]
+  count? : Option String := none
+deriving TypeName
+
+/-- The first line of a code block's contents. -/
+meta def firstLine (str : Lean.Doc.VersoCodeBlock) : String :=
+  (str.getVersoCodeBlock.splitOn "\n")[0]?.getD ""
+
+/--
+Shows its contents as a code block. Inside a {lit}`harvest`, the directive extracts it and shows
+the count of the sowings after it.
+-/
+@[code_block]
+public meta def sowing : CodeBlockExpanderOf Unit
+  | (), str => ``(Verso.Doc.Block.code $(quote str.getVersoCodeBlock))
+
+/--
+Shows its code. Inside a {lit}`harvest`, the directive extracts it and shows the count of the
+sowings after it.
+-/
+@[role]
+public meta def crop : RoleExpanderOf Unit
+  | (), contents => do
+    ``(Verso.Doc.Inline.code $(quote (inlinesToString (← getEnv) (contents.map (·.raw)))))
+
+/-- Priority 2 for a code block {name}`sowing`, priority 0 for a role {name}`crop`. -/
+meta def select : Incremental.ContentView → CallbackM (Option Nat)
+  | .block (.codeblock v) => return if v.name?.any (·.getId == `sowing) then some 2 else none
+  | .inline (.role v) => return if v.name.getId == `crop then some 0 else none
+  | _ => return none
+
+/--
+Elaborates a sowing or a crop. Each logs the crops before it, and a crop logs the count, which runs
+after the sowings and before the crops. Both show the count's result.
+-/
+meta def elabPiece (results : Array Ident) :
+    Incremental.ContentView → StateT Basket DocElabM Term
+  | .block (.codeblock v) => do
+    let line := firstLine v.content
+    logInfoAt v.content m!"sowing {line} after {(← get).crops}"
+    modify fun s => { s with crops := s.crops.push line }
+    let some count := (results[0]? : Option Ident) | throwError "A harvest has a count"
+    ``(Verso.Doc.Block.code ($(quote v.content.getVersoCodeBlock) ++ $count))
+  | .inline (.role v) => do
+    let text := inlinesToString (← getEnv) (v.content.map (·.raw))
+    logInfo m!"crop {text} after {(← get).crops}, {(← get).count?.getD "before the count"}"
+    modify fun s => { s with crops := s.crops.push text }
+    let some count := (results[0]? : Option Ident) | throwError "A harvest has a count"
+    ``(Verso.Doc.Inline.code ($(quote text) ++ " " ++ $count))
+  | _ => throwUnsupportedSyntax
+
+/-- The count of the sowings, which runs after them and before the crops. -/
+meta def count : Incremental.Step Basket where
+  priority := 1
+  run := do
+    let result := s!"{(← get).crops.size} sown"
+    modify fun s => { s with count? := some result }
+    ``($(quote result))
+
+/-- The list of every crop, which runs after the crops. -/
+meta def gather : Incremental.Step Basket where
+  run := do
+    logInfo m!"gathered {(← get).crops}"
+    ``($(quote s!"gathered {(← get).crops.size}"))
+
+/--
+Groups its blocks under a paragraph that lists its sowings and crops. It extracts its code blocks
+{name}`sowing` and roles {name}`crop` at any depth.
+-/
+@[directive]
+public meta def harvest : IncrementalDirectiveExpanderOf Unit
+  | (), blocks =>
+    return Incremental.extractThen blocks select {} elabPiece (steps := #[count, gather])
+      fun basket blocks => return Incremental.elabChildrenThen blocks fun xs =>
+        let title := s!"harvest of {basket.crops}"
+        ``(Verso.Doc.Block.concat
+          (#[Verso.Doc.Block.para #[Verso.Doc.Inline.text $(quote title)]] ++ $xs))

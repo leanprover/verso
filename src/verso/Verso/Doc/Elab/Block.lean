@@ -7,6 +7,7 @@ module
 public import Verso.Doc.Elab.Monad
 meta import Verso.Doc.Elab.Monad
 public import Verso.Doc.Elab.Incremental
+import Verso.Doc.Elab.Extraction
 public import Lean.DocString.Syntax
 import Verso.Doc.Concrete.BlockOutline
 import Verso.Doc.PartialDirectiveView
@@ -159,48 +160,46 @@ def directiveOpeningLine (stx : Syntax) : Option Syntax :=
     | .nameMissing => mkNullNode #[v.opener, .missing, mkNullNode]
 
 /--
-Elaborates the children described by {name}`c` with {name}`elabChildren` and returns the term made by
-{name}`ChildrenThen.toResult`, restoring the environment afterwards when
-{name}`ChildrenThen.withoutModifyingEnv` is true.
+Elaborates the children described by {name}`c` with the context's snapshot bundle, and returns the
+term made by {name}`ChildElaboration.toResult`.
 -/
-def Incremental.ChildrenThen.elabUsing (c : ChildrenThen) (elabChildren : DocElabM Term) :
-    DocElabM Term := do
+def Incremental.ChildElaboration.elab (c : ChildElaboration) : DocElabM Term := do
   let env ← getEnv
   try
-    let result := do c.toResult (← elabChildren)
+    let elabChildren : DocElabM Term := do
+      c.toResult (← Incremental.elabChildren c.children c.priority)
     -- Hovers in the children and in the result find their definitions after the environment is set
     -- back. Chunks of the children would be removed with it, so the children don't get any.
     if c.withoutModifyingEnv then
       withSaveInfoContext <|
-        withTheReader DocElabContext ({ · with childDefinitionPrefix := .anonymous }) result
-    else result
+        withTheReader DocElabContext ({ · with childDefinitionPrefix := .anonymous }) elabChildren
+    else elabChildren
   finally
     if c.withoutModifyingEnv then setEnv env
+    c.cleanup
 
 /--
 Elaborates the children described by {name}`c` as those of the block {name}`stx`, as
-{name}`Incremental.elabChildrenThen` describes, and returns the term made by
-{name}`ChildrenThen.toResult`.
+{name}`Incremental.elabChildrenThen` or {name}`Incremental.extractThen` describes, and returns the
+block's term.
 
 A part command that calls this function to elaborate a directive's children incrementally must have
 the attribute {lit}`incremental`.
 -/
 public def Incremental.ChildrenThen.elab (c : ChildrenThen) (stx : Syntax) : DocElabM Term := do
-  try
-    let some candidate := (← readThe DocElabContext).candidate?
-      | throwError m!"`Incremental.ChildrenThen.elab` runs only in an expander or a part command \
-          that has the attribute `incremental`"
-    unless ← isIncrementalElab candidate do
-      throwError m!"`{.ofConstName candidate}` elaborates children with \
-        `Incremental.ChildrenThen.elab` and doesn't have the attribute `incremental`. Add the \
-        attribute `incremental` to `{.ofConstName candidate}`."
-    c.elabUsing do
-      if (PartialDirectiveView.of ⟨stx⟩).isSome then
-        Incremental.withNarrowedReuse directiveOpeningLine stx
-          (Incremental.elabChildren c.children c.priority)
-      else Incremental.elabChildren c.children c.priority
-  finally
-    c.cleanup
+  let some candidate := (← readThe DocElabContext).candidate?
+    | throwError m!"`Incremental.ChildrenThen.elab` runs only in an expander or a part command \
+        that has the attribute `incremental`"
+  unless ← isIncrementalElab candidate do
+    throwError m!"`{.ofConstName candidate}` elaborates children with \
+      `Incremental.ChildrenThen.elab` and doesn't have the attribute `incremental`. Add the \
+      attribute `incremental` to `{.ofConstName candidate}`."
+  let elabChildren := match c with
+    | .children c => c.elab
+    | .extraction e => Incremental.runExtraction e stx (·.elab)
+  match PartialDirectiveView.of ⟨stx⟩ with
+  | some _ => Incremental.withNarrowedReuse directiveOpeningLine stx elabChildren
+  | none => elabChildren
 
 /--
 The directive expander that runs {name}`expander` and then elaborates the children described by its
@@ -214,11 +213,9 @@ public def IncrementalDirectiveExpander.toDirectiveExpander
   fun args blocks => do
     let some stx := (← readThe DocElabContext).directive?
       | withTheReader DocElabContext ({ · with snap? := none }) do
-          let children ← expander args blocks
-          try
-            return #[← children.elabUsing
-              (Incremental.elabChildren children.children children.priority)]
-          finally children.cleanup
+          match ← expander args blocks with
+          | .children c => return #[← c.elab]
+          | .extraction e => return #[← Incremental.runExtraction e (← getRef) (·.elab)]
     let children ← withTheReader DocElabContext ({ · with snap? := none }) (expander args blocks)
     -- A reused child keeps what it observed, so the children don't observe the directive's syntax.
     withTheReader DocElabContext ({ · with directive? := none }) do

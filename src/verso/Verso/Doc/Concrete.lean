@@ -560,7 +560,7 @@ public meta def elabChunkedDocument : TermElab := fun stx expectedType? => do
   return mkApp3 (.const ``VersoDoc.mk us) genre construct data
 
 /--
-Elaborates the children's terms {lit}`child_array% [p] T xs` as
+Elaborates the children's terms {lit}`child_array% [p] using [x₁ x₂] T xs` as
 {name}`Incremental.elabChildArraySyntax` describes.
 -/
 @[term_elab Verso.Doc.Elab.Incremental.childArray]

@@ -19,8 +19,6 @@ public import SubVerso.Highlighting
 public import SubVerso.Examples
 
 public import VersoManual.InlineLean.Scopes
-public import VersoManual.InlineLean.IO.Context
-public meta import VersoManual.InlineLean.IO.Context
 public import VersoManual.InlineLean.Block
 
 public section
@@ -31,10 +29,6 @@ open Lean Elab
 open Lean.Doc (VersoCodeBlock)
 
 open Lean.Elab.Tactic.GuardMsgs
-
-open Lean.Elab.Term (mkFreshIdent)
-
-open Verso.Genre.Manual.InlineLean.IOExample
 
 namespace Verso.Genre.Manual.InlineLean
 
@@ -293,62 +287,6 @@ private def getSubversoDir : IO System.FilePath := do
     throw <| IO.userError s!"SubVerso directory {p} not found"
 
 
-meta def startExample [Monad m] [MonadEnv m] [MonadError m] [MonadQuotation m] [MonadRef m] : m Unit := do
-  match ioExampleCtx.getState (← getEnv) with
-  | some _ => throwError "Can't initialize - already in a context"
-  | none =>
-    let leanCodeName ← mkFreshIdent (← getRef)
-    modifyEnv fun env =>
-      ioExampleCtx.setState env (some {leanCodeName})
-
-meta def saveLeanCode (src : VersoCodeBlock) : DocElabM Ident := do
-  match ioExampleCtx.getState (← getEnv) with
-  | none => throwError "Can't set Lean code - not in an IO example"
-  | some st =>
-    if st.code.isNone then
-      modifyEnv fun env =>
-        ioExampleCtx.setState env (some {st with code := src})
-      return st.leanCodeName
-    else throwError "Code already specified"
-
-
-meta def saveInputFile [Monad m] [MonadEnv m] [MonadError m] (name : System.FilePath) (contents : VersoCodeBlock) : m Unit := do
-  match ioExampleCtx.getState (← getEnv) with
-  | none => throwError "Can't save file - not in an IO example"
-  | some st =>
-    modifyEnv fun env => ioExampleCtx.setState env (some {st with inputFiles := st.inputFiles.push (name, contents)})
-
-meta def saveOutputFile [Monad m] [MonadEnv m] [MonadError m] (name : System.FilePath) (contents : VersoCodeBlock) : m Unit := do
-  match ioExampleCtx.getState (← getEnv) with
-  | none => throwError "Can't save file - not in an IO example"
-  | some st =>
-    modifyEnv fun env => ioExampleCtx.setState env (some {st with outputFiles := st.outputFiles.push (name, contents)})
-
-meta def saveStdin [Monad m] [MonadEnv m] [MonadError m] (contents : VersoCodeBlock) : m Unit := do
-  match ioExampleCtx.getState (← getEnv) with
-  | none => throwError "Can't save stdin - not in an IO example"
-  | some st =>
-    match st.stdin with
-    | none => modifyEnv fun env => ioExampleCtx.setState env (some {st with stdin := some contents})
-    | some _ => throwError "stdin already specified"
-
-meta def saveStdout [Monad m] [MonadEnv m] [MonadError m] (contents : VersoCodeBlock) : m Unit := do
-  match ioExampleCtx.getState (← getEnv) with
-  | none => throwError "Can't save stdout - not in an IO example"
-  | some st =>
-    match st.stdout with
-    | none => modifyEnv fun env => ioExampleCtx.setState env (some {st with stdout := some contents})
-    | some _ => throwError "stdout already specified"
-
-meta def saveStderr [Monad m] [MonadEnv m] [MonadError m] (contents : VersoCodeBlock) : m Unit := do
-  match ioExampleCtx.getState (← getEnv) with
-  | none => throwError "Can't save stderr - not in an IO example"
-  | some st =>
-    match st.stderr with
-    | none => modifyEnv fun env => ioExampleCtx.setState env (some {st with stderr := some contents})
-    | some _ => throwError "stderr already specified"
-
-
 meta def check
     (leanCode : VersoCodeBlock) (leanCodeName : Name)
     (inputFiles outputFiles : Array (System.FilePath × VersoCodeBlock))
@@ -445,21 +383,6 @@ where
   shorten (str : String) : String :=
     if str.length < 30 then str else (str.take 30).copy ++ "…"
 
-meta def endExample (body : TSyntax `term) : DocElabM (TSyntax `term) := do
-  match ioExampleCtx.getState (← getEnv) with
-  | none => throwErrorAt body "Can't end example - never started"
-  | some {code, leanCodeName, inputFiles, outputFiles, stdin, stdout, stderr} => do
-    modifyEnv fun env =>
-      ioExampleCtx.setState env none
-
-    let some leanCode := code
-      | throwErrorAt body "No code specified"
-
-    let hlLean ← check leanCode leanCodeName.getId inputFiles outputFiles stdin stdout stderr
-
-    `(let $leanCodeName : Highlighted := $(quote hlLean)
-      $body)
-
 section
 variable [Monad m] [MonadInfoTree m] [MonadLiftT CoreM m] [MonadEnv m] [MonadError m]
 
@@ -484,83 +407,129 @@ end
 
 end IOExample
 
-open IOExample in
+/-- The Lean program of an `ioExample`. -/
 @[code_block]
-meta def inputFile : CodeBlockExpanderOf FileConfig
-  | opts, str => do
-    saveInputFile opts.name str
-    -- The quote step here is to prevent the editor from showing document AST internals when the
-    -- cursor is on the code block
-    if opts.show then
-      exampleFileSyntax (.input opts.name) str.getVersoCodeBlock
-    else
-      ``(Block.concat #[])
+meta def ioLean : CodeBlockExpanderOf IOExample.Config
+  | _, _ => throwError "`ioLean` is used only inside `ioExample`"
 
-open IOExample in
+/-- A file that the program of an `ioExample` reads. -/
 @[code_block]
-meta def outputFile : CodeBlockExpanderOf FileConfig
-  | opts, str => do
-    saveOutputFile opts.name str
-    -- The quote step here is to prevent the editor from showing document AST internals when the
-    -- cursor is on the code block
-    if opts.show then
-      exampleFileSyntax (.output opts.name) str.getVersoCodeBlock
-    else
-      ``(Block.concat #[])
+meta def inputFile : CodeBlockExpanderOf IOExample.FileConfig
+  | _, _ => throwError "`inputFile` is used only inside `ioExample`"
 
-open IOExample in
+/-- A file that the program of an `ioExample` writes. -/
 @[code_block]
-meta def stdin : CodeBlockExpanderOf Config
-  | opts, str => do
-    saveStdin str
-    -- The quote step here is to prevent the editor from showing document AST internals when the
-    -- cursor is on the code block
-    if opts.show then
-      exampleFileSyntax .stdin str.getVersoCodeBlock
-    else
-      ``(Block.concat #[])
+meta def outputFile : CodeBlockExpanderOf IOExample.FileConfig
+  | _, _ => throwError "`outputFile` is used only inside `ioExample`"
 
-open IOExample in
+/-- The standard input of the program of an `ioExample`. -/
 @[code_block]
-meta def stdout : CodeBlockExpanderOf Config
-  | opts, str => do
-    saveStdout str
-    -- The quote step here is to prevent the editor from showing document AST internals when the
-    -- cursor is on the code block
-    if opts.show then
-      exampleFileSyntax .stdout str.getVersoCodeBlock
-    else
-      ``(Block.concat #[])
+meta def stdin : CodeBlockExpanderOf IOExample.Config
+  | _, _ => throwError "`stdin` is used only inside `ioExample`"
 
-open IOExample in
+/-- The standard output of the program of an `ioExample`. -/
 @[code_block]
-meta def stderr : CodeBlockExpanderOf Config
-  | opts, str => do
-    saveStderr str
-    -- The quote step here is to prevent the editor from showing document AST internals when the
-    -- cursor is on the code block
-    if opts.show then
-      exampleFileSyntax .stderr str.getVersoCodeBlock
-    else
-      ``(Block.concat #[])
+meta def stdout : CodeBlockExpanderOf IOExample.Config
+  | _, _ => throwError "`stdout` is used only inside `ioExample`"
 
-
-open IOExample in
+/-- The standard error of the program of an `ioExample`. -/
 @[code_block]
-meta def ioLean : CodeBlockExpanderOf Config
-  | opts, str => do
-    let x ← saveLeanCode str
-    if opts.show then
-      let range := Syntax.getRange? str
-      let range := range.map (← getFileMap).utf8RangeToLspRange
-      ``(Block.other (Block.lean $x (some $(quote (← getFileName))) $(quote range)) #[Block.code $(quote str.getVersoCodeBlock)])
-    else
-      ``(Block.concat #[])
+meta def stderr : CodeBlockExpanderOf IOExample.Config
+  | _, _ => throwError "`stderr` is used only inside `ioExample`"
 
-open IOExample in
+namespace IOExample
+
+/-- The code blocks of an `ioExample` that its program's run needs. -/
+public meta structure State where
+  code : Option VersoCodeBlock := none
+  inputFiles : Array (System.FilePath × VersoCodeBlock) := #[]
+  outputFiles : Array (System.FilePath × VersoCodeBlock) := #[]
+  stdin : Option VersoCodeBlock := none
+  stdout : Option VersoCodeBlock := none
+  stderr : Option VersoCodeBlock := none
+deriving TypeName
+
+/-- The names of the code blocks that an `ioExample` extracts. -/
+meta def extracted : Array Name :=
+  #[``ioLean, ``inputFile, ``outputFile, ``stdin, ``stdout, ``stderr]
+
+/-- Selects the code blocks of `extracted`, wherever they are in the example. -/
+meta def select : Incremental.ContentView → CallbackM (Option Nat)
+  | .block (.codeblock v) => do
+    let some x := v.name? | return none
+    return if (← CallbackM.resolveConst? x).any extracted.contains then some 0 else none
+  | _ => return none
+
+/-- The block that shows the file `str` of the type `type` if `shown` is true. -/
+meta def fileBlock (shown : Bool) (type : FileType) (str : VersoCodeBlock) : DocElabM Term :=
+  if shown then exampleFileSyntax type str.getVersoCodeBlock else ``(Block.concat #[])
+
+/--
+Records an extracted code block in the state, and returns its block. The block of the Lean code
+refers to the highlighted code, which is the first step's result.
+-/
+meta def elabExtracted (results : Array Ident) :
+    Incremental.ContentView → StateT State DocElabM Term
+  | .block (.codeblock v) => do
+    let some x := v.name? | throwUnsupportedSyntax
+    let args ← parseArgs v.args
+    let str := v.content
+    match ← realizeGlobalConstNoOverload x with
+    | ``ioLean =>
+      let opts : Config ← ArgParse.parse args
+      if (← get).code.isSome then throwError "Code already specified"
+      modify ({ · with code := some str })
+      let some hl := (results[0]? : Option Ident)
+        | throwError "An `ioExample` has the step that runs its program"
+      if opts.show then
+        let range := (Syntax.getRange? str).map (← getFileMap).utf8RangeToLspRange
+        ``(Block.other (Block.lean $hl (some $(quote (← getFileName))) $(quote range))
+            #[Block.code $(quote str.getVersoCodeBlock)])
+      else ``(Block.concat #[])
+    | ``inputFile =>
+      let opts : FileConfig ← ArgParse.parse args
+      modify fun s => { s with inputFiles := s.inputFiles.push (opts.name, str) }
+      fileBlock opts.show (.input opts.name) str
+    | ``outputFile =>
+      let opts : FileConfig ← ArgParse.parse args
+      modify fun s => { s with outputFiles := s.outputFiles.push (opts.name, str) }
+      fileBlock opts.show (.output opts.name) str
+    | ``stdin =>
+      let opts : Config ← ArgParse.parse args
+      if (← get).stdin.isSome then throwError "stdin already specified"
+      modify ({ · with stdin := some str })
+      fileBlock opts.show .stdin str
+    | ``stdout =>
+      let opts : Config ← ArgParse.parse args
+      if (← get).stdout.isSome then throwError "stdout already specified"
+      modify ({ · with stdout := some str })
+      fileBlock opts.show .stdout str
+    | ``stderr =>
+      let opts : Config ← ArgParse.parse args
+      if (← get).stderr.isSome then throwError "stderr already specified"
+      modify ({ · with stderr := some str })
+      fileBlock opts.show .stderr str
+    | _ => throwUnsupportedSyntax
+  | _ => throwUnsupportedSyntax
+
+/-- Builds and runs the program, and returns its highlighted code. -/
+meta def run : StateT State DocElabM Term := do
+  let { code, inputFiles, outputFiles, stdin, stdout, stderr } ← get
+  let some leanCode := code | throwError "No code specified"
+  let hl ← check leanCode `Main inputFiles outputFiles stdin stdout stderr
+  ``(($(quote hl) : Highlighted))
+
+end IOExample
+
+/--
+A program with its input and its expected output, which is built and run. The code blocks
+`ioLean`, `inputFile`, `outputFile`, `stdin`, `stdout` and `stderr` inside it give the program and
+its files and streams.
+-/
 @[directive ioExample]
-meta def ioExample : DirectiveExpanderOf Unit
- | (), blocks => do
-    startExample
-    let body ← blocks.mapM elabBlock
-    ``(Verso.Doc.Block.concat #[$body,*]) >>= endExample
+meta def ioExample : IncrementalDirectiveExpanderOf Unit
+  | (), blocks =>
+    return Incremental.extractThen blocks IOExample.select {} IOExample.elabExtracted
+      (steps := #[{ run := IOExample.run }])
+      fun _ blocks =>
+        return Incremental.elabChildrenThen blocks fun xs => ``(Verso.Doc.Block.concat $xs)

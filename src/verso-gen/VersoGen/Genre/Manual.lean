@@ -5,6 +5,7 @@ Author: David Thrane Christiansen
 -/
 module
 public import VersoGen.Genre.Basic
+import VersoGen.Genre.Minimal
 
 set_option doc.verso true
 
@@ -576,19 +577,21 @@ metadata.
 -/
 public def manualProfile : GenreProfile where
   name := "manual"
-  imports := ["VersoManual"]
-  opens := ["Verso.Genre", "Manual", "InlineLean"]
+  imports := ["VersoManual", "VersoGen.Genre.Test"]
+  opens := ["Verso.Genre", "Manual", "InlineLean", "VersoGen.Genre.Harvest"]
   genre := "Manual"
   directives := [
     { name := "paragraph", contains := [.para, .ul, .ol, .code] },
     { name := "draft",
-      contains := BlockKind.exceptDefinitions }
+      contains := BlockKind.exceptDefinitions },
+    harvestDirective (weight := 2)
   ]
   codeBlocks := [
     { name := "lean", args := Gen.elements leanArgs (by decide), accepts := (leanArgs.contains ·),
       content := leanContent, weight := 9, editWeight := 6 },
     { name := "lean", args := Gen.elements errorLeanArgs (by decide),
-      accepts := (errorLeanArgs.contains ·), content := errorLeanContent, editWeight := 6 }
+      accepts := (errorLeanArgs.contains ·), content := errorLeanContent, editWeight := 6 },
+    sowingCodeBlock
   ]
   commands :=
     [{ name := "docstring",
@@ -599,7 +602,8 @@ public def manualProfile : GenreProfile where
     { name := "lean", inlineContent := false,
       code := Gen.elements ["1 + 1", "Nat.succ 2", "[1, 2, 3]", "(3 : Nat)"] (by decide) },
     { name := "name", inlineContent := false,
-      code := Gen.elements ["Nat", "List.map", "Nat.add", "Array"] (by decide) }
+      code := Gen.elements ["Nat", "List.map", "Nat.add", "Array"] (by decide) },
+    cropRole
   ]
   metadata := [
     { name := "tag", value := quoted Lorem.label },

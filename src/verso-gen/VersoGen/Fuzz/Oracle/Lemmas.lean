@@ -77,8 +77,9 @@ theorem childViolations_eq_empty_iff {profile : GenreProfile} {before : Array Bl
 /--
 The reuse oracle finds no violation exactly when no top-level block that was elaborated again has
 the range of a block of {name}`requiredReusedBlocks`, there are no violations by children as
-{name}`childViolations_eq_empty_iff` states them, and Lean reused the commands and tactics of
-{name}`leanCodeViolations`.
+{name}`childViolations_eq_empty_iff` states them, Lean reused the commands and tactics of
+{name}`leanCodeViolations`, and there are no pieces of extracted syntax or steps of
+{name}`extractionViolations`.
 -/
 theorem reuseViolation?_eq_none_iff {profile : GenreProfile} {text : String}
     {before : Array BlockOutline}
@@ -101,7 +102,8 @@ theorem reuseViolation?_eq_none_iff {profile : GenreProfile} {text : String}
       leanCodeViolations text before editPos prev diags
           (getsPreviousCode profile before editPos oneEdit waited lspEdit prev diags intermediate
             states changeEnd?)
-          (childViolations.childrenRequired editPos oneEdit waited lspEdit prev diags) = #[] := by
+          (childViolations.childrenRequired editPos oneEdit waited lspEdit prev diags) = #[] ∧
+      extractionViolations before editPos oneEdit waited lspEdit prev diags intermediate = #[] := by
   rw [← blockViolations_eq_empty_iff, ← childViolations_eq_empty_iff]
   grind [reuseViolation?, Array.isEmpty_iff]
 
