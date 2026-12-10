@@ -46,8 +46,9 @@
  "profile": "minimal",
  "edits":
  [{"steps": 1,
-   "splitSeed": 429662288,
-   "split": "typing",
+   "splitSeed": 170666138,
+   "split": "wholeHunks",
+   "permuteSeed": 1072414084,
    "edit":
    {"sibling":
     {"edit":
@@ -56,32 +57,31 @@
        {"block":
         {"block":
          {"footnoteDef":
-          {"label": "dignissim-74475",
+          {"label": "integer-2867",
            "id": 447,
            "content":
            [{"text":
-             {"str": "Nisl integer fermentum tempus arcu aenean habitant.",
+             {"str":
+              "Arcu aenean habitant sapien rutrum est viverra nunc eget sollicitudin consequat.",
               "id": 448}}]}}}},
-       "index": 0}}}}},
-  {"steps": 11,
-   "splitSeed": 34563683,
-   "split": "garbage",
-   "edit":
-   {"code":
-    {"edit": {"start": 1, "lines": [], "label": "remove line", "count": 1}}}},
-  {"steps": 17,
-   "splitSeed": 148202780,
+       "index": 1}}}}},
+  {"steps": 7,
+   "splitSeed": 814772023,
    "split": "typo",
-   "permuteSeed": 285356604,
+   "edit": {"part": {"edit": {"setTitle": {"title": "Eget mauris"}}}}},
+  {"steps": 9,
+   "splitSeed": 155341992,
+   "split": "wholeHunks",
    "edit":
-   {"inlines":
+   {"sibling":
     {"edit":
-     {"insertInline":
-      {"inline": {"footnote": {"label": "dignissim-74475", "id": 449}},
-       "index": 0}}}}},
-  {"steps": 5,
-   "splitSeed": 176868893,
-   "split": "garbage",
+     {"wrap":
+      {"stop": 3,
+       "start": 0,
+       "container": {"ul": {"itemId": 450, "id": 449}}}}}}},
+  {"steps": 2,
+   "splitSeed": 891971472,
+   "split": "typing",
    "edit":
    {"sibling":
     {"edit":
@@ -89,62 +89,74 @@
       {"node":
        {"block":
         {"block":
-         {"para":
-          {"id": 450,
-           "content":
-           [{"text": {"str": "Bibendum dapibus integer congue est", "id": 451}},
-            {"link":
-             {"target": {"url": {"url": "https://example.com/risus"}},
-              "id": 452,
-              "content": [{"text": {"str": "ullamcorper mattis", "id": 453}}]}},
-            {"text": {"str": "dapibus viverra.", "id": 454}}]}}}},
-       "index": 1}}}}},
-  {"steps": 2,
-   "splitSeed": 1047757087,
-   "split": "wholeHunks",
-   "edit":
-   {"inlines":
-    {"edit":
-     {"wrapInlines":
-      {"wrapper":
-       {"link":
-        {"target": {"ref": {"label": "feugiat-18257"}},
-         "id": 455,
-         "content": []}},
-       "stop": 1,
-       "start": 0}}}}},
+         {"code":
+          {"name": "plain",
+           "lines":
+           [{"text": "pretium rhoncus purus", "id": 452},
+            {"text": "volutpat elementum scelerisque a", "id": 453},
+            {"text": "fusce libero phasellus", "id": 454},
+            {"text": "rhoncus felis etiam consequat egestas", "id": 455}],
+           "id": 451,
+           "args": ""}}}},
+       "index": 0}}}}},
   {"steps": 5,
-   "splitSeed": 656810598,
-   "split": "wholeHunks",
+   "splitSeed": 568198116,
+   "split": "garbage",
+   "permuteSeed": 41242502,
    "edit":
    {"inlines":
-    {"edit":
-     {"wrapInlines":
-      {"wrapper":
-       {"link":
-        {"target": {"url": {"url": "https://example.com/blandit"}},
-         "id": 456,
-         "content": []}},
-       "stop": 1,
-       "start": 0}}}}},
+    {"edit": {"editText": {"text": "", "start": 5, "index": 0, "count": 3}}}}},
   {"steps": 10,
-   "splitSeed": 242539994,
-   "split": "typo",
-   "edit": {"sibling": {"edit": {"delete": {"index": 0}}}}},
-  {"steps": 19,
-   "splitSeed": 174849849,
+   "splitSeed": 741656909,
    "split": "typing",
-   "permuteSeed": 471500254,
+   "edit": {"inlines": {"edit": {"removeInline": {"index": 0}}}}},
+  {"steps": 12,
+   "splitSeed": 490101253,
+   "split": "garbage",
    "edit":
    {"sibling":
     {"edit":
      {"wrap":
       {"stop": 1,
        "start": 0,
-       "container": {"ol": {"itemId": 458, "id": 457}}}}}}},
-  {"steps": 3,
-   "splitSeed": 1018558912,
+       "container": {"directive": {"name": "note", "id": 456, "args": ""}}}}}}},
+  {"steps": 1,
+   "splitSeed": 622639261,
+   "split": "typo",
+   "edit":
+   {"inlines":
+    {"edit": {"editText": {"text": "", "start": 0, "index": 2, "count": 2}}}}},
+  {"steps": 13,
+   "splitSeed": 444982821,
    "split": "garbage",
+   "permuteSeed": 518205952,
+   "edit": {"sibling": {"edit": {"delete": {"index": 0}}}}},
+  {"steps": 2,
+   "splitSeed": 771873691,
+   "split": "garbage",
+   "edit":
+   {"sibling":
+    {"edit":
+     {"wrap":
+      {"stop": 2,
+       "start": 0,
+       "container": {"ol": {"itemId": 458, "id": 457}}}}}}},
+  {"steps": 41,
+   "splitSeed": 130384109,
+   "split": "typo",
+   "permuteSeed": 114554475,
+   "edit":
+   {"code":
+    {"edit":
+     {"start": 4,
+      "lines":
+      [{"text": "praesent augue urna volutpat felis purus quisque", "id": 459}],
+      "label": "insert line",
+      "count": 0}}}},
+  {"steps": 10,
+   "splitSeed": 914263274,
+   "split": "typo",
+   "permuteSeed": 307496663,
    "edit":
    {"sibling":
     {"edit":
@@ -152,75 +164,77 @@
       {"node":
        {"block":
         {"block":
-         {"para":
-          {"id": 459,
-           "content":
-           [{"text":
-             {"str": "Vel rhoncus auctor aliquam faucibus aenean.", "id": 460}},
-            {"text": {"str": "Sodales lectus bibendum imperdiet.", "id": 461}},
-            {"text": {"str": "Porta dapibus vitae est.", "id": 462}}]}}}},
+         {"blockquote":
+          {"id": 460,
+           "blocks":
+           [{"para":
+             {"id": 461,
+              "content":
+              [{"text": {"str": "Ultrices lacus suscipit", "id": 462}},
+               {"emph":
+                {"id": 463,
+                 "content":
+                 [{"text": {"str": "lectus tellus etiam", "id": 464}}]}},
+               {"text": {"str": "phasellus volutpat.", "id": 465}},
+               {"text":
+                {"str":
+                 "Lacinia proin vitae rhoncus massa vestibulum ultrices leo metus.",
+                 "id": 466}},
+               {"bold":
+                {"id": 467,
+                 "content":
+                 [{"text": {"str": "Vehicula suscipit", "id": 468}}]}},
+               {"text": {"str": "iaculis mi.", "id": 469}}]}},
+            {"para":
+             {"id": 470,
+              "content":
+              [{"text":
+                {"str":
+                 "Faucibus pulvinar fermentum sollicitudin viverra semper posuere.",
+                 "id": 471}}]}}]}}}},
        "index": 1}}}}},
-  {"steps": 1,
-   "splitSeed": 425654377,
-   "split": "typo",
-   "edit": {"linkDef": {"edit": {"url": "https://example.com/vitae"}}}},
-  {"steps": 6,
-   "splitSeed": 432647013,
-   "split": "typing",
-   "edit":
-   {"inlines":
-    {"edit":
-     {"insertInline":
-      {"inline": {"footnote": {"label": "dignissim-74475", "id": 463}},
-       "index": 1}}}}},
-  {"steps": 2,
-   "splitSeed": 801220161,
-   "split": "wholeHunks",
-   "permuteSeed": 776652151,
-   "edit":
-   {"code":
-    {"edit":
-     {"start": 0,
-      "lines": [{"text": "nam bibendum feugiat volutpat", "id": 464}],
-      "label": "insert line",
-      "count": 0}}}},
-  {"steps": 2,
-   "splitSeed": 198058936,
-   "split": "wholeHunks",
-   "edit":
-   {"inlines":
-    {"edit": {"editText": {"text": "", "start": 6, "index": 1, "count": 1}}}}},
-  {"steps": 11,
-   "splitSeed": 44875225,
-   "split": "wholeHunks",
-   "permuteSeed": 491292622,
-   "edit":
-   {"inlines":
-    {"edit":
-     {"editText":
-      {"text": "phasellus volutpat", "start": 7, "index": 0, "count": 0}}}}},
-  {"steps": 20,
-   "splitSeed": 982766795,
+  {"steps": 17,
+   "splitSeed": 1002513662,
    "split": "garbage",
    "edit":
    {"inlines":
     {"edit":
-     {"wrapInlines":
-      {"wrapper": {"emph": {"id": 465, "content": []}},
-       "stop": 4,
-       "start": 3}}}}},
-  {"steps": 6,
-   "splitSeed": 794524433,
+     {"editText":
+      {"text": "enim sapien vitae", "start": 1, "index": 1, "count": 0}}}}},
+  {"steps": 7,
+   "splitSeed": 1052806506,
+   "split": "wholeHunks",
+   "permuteSeed": 521192215,
+   "edit":
+   {"inlines":
+    {"edit": {"editText": {"text": "", "start": 3, "index": 5, "count": 2}}}}},
+  {"steps": 1,
+   "splitSeed": 690059501,
+   "split": "typo",
+   "edit": {"sibling": {"edit": {"delete": {"index": 0}}}}},
+  {"steps": 1,
+   "splitSeed": 382516097,
    "split": "wholeHunks",
    "edit": {"sibling": {"edit": {"reparent": {"index": 0}}}}},
-  {"steps": 13,
-   "splitSeed": 246977498,
-   "split": "typing",
+  {"steps": 5,
+   "splitSeed": 908134100,
+   "split": "wholeHunks",
+   "permuteSeed": 436164704,
    "edit":
    {"sibling":
     {"edit":
-     {"wrap":
-      {"stop": 3, "start": 0, "container": {"blockquote": {"id": 466}}}}}}}],
+     {"insert":
+      {"node":
+       {"block":
+        {"block":
+         {"footnoteDef":
+          {"label": "varius-8796",
+           "id": 472,
+           "content":
+           [{"text":
+             {"str": "Quam a metus at iaculis pretium mauris.",
+              "id": 473}}]}}}},
+       "index": 1}}}}}],
  "base":
  {"title": "Lorem ipsum",
   "subParts":
