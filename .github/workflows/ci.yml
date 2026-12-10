@@ -586,7 +586,8 @@ jobs:
                   deploy-message:
                       "ref/${{ github.ref_name }}: ${{ needs.build.outputs.deploy-message }}"
                   enable-commit-comment: false
-                  github-deployment-environment: verso-main
+                  enable-github-deployment: false
+                  enable-commit-status: false
                   fails-without-credentials: true
               env:
                   NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
