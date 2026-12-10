@@ -28,6 +28,7 @@ public import MultiVerso
 public import VersoManual.Basic
 public import VersoManual.TeX
 public import VersoManual.TeX.Config
+public import VersoManual.Epub
 public import VersoManual.Html
 public import Verso.Output.Html.Hoist
 public import VersoManual.Html.Config
@@ -250,6 +251,14 @@ structure OutputConfig where
   emitTeX : Bool := false
   emitHtmlSingle : EmitHtml := .no
   emitHtmlMulti : EmitHtml := .immediately
+  /-- Write an EPUB alongside the other requested formats. -/
+  emitEpub : Bool := false
+  /-- Language tag for the EPUB metadata and chapters. -/
+  epubLanguage : String := "en"
+  /-- Target XHTML file size in bytes. Splits occur between sections. Zero disables splitting. -/
+  epubMaxPageBytes : Nat := 256 * 1024
+  /-- Cover and publication details for the EPUB. -/
+  epubEdition : Epub.Edition := {}
   wordCount : Option System.FilePath := none
   draft : Bool := false
   /-- Be verbose while generating output -/
@@ -1026,6 +1035,22 @@ where
       | .error e => throw (↑ e)
     | ("--without-html-multi"::more) => opts { cfg with emitHtmlMulti := .no } more
 
+    | ("--with-epub"::more) => opts { cfg with emitEpub := true } more
+    | ("--without-epub"::more) => opts { cfg with emitEpub := false } more
+    | ("--epub-language"::language::more) => opts { cfg with epubLanguage := language } more
+    | ("--epub-max-page-bytes"::value::more) =>
+      match value.toNat? with
+      | some size => opts { cfg with epubMaxPageBytes := size } more
+      | none => throw <| IO.userError "--epub-max-page-bytes expects a nonnegative integer"
+    | ("--epub-cover"::path::more) =>
+      opts { cfg with epubEdition.cover := some path } more
+    | ("--epub-edition"::label::more) =>
+      opts { cfg with epubEdition.label := some label } more
+    | ("--epub-rights"::rights::more) =>
+      opts { cfg with epubEdition.rights := some rights } more
+    | ("--epub-lean-version"::version::more) =>
+      opts { cfg with epubEdition.leanVersion := some version } more
+
     | ("--with-word-count"::more) =>
       match requireFilename "--with-word-count" more with
       | .ok file more' _ => opts { cfg with wordCount := some file } more'
@@ -1055,6 +1080,17 @@ where
 
       emitHtml cfg.emitHtmlSingle .single cfg text traverseHtmlSingle emitHtmlSingle
       emitHtml cfg.emitHtmlMulti .multi cfg text traverseHtmlMulti emitHtmlMulti
+
+      if cfg.emitEpub then
+        let output := cfg.destination / "book.epub"
+        if cfg.verbose then
+          IO.println s!"Saving {output}"
+
+        let (part, state) ← traverseHtmlSingle cfg text
+        let remotes ← updateRemotes false cfg.remoteConfigFile (if cfg.verbose then IO.println else fun _ => pure ())
+        (Epub.write output cfg.epubLanguage cfg.epubMaxPageBytes cfg.epubEdition
+          (cfg.extraFiles ++ cfg.extraFilesHtml) part state
+          (cfg.linkTargets state remotes)).run remotes
 
       if let some wcFile := cfg.wordCount then
         if cfg.verbose then

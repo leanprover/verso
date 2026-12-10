@@ -173,12 +173,14 @@ r#"
 
 section
 open Verso.Output Html
-private def exampleFileHtmlWrapper (descr : Html) (content : Html) : Html := html%{
-  <div class="example-file">
-    {descr}
-    {content}
-  </div>
-}
+private def exampleFileHtmlWrapper (descr : Html) (content : Html) (static : Bool) : Html :=
+  let descr := if static then html%{<p class="example-file-label">{descr}</p>} else descr
+  html%{
+    <div class="example-file">
+      {descr}
+      {content}
+    </div>
+  }
 
 private def exampleFileLines (str : String) : Html :=
   if str.isEmpty || str == "\n" then
@@ -210,8 +212,9 @@ block_extension Block.exampleLeanFile (filename : String) where
       let .str filename := data
         | reportError "Failed to deserialize filename from {data.compress} (expected a string)"
           return .empty
-      let descr := html%{<code>{filename}</code>}
-      return exampleFileHtmlWrapper descr (← blocks.mapM goB)
+      let static := (← Verso.Doc.Html.HtmlT.options).static
+      let descr := if static then html%{File: <code>{filename}</code>} else html%{<code>{filename}</code>}
+      return exampleFileHtmlWrapper descr (← blocks.mapM goB) static
 
 @[block_extension Block.exampleFile]
 def Block.exampleFile.descr : BlockDescr := withHighlighting {
@@ -268,7 +271,13 @@ def Block.exampleFile.descr : BlockDescr := withHighlighting {
           | .output f => html%{Output: <code>{f.toString}</code>}
           | .other f => html%{File: <code>{f.toString}</code>}
 
-        return exampleFileHtmlWrapper descr (exampleFileLines str)
+        let static := (← Verso.Doc.Html.HtmlT.options).static
+        let content :=
+          if static then
+            if str.isEmpty then html%{<p>Empty file</p>} else html%{<pre><code>{str}</code></pre>}
+          else exampleFileLines str
+
+        return exampleFileHtmlWrapper descr content static
 }
 
 

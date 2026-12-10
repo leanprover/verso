@@ -19,7 +19,7 @@ htmlSplit := .never
 %%%
 
 Verso's {name}`Manual` genre can be used to write reference manuals, textbooks, or other book-like documents.
-It supports generating both HTML and PDFs via LaTeX, but the PDF support is relatively immature and untested compared to the HTML support.
+It can generate HTML, EPUB, and LaTeX for PDF builds.
 
 {docstring Manual}
 
@@ -54,6 +54,36 @@ Use {name}`HtmlAssets.combine` to combine multiple assets.
 {docstring Manual.HtmlAssets.combine}
 
 :::
+
+# EPUB Output
+%%%
+tag := "manual-epub"
+%%%
+
+Pass `--with-epub` to a manual's executable to write `book.epub` in its output directory.
+For an EPUB-only build, also pass `--without-html-multi` and `--without-html-single`.
+Use `--epub-language` to set a language tag such as `en-GB` or `fr`. The default is `en`.
+
+Each top-level section starts a new chapter file.
+Verso splits large chapters at section boundaries and groups short sections.
+Use `--epub-max-page-bytes` to set the chapter file size target. The default is 256 KiB.
+Use `--epub-max-page-bytes 0` to put each chapter in one file.
+The table of contents links to chapters and their nested sections.
+Landmarks link to the title page and the start of the text.
+Use `--epub-cover` with the path to a PNG or JPEG to add a cover.
+Use `--epub-edition` and `--epub-lean-version` to show the edition and the tested Lean version on the title page.
+Use `--epub-rights` to record a license or copyright statement in the package metadata.
+
+EPUB uses its own stylesheet and omits the site's scripts, search interface, and code popups.
+Lean code keeps its syntax highlighting and remains selectable text.
+The exporter packages local images and links to text, PDF, and ZIP files from the manual's extra files.
+It ignores URL queries on local assets and reports an error for unresolved local links.
+Remote images use their alternate text.
+Diagram blocks render as SVG images that work offline.
+Math renders as MathML using the bundled KaTeX. Install Node.js to export a manual that contains math.
+The EPUB reader needs MathML support to display the equations.
+Custom extensions should emit structured HTML. The exporter writes raw HTML strings as text.
+Use `HtmlT.options` to check the `static` option when a renderer needs to work without the site's scripts or stylesheet.
 
 # Content Security Policy
 %%%
@@ -117,7 +147,8 @@ tag := "table-directive"
 The {name}`table` directive is used to implement tables.
 Tables are written as bulleted list of bulleted lists; the outer lists are rows, and the inner lists are columns; each row must contain the same number of columns.
 
-The flag `header` determines whether the first row should be considered as table data or as headers for the remaining rows.
+The flag `header` marks the first row as column headers.
+Use `caption` to give the table a short description.
 The named parameter `align`, which may be {name TableConfig.Alignment.left}`left`, {name TableConfig.Alignment.center}`center`, or {name TableConfig.Alignment.right}`right`, determines the alignment of the table with respect to the surrounding text.
 
 ::::paragraph

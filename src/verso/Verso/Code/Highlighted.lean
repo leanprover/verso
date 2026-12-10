@@ -249,6 +249,8 @@ public def HighlightHtmlM.VisibleProofStates.isVisible : HighlightHtmlM.VisibleP
   | .states xs, b, e => (b, e) ∈ xs
 
 public structure HighlightHtmlM.Options where
+  /-- Include proof-state controls and diagnostic popups in the rendered code. -/
+  interactive : Bool := true
   inlineProofStates : Bool := true
   visibleProofStates : VisibleProofStates := .none
   collapseGoals : CollapseGoals := .subsequent
@@ -605,6 +607,11 @@ public defmethod Token.toHtml (tok : Token) : HighlightHtmlM g Html := do
 
 public defmethod Highlighted.Goal.toHtml (exprHtml : expr → HighlightHtmlM g Html) (index : Nat) : Highlighted.Goal expr → HighlightHtmlM g Html
   | {name, goalPrefix, hypotheses, conclusion, ..} => do
+    let opts ← options
+    let space := Html.text (if opts.interactive then " " else " ")
+    let colon := if opts.interactive then ":" else " : "
+    let newline := if opts.interactive then Html.empty else Html.text "\n"
+
     let hypsHtml : Html ←
       if hypotheses.size = 0 then pure .empty
       else pure html%{
@@ -612,9 +619,9 @@ public defmethod Highlighted.Goal.toHtml (exprHtml : expr → HighlightHtmlM g H
           {← hypotheses.mapM fun
               | ⟨names, t, _⟩ => do pure html%{
                   <span class="hypothesis">
-                    <span class="name">{(← names.mapM (·.toHtml)).toList.intersperse html%{{" "}} }</span><span class="colon">:</span>
+                    <span class="name">{(← names.mapM (·.toHtml)).toList.intersperse space}</span><span class="colon">{colon}</span>
                     <span class="type">{← exprHtml t}</span>
-                  </span>
+                  </span>{newline}
                 }
           }
         </span>
@@ -624,8 +631,9 @@ public defmethod Highlighted.Goal.toHtml (exprHtml : expr → HighlightHtmlM g H
           <span class="prefix">{goalPrefix}</span><span class="type">{← exprHtml conclusion}</span>
         </span>
       }
-    let collapsePolicy := (← options).collapseGoals
+
     let id ← uniqueId
+    let collapsePolicy := opts.collapseGoals
     pure html%{
       <span class="goal">
         { match name with
@@ -633,14 +641,22 @@ public defmethod Highlighted.Goal.toHtml (exprHtml : expr → HighlightHtmlM g H
              {hypsHtml}
              {conclHtml}
             }
-          | some n => html%{
+          | some n =>
+            if opts.interactive then html%{
               <span class="labeled-case" {...openAttr collapsePolicy index}>
                 <label class="case-label">
                   <input type="checkbox" id={id} {...openAttr collapsePolicy index}/>
                   <span for={id} class="goal-name">{n}</span>
                 </label>
-               {hypsHtml}
-               {conclHtml}
+                {hypsHtml}
+                {conclHtml}
+              </span>
+            }
+            else html%{
+              <span class="labeled-case">
+                <span class="case-label">{s!"case {n}"}</span>{newline}
+                {hypsHtml}
+                {conclHtml}
               </span>
             }
         }
@@ -735,8 +751,11 @@ public partial defmethod Highlighted.normalize : Highlighted → Highlighted
 public partial defmethod Highlighted.toHtml : Highlighted → HighlightHtmlM g Html
   | .token t => t.toHtml
   | .text str | .unparsed str => pure html%{<span class="inter-text">{str}</span>}
-  | .span infos hl =>
-    if let some cls := spanClass infos then do
+  | .span infos hl => do
+    unless (← options).interactive do
+      return ← toHtml hl
+
+    if let some cls := spanClass infos then
       -- A span around a single token shares the token's extent, so the token's documentation
       -- and extra link targets become part of the span's hover, which shows all of the
       -- content for that extent in one place.
@@ -761,8 +780,9 @@ public partial defmethod Highlighted.toHtml : Highlighted → HighlightHtmlM g H
       panic! "No highlights!"
       --toHtml hl
   | .tactics info startPos endPos hl => do
-    if (← options).inlineProofStates then
-      let visibleStates := (← options).visibleProofStates
+    let opts ← options
+    if opts.interactive && opts.inlineProofStates then
+      let visibleStates := opts.visibleProofStates
       let checkedAttr :=
         if visibleStates.isVisible startPos endPos then #[("checked", "checked")] else #[]
       let id ← uniqueId (base := s!"tactic-state-{hash info}-{startPos}-{endPos}")
@@ -781,6 +801,9 @@ public partial defmethod Highlighted.toHtml : Highlighted → HighlightHtmlM g H
     else
       toHtml hl
   | .point s info => do
+    unless (← options).interactive do
+      return .empty
+
     let info ← info.toHtml [] 10 toHtml
     return html%{
       <span class={"verso-message " ++ s.«class»}>{info}</span>
@@ -804,11 +827,33 @@ public defmethod Highlighted.Message.toHtml (message : Highlighted.Message) (exp
   let contents ← message.contents.toHtml expandTraces maxTraceDepth (·.toHtml)
   return html%{<span class={s!"verso-message"}>{contents}</span>}
 
+private partial def containsGoal : Highlighted.MessageContents expr → Bool
+  | .goal _ => true
+  | .append messages => messages.any containsGoal
+  | .trace _ message children _ => containsGoal message || children.any containsGoal
+  | _ => false
+
+/-- Renders a message block. Static output places a visible label above the message. -/
 public defmethod Highlighted.Message.blockHtml (message : Highlighted.Message) (summarize : Bool) (expandTraces : List Lean.Name := []) (maxTraceDepth : Nat := 10) : HighlightHtmlM g Html := do
-  let wrap html :=
-    if summarize then html%{<details class={s!"lean-output {message.severity.class}"}><summary>Expand...</summary><pre class="hl lean">{html}</pre></details>}
-    else html%{<pre class={s!"hl lean lean-output {message.severity.class}"}>{html}</pre>}
-  wrap <$> message.toHtml expandTraces (maxTraceDepth := maxTraceDepth)
+  let body ← message.toHtml expandTraces (maxTraceDepth := maxTraceDepth)
+  let cls := s!"lean-output {message.severity.class}"
+
+  if !(← options).interactive then
+    let label := match message.severity with
+      | .error => "Lean error"
+      | .warning => "Lean warning"
+      | .info => if containsGoal message.contents then "Lean goals" else "Lean output"
+
+    return html%{
+      <div class={cls}>
+        <p class="lean-output-label">{label}</p>
+        <pre class="hl lean">{body}</pre>
+      </div>
+    }
+  else if summarize then
+    return html%{<details class={cls}><summary>Expand...</summary><pre class="hl lean">{body}</pre></details>}
+  else
+    return html%{<pre class={"hl lean " ++ cls}>{body}</pre>}
 
 
 /--
