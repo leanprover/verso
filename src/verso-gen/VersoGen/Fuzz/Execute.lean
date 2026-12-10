@@ -1030,17 +1030,19 @@ interactive diagnostics that the oracle checked, which come after the fault's LS
 reuse fault is injected.
 
 {name}`text` is the text after the LSP edit, {name}`prev` are the diagnostics before it, and
-{name}`editPos` is the first position that it changed. The rule is the one for an edit sequence of
-more than one LSP edit, for the reason that {name}`requiredReusedBlocks` gives. With the reuse
-fault, the fuzzer sends the fault's LSP edits before it reads the diagnostics.
+{name}`editPos` is the first position that it changed. The rule for top-level blocks is the one for an edit sequence of more than one
+LSP edit, for the reason that {name}`requiredReusedBlocks` gives. The rule for the children of
+lists, description lists and block quotes is the one that {name}`reuseViolation?` gives for one LSP
+edit of a longer sequence. With the reuse fault, the fuzzer sends the fault's LSP edits and waits
+for the diagnostics after them before it checks.
 -/
 def ExecState.checkLspEdit (s : ExecState) (doc : OpenDoc) (text : String)
     (prev : Array TextDiagnostic) (editPos : String.Pos.Raw) (sequence edit count : Nat) :
     ExceptT Failure IO (Array RenderedDiagnostic) := do
   if let some .reuse := s.cfg.injectedFault then s.sendReuseFault doc text prev editPos false
   let state ← s.diagnostics doc
-  let violation? :=
-    reuseViolation? text (blockOutlines prev) editPos false prev (state.map (·.diagnostic))
+  let violation? := reuseViolation? text (blockOutlines prev) editPos false prev
+    (state.map (·.diagnostic)) (lspEdit := true)
   if let some v := violation? then
     throwThe Failure (.reuse sequence s!"after LSP edit {edit} of {count}: {v}")
   return state
@@ -1299,14 +1301,20 @@ sequence. The diagnostics before the sequence are {name}`prev`, and the interact
 after it {name}`rendered`. The cold elaboration of the text after the sequence is {name}`cold`, and
 the sequence's last LSP edit is {name}`timed?` when the sequence has LSP edits. {name}`early?` are
 the responses to the requests sent right after the last LSP edit, when the fuzz run sent them.
+
+{name}`waited` is true when the sequence has more than one LSP edit and the fuzzer waited for the
+diagnostics after each of them. When the sequence has more than one LSP edit and the fuzzer didn't
+wait between them, {name}`states` are the top-level blocks of each of its states. They go from the
+state before the sequence to the state after it, and otherwise there are none.
 -/
 def ExecState.applyOracles (s : ExecState) (doc : OpenDoc) (text : String)
     (prev : Array TextDiagnostic) (rendered : Array RenderedDiagnostic) (editPos : String.Pos.Raw)
-    (surfaceDoc : Part NodeId) (sequence : Nat) (edits : Array Lsp.TextEdit)
-    (cold : ColdElaboration) (timed? : Option TimedEdit) (early? : Option (Requests Json)) :
-    ExceptT Failure IO Unit := do
+    (surfaceDoc : Part NodeId) (sequence : Nat) (edits : Array Lsp.TextEdit) (waited : Bool)
+    (states : Array (Array Syntax)) (cold : ColdElaboration) (timed? : Option TimedEdit)
+    (early? : Option (Requests Json)) : ExceptT Failure IO Unit := do
   let diags := rendered.map (·.diagnostic)
   let violation? := reuseViolation? text (blockOutlines prev) editPos (edits.size == 1) prev diags
+    (waited := waited) (states := states)
   if let some v := violation? then throwThe Failure (.reuse sequence v)
   s.checkLanguageServer doc text surfaceDoc sequence
   let settled ← s.compareWithCold doc rendered text sequence edits true
@@ -1332,8 +1340,10 @@ the text and the diagnostics after the sequence. The surface document before the
 {name}`before`, and {name}`surfaceDoc` after it.
 
 When the fuzzer waits for the diagnostics between LSP edits, the reuse oracle checks the last LSP
-edit on its own too, as {name}`ExecState.sendEdits` checks the ones before it. A sequence of one LSP
-edit is left to the check of the whole sequence, whose rule for it is stricter.
+edit on its own too, as {name}`ExecState.sendEdits` checks the ones before it, and it requires
+children at the sequence's end as it does after a sequence of one LSP edit. A sequence of one LSP
+edit is left to the check of the whole sequence, whose rule for it is stricter. With any other
+delay, the reuse oracle requires the children of {lit}`requiredAcrossStates` at the sequence's end.
 -/
 def ExecState.sendSequence (s : ExecState) (doc : OpenDoc) (text : String)
     (prev : Array TextDiagnostic) (edits : Array Lsp.TextEdit) (split : SplitStrategy)
@@ -1356,9 +1366,18 @@ def ExecState.sendSequence (s : ExecState) (doc : OpenDoc) (text : String)
   let early? ← early?.mapM fun requests => do
     s.record (.awaitingEarly sequence)
     s.guard s.inc (awaitResponses requests responses)
+  let waited := edits.size > 1 && lastEdit?.isSome
   if let some (lastPrev, lastEditPos) := lastEdit? then
     if edits.size > 1 then
       discard <| s.checkLspEdit doc after lastPrev lastEditPos sequence edits.size edits.size
+  -- Each state is parsed from the first top-level block on, after the document's header.
+  let states ← match edits.size > 1 && !waited, (blockOutlines prev)[0]? with
+    | true, some first =>
+      let (_, texts) := edits.foldl (init := (text, #[text])) fun (current, ts) e =>
+        let next := applyTextEdit current e
+        (next, ts.push next)
+      texts.mapM (parseTopLevelBlocks · first.startPos)
+    | _, _ => pure #[]
   if let some .reuse := s.cfg.injectedFault then
     s.sendReuseFault doc after prev editPos (edits.size == 1)
   let rendered ← s.diagnostics doc
@@ -1366,7 +1385,8 @@ def ExecState.sendSequence (s : ExecState) (doc : OpenDoc) (text : String)
   let (timed?, cold) ← match last? with
     | some (timed, cold) => pure (some timed, cold)
     | none => pure (none, ← s.startCold doc.uri after)
-  s.applyOracles doc after prev rendered editPos surfaceDoc sequence edits cold timed? early?
+  s.applyOracles doc after prev rendered editPos surfaceDoc sequence edits waited states cold timed?
+    early?
   return (after, rendered.map (·.diagnostic))
 
 /-- Opens the base document in the re-elaborating server and waits for its diagnostics. -/

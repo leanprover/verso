@@ -78,19 +78,43 @@ meta def roleNodeCounts (input : String) : CommandElabM String := do
       s!"{label}: reported {count reported}, in final states {count final}"
   return String.intercalate "\n" lines
 
+/-- A {lit}`#docs` document of the manual genre with the given blocks. -/
+meta def manualDocs (blocks : String) : String :=
+  s!"open Verso.Genre.Manual.InlineLean\n\n\
+    #docs (Verso.Genre.Manual) leanDoc \"Lean\" :=\n:::::::\n{blocks}:::::::\n"
+
+/-
+An info node in a top-level block of a `#docs` document, in a list item, in a nested list item, in a
+quote, in a directive and in a quote in a list item in a directive is in two of the reported info
+trees: in the one of the snapshot of the innermost child that contains it, and in the one of the
+document's command.
+-/
+/--
+info: paragraph: reported 2, in final states 1
+item: reported 2, in final states 1
+nested item: reported 2, in final states 1
+quote: reported 2, in final states 1
+directive: reported 2, in final states 1
+quote in an item in a directive: reported 2, in final states 1
+-/
+#test_msgs in
+run_cmd do
+  logInfo (← roleNodeCounts (manualDocs (String.join (roleBlocks.map (·.2)))))
+
 /-- A {lit}`#doc` document of the manual genre with the given blocks. -/
 meta def manualDoc (blocks : String) : String :=
   s!"open Verso.Genre.Manual.InlineLean\n\n#doc (Verso.Genre.Manual) \"Lean\" =>\n\n{blocks}"
 
 /-
 In a `#doc` document, an info node in a top-level block that isn't the document's last block is in
-one of the reported info trees, the one of the block's command.
+one of the reported info trees, the one of the block's command. An info node in a child of a list or
+a quote is in two of them, as in a `#docs` document.
 -/
 /--
 info: paragraph: reported 1, in final states 1
-item: reported 1, in final states 1
-nested item: reported 1, in final states 1
-quote: reported 1, in final states 1
+item: reported 2, in final states 1
+nested item: reported 2, in final states 1
+quote: reported 2, in final states 1
 directive: reported 1, in final states 1
 quote in an item in a directive: reported 1, in final states 1
 -/
@@ -193,7 +217,7 @@ The entries are those of {name}`Verso.Doc.Elab.Incremental.CommandChildSnapshot.
 meta def lazyEntriesAndProofInfo (st : IncrementalState) : IO String := do
   waitForAll (toSnapshotTree st.initialSnap)
   let some parent := DocsCommandSnapshots.docsParent st | return "no #docs command"
-  let children := parent.children.map (·.get)
+  let children := parent.children.map (·.task.get)
   let entries := children.map fun c => c.lazyAssignment.toList.length
   let inChildren := children.map fun c => (c.info.get.infoTree?.map trueIntroNodes).getD 0
   let final := (finalInfoTrees st.initialSnap).foldl (· + trueIntroNodes ·) 0
@@ -230,3 +254,54 @@ info: entries: #[0, 1, 0, 1, 0], nodes in children: #[0, 2, 0, 2, 0], nodes in t
 run_cmd do
   logInfo (← lazyEntriesAndProofInfo (← elabInput (docsWithParagraphs
     ["Theorem 1.", "Fail.", "Theorem 3."]) none))
+
+/--
+Elaborates the theorem {lit}`theoremN : True := True.intro`, in which {lit}`N` is the role's
+position, and elaborates to an empty inline.
+
+With {option}`Elab.async`, the theorem's proof is elaborated asynchronously, and its info tree fills
+a hole of the info state's {name}`InfoState.lazyAssignment`.
+-/
+@[role]
+public meta def asyncTheorem : Verso.Doc.Elab.RoleExpanderOf Unit
+  | (), _ => do
+    elabAsyncTheorem (.mkSimple s!"theorem{((← getRef).getPos?.getD 0).byteIdx}")
+    ``(Verso.Doc.Inline.concat #[])
+
+/--
+The number of entries of the asynchronous info trees of each item of the list that is the first
+block of the first {lit}`#docs` command of {name}`st`, and the number of term info nodes for
+{name}`True.intro` in the info trees that the snapshots report and in the command's final info tree.
+
+The entries are those of {name}`Verso.Doc.Elab.Incremental.BlockChildSnapshot.lazyAssignment`.
+-/
+meta def listLazyEntriesAndProofInfo (st : IncrementalState) : IO String := do
+  waitForAll (toSnapshotTree st.initialSnap)
+  let some parent := DocsCommandSnapshots.docsParent st | return "no #docs command"
+  -- The first child starts the document, and the list is the second.
+  let some inner := parent.children[1]?.bind (·.inner) | return "the list has no children"
+  let some list := inner.task.get.toTyped? Verso.Doc.Elab.Incremental.BlockChildrenSnapshot
+    | return "the list has no children"
+  let children := list.children.map (·.task.get)
+  let entries := children.map fun c => c.lazyAssignment.toList.length
+  let reported := (← reportedInfoTrees st).foldl (· + trueIntroNodes ·) 0
+  let final := (finalInfoTrees st.initialSnap).foldl (· + trueIntroNodes ·) 0
+  return s!"entries: {entries}, nodes in reported info trees: {reported}, \
+    nodes in the command: {final}"
+
+/-
+After an edit to the middle one of three items of a list in a `#docs` command that each elaborate a
+theorem asynchronously, each item's snapshot has the entries of its own asynchronous info trees. The
+info of every proof is in the reported info trees twice, once in the snapshot of the paragraph that
+contains it and once in the command's, and in the command's final info tree once.
+-/
+/--
+info: entries: #[1, 1, 1], nodes in reported info trees: 12, nodes in the command: 6
+-/
+#test_msgs in
+run_cmd do
+  let list (middle : String) := "open Verso.Tests.Incremental.InfoTrees\n\n" ++ docsWithParagraphs
+    [s!"* One \{asyncTheorem}[].\n\n* {middle} \{asyncTheorem}[].\n\n* Three \{asyncTheorem}[]."]
+  let old ← elabInput (list "Two") none
+  let new ← elabInput (list "Owt") (some old)
+  logInfo (← listLazyEntriesAndProofInfo new)

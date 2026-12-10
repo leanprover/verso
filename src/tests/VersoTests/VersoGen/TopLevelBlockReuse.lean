@@ -19,7 +19,8 @@ Tests of the language server's reuse of top-level blocks whose command changes, 
 through which a top-level block's command reports the block. The last block of a {lit}`#doc`
 document is a Lean command of another kind than the blocks before it, so adding or removing a block
 at the end of a document changes the command of the block before it. The semantic tokens of a reused
-block's embedded Lean code are tested too, in {lit}`#doc` and {lit}`#docs` documents.
+block's embedded Lean code are tested too, in {lit}`#doc` and {lit}`#docs` documents and in reused
+children of lists, description lists and block quotes.
 
 A failure means that a block that could be reused was elaborated again, that a message is on the
 wrong snapshot, or that the document's diagnostics or semantic tokens differ from those of a cold
@@ -225,7 +226,8 @@ def messagesOnTheirSnapshots : Test := do
   -- of its messages.
   let isNode (line : String.Slice) := line.contains "[Elab.snapshotTree]"
   let messagesOf (desc : String) :=
-    tree.split '\n' |>.dropWhile (fun l => !(isNode l && l.contains s!"✅️ {desc}⟨")) |>.drop 1
+    let isOf (l : String.Slice) := l.contains s!"✅️ {desc}⟨" || l.contains s!"✅️ {desc}<"
+    tree.split '\n' |>.dropWhile (fun l => !(isNode l && isOf l)) |>.drop 1
       |>.takeWhile (!isNode ·)
   assertTrue ((messagesOf "block").any (·.contains "[Elab.Verso.blocks]"))
     s!"the block's snapshot lacks its trace record:\n{tree}"
@@ -253,15 +255,38 @@ def LspDocument.coldTokens (s : LspDocument) : ClientM (Array SemanticToken) := 
 def leanBlock : String := "```lean\ntheorem trees_grow : 1 + 0 = 1 := by\n  simp\n```\n"
 
 /--
-Checks a session in which the edit {name}`edit` is made after {name}`leanBlock` in the document
-{name}`text`. The block keeps its trace record's time, and the document's semantic tokens equal
-those of a cold elaboration, including the keyword token of {lit}`theorem`.
+The elaboration time of the trace record of the innermost child of a list, a description list or a
+block quote that starts with the first occurrence of {name}`childStart`. The test fails if no trace
+record describes such a child.
+
+A list's first item starts where the list starts, and the item has the smaller block size.
 -/
-def checkReusedTokens (name text : String) (edit : LspDocument → ClientM Unit) : TestM Unit := do
+def LspDocument.childTime (s : LspDocument) (diags : Array TextDiagnostic) (childStart : String) :
+    ClientM String := do
+  let pos := posOf (← s.text.get) childStart
+  let records := diags.filterMap fun d => do
+    let trace ← blockElabOutline? d.text
+    guard trace.nested
+    let child ← trace.blocks.find? (·.startPos == pos)
+    return (child.size, trace.elaborated)
+  let some (_, time) := (records.qsort (·.1 < ·.1))[0]?
+    | throw <| .userError s!"no trace record for the child at {childStart.quote}"
+  return time
+
+/--
+Checks a session in which the edit {name}`edit` is made after the Lean code block in the document
+{name}`text`. The trace record read by {name}`time` keeps its time, and the document's semantic
+tokens equal those of a cold elaboration, including the keyword token of {lit}`theorem`.
+
+By default, {name}`time` reads the record of the top-level block {name}`leanBlock`.
+-/
+def checkReusedTokens (name text : String) (edit : LspDocument → ClientM Unit)
+    (time : LspDocument → Array TextDiagnostic → ClientM String := (·.time · leanBlock)) :
+    TestM Unit := do
   let (before, after, tokens, cold, keyword) ← withLspDocument name text fun s => do
-    let before ← s.time (← s.doc.diagnostics) leanBlock
+    let before ← time s (← s.doc.diagnostics)
     edit s
-    let after ← s.time (← s.doc.diagnostics) leanBlock
+    let after ← time s (← s.doc.diagnostics)
     let tokens ← s.tokens
     let fileMap := FileMap.ofString (← s.text.get)
     let keyword := fileMap.utf8PosToLspPos (posOf (← s.text.get) "theorem")
@@ -296,3 +321,45 @@ def embeddedLeanTokensReused : Test := do
     checkReusedTokens "tokens-docs" text fun s => do
       let start := posOf (← s.text.get) "taller"
       s.replace start (start + "taller") "higher"
+
+/-- Replaces the first occurrence of {lit}`fall` with {lit}`autumn`. -/
+def autumn (s : LspDocument) : ClientM Unit := do
+  let start := posOf (← s.text.get) "fall"
+  s.replace start (start + "fall") "autumn"
+
+/--
+The embedded Lean code of a reused child of a list, a description list or a block quote has the
+semantic tokens of a cold elaboration, also in a block with a parse error. In each case, a paragraph
+after the child with the Lean code block is edited.
+-/
+@[test]
+def embeddedLeanTokensReusedInChildren : Test := do
+  if ← skipped then return
+  let doc (blocks : String) := manualPreamble ++ "#doc (Manual) \"Embedded Lean\" =>\n\n" ++ blocks
+  let item := (·.childTime · "* Trees grow")
+  result "list item" do
+    let text := doc "* Trees grow:\n\n  ```lean\n  theorem trees_grow : 1 + 0 = 1 := by\n    simp\n  \
+      ```\n\n* Leaves change color in the fall.\n"
+    checkReusedTokens "tokens-item" text autumn item
+  result "list item at depth two" do
+    let text := doc "* Forests:\n\n  * Trees grow:\n\n    ```lean\n    \
+      theorem trees_grow : 1 + 0 = 1 := by\n      simp\n    ```\n\n  \
+      * Leaves change color in the fall.\n"
+    checkReusedTokens "tokens-item-depth-two" text autumn item
+  result "description list item" do
+    let text := doc ": Trees\n\n  ```lean\n  theorem trees_grow : 1 + 0 = 1 := by\n    simp\n  \
+      ```\n\n: Leaves\n\n  They change color in the fall.\n"
+    checkReusedTokens "tokens-description" text autumn (·.childTime · ": Trees")
+  -- The role without contents at the end of the last item is a parse error.
+  result "list item with a parse error after it" do
+    let text := doc "* Trees grow:\n\n  ```lean\n  theorem trees_grow : 1 + 0 = 1 := by\n    simp\n  \
+      ```\n\n* Leaves change color in the fall {index}\n"
+    checkReusedTokens "tokens-recovered" text autumn item
+  result "block quote" do
+    let text := doc "> ```lean\n  theorem trees_grow : 1 + 0 = 1 := by\n    simp\n  ```\n\n  \
+      Leaves change color in the fall.\n"
+    checkReusedTokens "tokens-block-quote" text autumn (·.childTime · "```lean")
+  result "list item in a block quote" do
+    let text := doc "> * Trees grow:\n\n    ```lean\n    theorem trees_grow : 1 + 0 = 1 := by\n      \
+      simp\n    ```\n\n  * Leaves change color in the fall.\n"
+    checkReusedTokens "tokens-item-in-block-quote" text autumn item

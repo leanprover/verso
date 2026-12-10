@@ -1,0 +1,118 @@
+{"version": 1,
+ "uri": "file:///src/tests/interactive/test-cases/recovered_reuse.lean",
+ "isIncremental": false,
+ "diagnostics":
+ [{"source": "Lean 4",
+   "severity": 3,
+   "range":
+   {"start": {"line": 34, "character": 20},
+    "end": {"line": 34, "character": 28}},
+   "message": "Elaborated while the meetings were on: Tuesday",
+   "fullRange":
+   {"start": {"line": 34, "character": 20},
+    "end": {"line": 34, "character": 28}}},
+  {"source": "Lean 4",
+   "severity": 3,
+   "range":
+   {"start": {"line": 36, "character": 21},
+    "end": {"line": 36, "character": 29}},
+   "message": "Elaborated while the meetings were on: Tuesday",
+   "fullRange":
+   {"start": {"line": 36, "character": 21},
+    "end": {"line": 36, "character": 29}}},
+  {"source": "Lean 4",
+   "severity": 3,
+   "range":
+   {"start": {"line": 38, "character": 20},
+    "end": {"line": 38, "character": 28}},
+   "message": "Elaborated while the meetings were on: Tuesday",
+   "fullRange":
+   {"start": {"line": 38, "character": 20},
+    "end": {"line": 38, "character": 28}}},
+  {"source": "Lean 4",
+   "severity": 3,
+   "range":
+   {"start": {"line": 41, "character": 19},
+    "end": {"line": 41, "character": 27}},
+   "message": "Elaborated while the meetings were on: Tuesday",
+   "fullRange":
+   {"start": {"line": 41, "character": 19},
+    "end": {"line": 41, "character": 27}}},
+  {"source": "Lean 4",
+   "severity": 1,
+   "range":
+   {"start": {"line": 41, "character": 39},
+    "end": {"line": 41, "character": 45}},
+   "message":
+   "unexpected syntax\n  failed to pretty print term (use 'set_option pp.rawOnError true' for raw representation)",
+   "fullRange":
+   {"start": {"line": 41, "character": 39},
+    "end": {"line": 41, "character": 45}}},
+  {"source": "Lean 4",
+   "severity": 1,
+   "range":
+   {"start": {"line": 43, "character": 0}, "end": {"line": 43, "character": 0}},
+   "message":
+   "unexpected newline; expected '![', '$$', '$', '*', '[', '[^', '_', '`' or '{'",
+   "fullRange":
+   {"start": {"line": 43, "character": 0},
+    "end": {"line": 43, "character": 0}}}]}
+{"version": 2,
+ "uri": "file:///src/tests/interactive/test-cases/recovered_reuse.lean",
+ "isIncremental": false,
+ "diagnostics":
+ [{"source": "Lean 4",
+   "severity": 3,
+   "range":
+   {"start": {"line": 34, "character": 20},
+    "end": {"line": 34, "character": 28}},
+   "message": "Elaborated while the meetings were on: Tuesday",
+   "fullRange":
+   {"start": {"line": 34, "character": 20},
+    "end": {"line": 34, "character": 28}}},
+  {"source": "Lean 4",
+   "severity": 3,
+   "range":
+   {"start": {"line": 36, "character": 21},
+    "end": {"line": 36, "character": 29}},
+   "message": "Elaborated while the meetings were on: Tuesday",
+   "fullRange":
+   {"start": {"line": 36, "character": 21},
+    "end": {"line": 36, "character": 29}}},
+  {"source": "Lean 4",
+   "severity": 3,
+   "range":
+   {"start": {"line": 38, "character": 20},
+    "end": {"line": 38, "character": 28}},
+   "message": "Elaborated while the meetings were on: Fridays",
+   "fullRange":
+   {"start": {"line": 38, "character": 20},
+    "end": {"line": 38, "character": 28}}},
+  {"source": "Lean 4",
+   "severity": 3,
+   "range":
+   {"start": {"line": 41, "character": 19},
+    "end": {"line": 41, "character": 27}},
+   "message": "Elaborated while the meetings were on: Fridays",
+   "fullRange":
+   {"start": {"line": 41, "character": 19},
+    "end": {"line": 41, "character": 27}}},
+  {"source": "Lean 4",
+   "severity": 1,
+   "range":
+   {"start": {"line": 41, "character": 39},
+    "end": {"line": 41, "character": 45}},
+   "message":
+   "unexpected syntax\n  failed to pretty print term (use 'set_option pp.rawOnError true' for raw representation)",
+   "fullRange":
+   {"start": {"line": 41, "character": 39},
+    "end": {"line": 41, "character": 45}}},
+  {"source": "Lean 4",
+   "severity": 1,
+   "range":
+   {"start": {"line": 43, "character": 0}, "end": {"line": 43, "character": 0}},
+   "message":
+   "unexpected newline; expected '![', '$$', '$', '*', '[', '[^', '_', '`' or '{'",
+   "fullRange":
+   {"start": {"line": 43, "character": 0},
+    "end": {"line": 43, "character": 0}}}]}

@@ -11,10 +11,12 @@ set_option doc.verso true
 
 /-!
 A measure of how much of a Verso document the language server reuses after an edit, for the language
-server tests and the benchmarks. It reads the _trace records_ of the trace class
-`Elab.Verso.blocks`, one for each top-level block that Verso elaborates, with the time of the
-elaboration and the block's outline. It also reads the {lit}`reuse stopped` messages of
-{option}`trace.Elab.reuse`, and computes the reused size and the reusable size.
+server tests and the benchmarks. It reads the _trace records_
+({name}`Verso.Doc.Concrete.BlockElabOutline`) of the trace class `Elab.Verso.blocks`, which give the
+time at which a top-level block, or a child of a list, a description list, a block quote, or an item
+of a list or a description list, was elaborated and the outline of its syntax. It also reads the
+{lit}`reuse stopped` messages of {option}`trace.Elab.reuse`, and computes the reused size and the
+reusable size.
 
 The block size of a block syntax node is the number of block syntax nodes in its syntax, including
 itself. List items and description list items count as blocks. Reuse is prefix-based at every
@@ -50,11 +52,19 @@ public def stripElaborationTime (msg : String) : String :=
   | none => msg
 
 /--
-The outlines of the outermost block syntax nodes that an `Elab.Verso.blocks` trace message reports,
-or none for any other message.
+The outlines of the outermost block syntax nodes reported for a top-level block by an
+`Elab.Verso.blocks` trace message, or an empty array for any other message.
 -/
 public def parseBlocksTrace (msg : String) : Array BlockOutline :=
-  (blockElabOutline? msg).map (·.blocks) |>.getD #[]
+  (blockElabOutline? msg).filter (!·.nested) |>.map (·.blocks) |>.getD #[]
+
+/--
+The outline reported by an `Elab.Verso.blocks` trace message for a child of a list, a description
+list, a block quote, or an item of a list or a description list, in an array, or an empty array for
+any other message.
+-/
+public def parseBlockChildTrace (msg : String) : Array BlockOutline :=
+  (blockElabOutline? msg).filter (·.nested) |>.map (·.blocks) |>.getD #[]
 
 /-- The total size of block syntax nodes. -/
 public def totalSize (blocks : Array BlockOutline) : Nat := blocks.foldl (· + ·.size) 0
