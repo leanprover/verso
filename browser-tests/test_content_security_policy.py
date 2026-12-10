@@ -51,8 +51,8 @@ class TestContentSecurityPolicy:
             loaded_page, content_security_policy_violations
         )
 
-    # The find page's inline script holds the cross-reference data, so a redirect to a permalink
-    # target shows that the script ran.
+    # The find page's inline script loads the cross-reference data from xref.json, so a redirect to
+    # a permalink target shows that the script ran.
     def test_find_page_redirects(self, server: str, page: Page):
         page.goto(server + find_page_path())
         page.wait_for_url(lambda url: "/find/" not in url)
