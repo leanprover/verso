@@ -316,6 +316,18 @@ instance : FromJson Page.Block := inferInstanceAs (FromJson Blog.BlockExt)
 instance : FromJson Page.Inline := inferInstanceAs (FromJson Blog.InlineExt)
 
 
+/-- A post's featured image. -/
+structure Post.FeaturedImage where
+  /-- The image's address, which is emitted verbatim as the `src` attribute. -/
+  src : String
+  /--
+  Alternative text for the image. This is used as the `alt` attribute.
+
+  An empty `alt` attribute marks the image as purely decorative, so it is skipped by screen readers.
+  -/
+  alt : String
+deriving Repr
+
 /-- The metadata used for blog posts -/
 structure Post.Meta where
   /-- The post's date. By default, this is used in the URL as well as included in the content. -/
@@ -324,8 +336,8 @@ structure Post.Meta where
   authors : List String
   /-- Subtitle of the post -/
   subtitle: Option String := none
-  /-- Path to the featured image of the post -/
-  featuredImage: Option String := none
+  /-- The featured image of the post -/
+  featuredImage : Option Post.FeaturedImage := none
   /-- The categories in which to include the post -/
   categories : List Post.Category := []
   /-- If `true`, the post is not rendered by default -/

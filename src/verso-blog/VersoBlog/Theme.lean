@@ -296,6 +296,12 @@ def page : Template := do
     </article>
   }
 
+/-- Renders a post's featured image, if it has one. -/
+private def featuredImage (md : Post.Meta) : Html :=
+  match md.featuredImage with
+  | some img => html%{<div class="featured-image"><img src={img.src} alt={img.alt}/></div>}
+  | none => Html.empty
+
 def post : Template := do
   let catAddr ← do
     if let some p := (← param? "path") then
@@ -313,6 +319,7 @@ def post : Template := do
           <div class="date">
             {md.date.toIso8601String}
           </div>
+          {featuredImage md}
           { match md.subtitle with
             | some subtitle => html%{<div class="subtitle">{subtitle}</div>}
             | none => Html.empty
@@ -362,10 +369,7 @@ def archiveEntry : Template := do
             <div class="date">
               {md.date.toIso8601String}
             </div>
-            { match md.featuredImage with
-              | some imgpath => html%{<div class="featured-image"><img src={imgpath}/></div>}
-              | none => Html.empty
-            }
+            {featuredImage md}
             { match md.subtitle with
               | some subtitle => html%{<div class="subtitle">{subtitle}</div>}
               | none => Html.empty

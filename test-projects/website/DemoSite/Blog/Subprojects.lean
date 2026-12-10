@@ -23,7 +23,7 @@ set_option pp.rawOnError true
 %%%
 authors := ["Fictional Author", "Another Fictional Author"]
 date := {year := 2024, month := 3, day := 5}
-featuredImage := "static/A.svg"
+featuredImage := some { src := "static/A.svg", alt := "" }
 categories := [examples, other]
 %%%
 
