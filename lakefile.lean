@@ -159,7 +159,7 @@ lean_lib VersoGen where
 target generatedDocumentImports : Unit := do
   let mut job := Job.nil
   -- The libraries and modules that generated documents import
-  for name in #[`VersoGen.Genre.Test, `VersoManual] do
+  for name in #[`VersoGen.Genre.Test, `VersoGen.Fuzz.ValueDigest, `VersoManual] do
     if let some lib ← findLeanLib? name then
       job := job.mix (← lib.shared.fetch)
     else if let some mod ← findModule? name then
@@ -183,6 +183,15 @@ lean_exe «verso-internal-reuse-bench» where
 lean_exe «verso-internal-edit-scripts» where
   srcDir := "bench/reuse"
   root := `EditScripts
+  -- What generated documents import, so that the language servers' file workers find it built
+  needs := #[generatedDocumentImports]
+
+-- The fuzzer, which replays generated edit scripts in the language server and checks the server's
+-- reuse and its results against cold elaborations. It runs from the repository root. See the
+-- README in `src/verso-fuzz` for more details.
+lean_exe «verso-internal-fuzz» where
+  srcDir := "src/verso-fuzz"
+  root := `FuzzMain
   -- What generated documents import, so that the language servers' file workers find it built
   needs := #[generatedDocumentImports]
 

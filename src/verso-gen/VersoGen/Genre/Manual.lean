@@ -63,6 +63,54 @@ def leanCommands (lines : Array String) : Array LeanCommand := Id.run do
   return out
 
 /--
+The declaration, the statement and the text after {lit}`by` of the first line of a generated theorem
+or example, or {name}`none` for a line of another form.
+-/
+def proofHeader? (line : String) : Option (String × String × String) :=
+  match line.splitOn " : " with
+  | [decl, rest] =>
+    match rest.splitOn " := by" with
+    | [statement, afterBy] => some (decl, statement, afterBy)
+    | _ => none
+  | _ => none
+
+/--
+The proof state sites of a generated theorem or example whose lines are {name}`cmdLines`, starting
+at line {name}`start` of the code.
+
+A theorem has a site at the end of its first line and at the start and end of each tactic. An
+example has a site after {lit}`by` and at the start and end of its tactic. Before the closing
+tactic, the proof state has one goal, the statement, and after it the proof state has no goals.
+Other commands have no sites, and neither do theorems and examples whose lines differ from those
+made by the generator.
+-/
+def commandProofStates (start : Nat) (cmdLines : Array String) : Array ProofStateSite := Id.run do
+  let some first := cmdLines[0]? | return #[]
+  let some (decl, statement, afterBy) := proofHeader? first | return #[]
+  -- The proof state before the closing tactic
+  let goal := #["⊢ " ++ statement]
+  let closes (tactic : String) := closingTactics.contains tactic
+  if decl.startsWith "theorem " && afterBy.isEmpty then
+    let tactics := cmdLines.extract 1
+    let some last := tactics.back? | return #[]
+    unless tactics.pop.all (·.startsWith "  sleep ") && last.startsWith "  " &&
+        closes (last.drop 2).copy do
+      return #[]
+    let mut sites := #[{ line := start, pos := first.rawEndPos, goals := goal }]
+    for (tactic, i) in tactics.zipIdx do
+      let after := if i + 1 == tactics.size then #[] else goal
+      sites := sites ++ #[{ line := start + 1 + i, pos := ⟨2⟩, goals := goal },
+        { line := start + 1 + i, pos := tactic.rawEndPos, goals := after }]
+    return sites
+  else if decl == "example" && cmdLines.size == 1 && afterBy.startsWith " " &&
+      closes (afterBy.drop 1).copy then
+    let byEnd : String.Pos.Raw := ⟨first.utf8ByteSize - afterBy.utf8ByteSize⟩
+    return #[{ line := start, pos := byEnd, goals := goal },
+      { line := start, pos := byEnd.increaseBy 1, goals := goal },
+      { line := start, pos := first.rawEndPos, goals := #[] }]
+  else return #[]
+
+/--
 Contents that are Lean commands separated by blank lines: definitions, examples and theorems. Each
 theorem's proof sleeps for {name}`Params.proofWeight` milliseconds. Commands may be added or
 removed, and proof steps may change.
@@ -80,9 +128,15 @@ def leanContent : CodeBlockContent where
         if h : 0 < cmds.size then
           let ⟨i, _, hi⟩ ← Gen.chooseNatLt 0 cmds.size h
           let s := cmds[i].start
-          return some { label := "add command", start := s, count := 0, lines := cmd ++ #[""] }
+          return some {
+            label := "add command", start := s, count := 0,
+            lines := (cmd ++ #[""]).map Unidentified.Line.mk
+          }
         else
-          return some { label := "add command", start := lines.size, count := 0, lines := cmd },
+          return some {
+            label := "add command", start := lines.size, count := 0,
+            lines := cmd.map Unidentified.Line.mk
+          },
       do
         if h : 1 < cmds.size then
           let ⟨i, _, hi⟩ ← Gen.chooseNatLt 0 cmds.size (by grind)
@@ -104,8 +158,10 @@ def leanContent : CodeBlockContent where
           let others := closingTactics.filter (·.toSlice != current)
           if h : 0 < others.length then
             let tac ← Gen.elements others h
-            return some
-              { label := "change proof step", start := last, count := 1, lines := #["  " ++ tac] }
+            return some {
+              label := "change proof step", start := last, count := 1,
+              lines := #[Unidentified.Line.mk ("  " ++ tac)]
+            }
           else return none
         else return none
     ]
@@ -115,6 +171,9 @@ def leanContent : CodeBlockContent where
       if cmd.firstLine.startsWith "theorem" || cmd.firstLine.startsWith "example" then
         some (cmd.start, cmd.start + cmd.lineCount - 1)
       else none
+  proofStates lines :=
+    (leanCommands lines).flatMap fun cmd =>
+      commandProofStates cmd.start (lines.extract cmd.start (cmd.start + cmd.lineCount))
 
 /--
 The manual genre profile: the {lit}`Manual` genre with {lit}`verso-manual`'s directives, roles and

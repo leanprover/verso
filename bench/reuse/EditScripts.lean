@@ -27,8 +27,11 @@ def runGenerate (p : Parsed) : IO UInt32 := do
   let params : Params := {
     sizes, proofWeight := p.flag! "proof-weight" |>.as! Nat
     reorderChance := p.flag! "reorder-chance" |>.as! Nat }
-  let script := generateScript genre params (p.positionalArg! "seed" |>.as! Nat)
+  let seed := p.positionalArg! "seed" |>.as! Nat
+  let { script, outOfFuel } := generateScript genre params seed
     (p.positionalArg! "edits" |>.as! Nat)
+  for warning in outOfFuel.warnings seed do
+    IO.eprintln s!"warning: {warning}"
   script.save out
   IO.println s!"{out}: {script.edits.size} edits"
   return 0
@@ -51,11 +54,15 @@ def runRegenerate (_ : Parsed) : IO UInt32 := do
   for input in ← corpusScripts benchCorpus do
     let script ← EditScript.load input
     match script.provenance with
-    | .byPath => IO.println s!"{input}: left unchanged, since it wasn't generated"
+    | .byPath | .shrunk _ =>
+      IO.println s!"{input}: left unchanged, since it wasn't generated"
     | .generated params seed edits =>
       let some genre := profile? script.profile
         | IO.eprintln s!"{input}: unknown genre profile {script.profile}"; return 1
-      (generateScript genre params seed edits).save input
+      let { script, outOfFuel } := generateScript genre params seed edits
+      for warning in outOfFuel.warnings seed do
+        IO.eprintln s!"warning: {input}: {warning}"
+      script.save input
       IO.println s!"{input}"
       IO.println s!"{← writeSequences input}"
       generated := generated.push input

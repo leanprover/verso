@@ -21,10 +21,18 @@ open Plausible VersoGen.Text
 public structure LoremState where
   /-- How many words of the canonical lorem ipsum passage the generated text has used. -/
   canonicalUsed : Nat := 0
+  /-- The next node ID assigned by the generator to a surface document or an edit. -/
+  nextId : Nat := 0
 deriving Inhabited
 
 /-- Plausible's generator monad, with the state of the generated text. -/
 public abbrev LoremGen := StateT LoremState Gen
+
+/-- Runs {name}`assign` so that the node IDs that it assigns follow those already assigned. -/
+public def LoremGen.withIds (assign : StateM Nat α) : LoremGen α :=
+  modifyGet fun s =>
+    let (x, nextId) := assign.run s.nextId
+    (x, { s with nextId })
 
 /-- Runs a generator of text from a seed, starting at the canonical lorem ipsum passage. -/
 public def LoremGen.runWithSeed [Inhabited α] (g : LoremGen α) (seed : Nat) : α :=

@@ -33,19 +33,25 @@ open Verso.Doc.Concrete (BlockOutline BlockElabOutline)
 
 namespace Verso.Tests.VersoGen.BlockOutline
 
-/-- Parses text in Verso's concrete syntax into the syntax of its top-level blocks. -/
-def parseBlocks (input : String) : IO (Array Syntax) := do
+/--
+Parses text in Verso's concrete syntax, from the position {name}`start` on, into the syntax of its
+top-level blocks.
+-/
+def parseBlocks (input : String) (start : String.Pos.Raw := 0) : IO (Array Syntax) := do
   let env ← mkEmptyEnvironment
   let ictx := Parser.mkInputContext input "<input>"
   let s := (Verso.Parser.document {}).run ictx { env, options := {} } (Parser.getTokenTable env)
-    (Parser.mkParserState input)
+    { Parser.mkParserState input with pos := start }
   unless s.allErrors.isEmpty do
     throw <| .userError s!"failed to parse: {s.allErrors.map (toString ·.2.2)}"
   return s.stxStack.toSubarray.toArray
 
-/-- The outlines of the top-level blocks of some text in Verso's concrete syntax. -/
-public def outline (text : String) : IO (Array BlockOutline) := do
-  return (← parseBlocks text).flatMap (BlockOutline.ofSyntax (FileMap.ofString text))
+/--
+The outlines of the top-level blocks of some text in Verso's concrete syntax, from the position
+{name}`start` on.
+-/
+public def outline (text : String) (start : String.Pos.Raw := 0) : IO (Array BlockOutline) := do
+  return (← parseBlocks text start).flatMap (BlockOutline.ofSyntax (FileMap.ofString text))
 
 def sampleBlocks : String :=
   "Para one.

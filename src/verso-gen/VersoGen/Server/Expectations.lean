@@ -22,6 +22,8 @@ open VersoGen.Doc VersoGen.Doc.SurfaceDoc VersoGen.Genre
 
 open Lean
 
+attribute [local grind →] Array.sizeOf_lt_of_mem Block.sizeOf_lt_of_mem_innerBlocks
+
 /--
 The name and the detail of the document symbol of a {lit}`lean` code block or a {lit}`docstring`
 command.
@@ -48,23 +50,23 @@ symbols of {lit}`lean` code blocks come from the blocks' first lines, shortened 
 names of the symbols of {lit}`docstring` commands come from the commands' arguments, and their
 detail is {lit}`Documentation`.
 -/
-def codeSymbols (bs : Array Block) : Array CodeSymbol :=
+def codeSymbols (bs : Array (Block ι)) : Array CodeSymbol :=
   bs.flatMap ofBlock
 where
   /-- The names and details of the document symbols of a block and the blocks in it. -/
-  ofBlock (b : Block) : Array CodeSymbol :=
+  ofBlock (b : Block ι) : Array CodeSymbol :=
     match b with
-    | .code "lean" args lines =>
-      let first := lines[0]?.getD ""
+    | .code _ "lean" args lines =>
+      let first := (lines[0]?.map (·.text)).getD ""
       let name := if first.length > 20 then (first.take 20).copy ++ "…" else first
       #[{ name, detail := if args == "-show" then "Lean code (hidden)" else "Lean code" }]
-    | .command "docstring" args => #[{ name := args, detail := "Documentation" }]
+    | .command _ "docstring" args => #[{ name := args, detail := "Documentation" }]
     | b => b.innerBlocks.attach.flatMap fun ⟨c, _⟩ => ofBlock c
-  decreasing_by exact Block.sizeOf_lt_of_mem_innerBlocks ‹_›
+  decreasing_by grind
 
-public def partTree (part : Part) : PartTree :=
+public def partTree (part : Part ι) : PartTree :=
   .mk part.title (codeSymbols part.blocks) (part.subParts.map partTree)
-decreasing_by have := Array.sizeOf_lt_of_mem ‹_ ∈ part.subParts›; cases part; grind
+decreasing_by cases part; grind
 
 /-- A folding range that the language server is expected to report, by lines counted from 0. -/
 public structure Fold where
@@ -88,7 +90,7 @@ The folding ranges of a document, as Verso and Lean report them:
 * one of kind {lit}`proof` for each proof in a code block that spans more than one line, from the
   line where its declaration's header ends to its last line
 -/
-public def expectedFolds (p : GenreProfile) (doc : Part) : Array Fold := Id.run do
+public def expectedFolds (p : GenreProfile) (doc : Part ι) : Array Fold := Id.run do
   -- The number of lines, counting the empty line after the final line break
   let lineCount := ((concretizeDocument p doc).split '\n').fold (init := 0) fun i _ => i + 1
   let eof := lineCount - 1
@@ -115,7 +117,7 @@ public def expectedFolds (p : GenreProfile) (doc : Part) : Array Fold := Id.run 
         let region : Fold :=
           { kind? := some "region", startLine := s.first, endLine := s.last, source := "command" }
         out := out.push region
-    | .block (.dl _) | .block (.ul _) | .block (.ol _) =>
+    | .block (.dl ..) | .block (.ul ..) | .block (.ol ..) =>
       out := out.push { startLine := s.first, endLine := s.last, source := "syntax" }
       let list : Fold := { startLine := s.first, endLine := s.last, source := "list" }
       out := out ++ Array.replicate s.node.children.size list
@@ -125,8 +127,9 @@ public def expectedFolds (p : GenreProfile) (doc : Part) : Array Fold := Id.run 
         out := out.push region
     | _ => pure ()
     -- A code block's contents start on the line after its fence.
-    if let .block (.code name _ contents) := s.node then
-      for (first, last) in ((p.codeBlock? name).map (·.content.proofs contents)).getD #[] do
+    if let .block (.code _ name _ contents) := s.node then
+      let text := contents.map (·.text)
+      for (first, last) in ((p.codeBlock? name).map (·.content.proofs text)).getD #[] do
         if first < last then
           let proof : Fold := { kind? := some "proof", startLine := s.first + 1 + first,
                                 endLine := s.first + 1 + last, source := "proof" }
@@ -136,6 +139,38 @@ public def expectedFolds (p : GenreProfile) (doc : Part) : Array Fold := Id.run 
   let imports : Fold :=
     { kind? := some "imports", startLine := 0, endLine := headerEnd, source := "imports" }
   return #[imports] ++ out
+
+/--
+A position in a document's text with the proof state expected from the language server there.
+-/
+public structure ExpectedProofState where
+  position : Lsp.Position
+  /--
+  The proof state's goals in the form of the {lit}`goals` of a response to {lit}`$/lean/plainGoal`.
+  -/
+  goals : Array String
+deriving BEq, Repr, Inhabited
+
+/--
+The positions in a document's code blocks where Lean's language server shows a proof state, with
+that proof state, as the code blocks' contents in the genre profile {name}`p` give them. The
+positions are in the document's concretized text, in document order.
+-/
+public def expectedProofStates (p : GenreProfile) (doc : Part ι) : Array ExpectedProofState :=
+  let fileMap := FileMap.ofString (concretizeDocument p doc)
+  (layout p doc).flatMap fun s =>
+    match s.node with
+    | .block (.code _ name _ contents) =>
+      let sites := ((p.codeBlock? name).map (·.content.proofStates (contents.map (·.text)))).getD #[]
+      contents.zipIdx.flatMap fun (line, i) =>
+        -- Line `i` of the contents is line `s.first + 1 + i` of the text, which ends with the
+        -- contents' line and a line break.
+        let nextLine := fileMap.lspPosToUtf8Pos ⟨s.first + 2 + i, 0⟩
+        let textStart := nextLine.byteIdx - 1 - line.text.utf8ByteSize
+        (sites.filter (·.line == i)).map fun site =>
+          let pos : String.Pos.Raw := ⟨textStart + site.pos.byteIdx⟩
+          { position := fileMap.utf8PosToLspPos pos, goals := site.goals }
+    | _ => #[]
 
 /-- A link or footnote label, with the ranges of its definition and uses in a document's text. -/
 public structure LabelRanges where
@@ -156,7 +191,7 @@ def matchStarts (text pattern : String) : Array String.Pos.Raw :=
 /--
 The definitions and uses of a document's link and footnote labels, found in its concretized text.
 -/
-public def labelRanges (p : GenreProfile) (doc : Part) : Array LabelRanges := Id.run do
+public def labelRanges (p : GenreProfile) (doc : Part ι) : Array LabelRanges := Id.run do
   let text := concretizeDocument p doc
   let fileMap := FileMap.ofString text
   let labelRange (start : String.Pos.Raw) (label : String) : Lsp.Range :=
