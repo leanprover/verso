@@ -23,6 +23,8 @@ set_option pp.rawOnError true
 
 %%%
 authors := ["Fictional Author", "Another Fictional Author"]
+subtitle := "Drop the Anchor"
+featuredImage := some { src := "static/A.svg", alt := "Example featured image" }
 date := {year := 2024, month := 3, day := 5}
 categories := [examples, other]
 %%%
