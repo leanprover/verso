@@ -559,7 +559,7 @@ def renderPage (config : Config) (html : Html) : IO String := do
 
 
 open Output.Html in
-def xref (toc : List Html.Toc) (xrefJson : String) (findJs : String) (state : TraverseState) (config : Config) : Html :=
+def xref (toc : List Html.Toc) (findJs : String) (state : TraverseState) (config : Config) : Html :=
   page toc #["find"] "Cross-Reference Redirection" "Cross-Reference Redirection" html%{
     <section>
       <h1 id="title"></h1>
@@ -569,7 +569,7 @@ def xref (toc : List Html.Toc) (xrefJson : String) (findJs : String) (state : Tr
   state
   config
   (localItems := #[])
-  (extraJs := [s!"window.xref = {xrefJson};\n" ++ findJs])
+  (extraJs := [findJs])
 
 def emitXrefsJson (dir : System.FilePath) (state : TraverseState) : IO Unit := do
   let out := xrefJson state.domains state.externalTags
@@ -577,11 +577,11 @@ def emitXrefsJson (dir : System.FilePath) (state : TraverseState) : IO Unit := d
   let xrefJson := toString out
   IO.FS.writeFile (dir / "xref.json") xrefJson
 
-def emitFindHtml (toc : List Html.Toc) (dir : System.FilePath) (state : TraverseState) (xrefJson : String) (config : Config) : IO Unit := do
+def emitFindHtml (toc : List Html.Toc) (dir : System.FilePath) (state : TraverseState) (config : Config) : IO Unit := do
   emitXrefsJson dir state
   ensureDir (dir / "find")
   IO.FS.writeFile (dir / "find" / "index.html")
-    (Html.doctype ++ (← renderPage config (xref toc xrefJson find.js state config)))
+    (Html.doctype ++ (← renderPage config (xref toc find.js state config)))
 
 open Output.Html in
 /--
@@ -801,8 +801,7 @@ where
       if let some alt := text.metadata.bind (·.shortTitle) then
         alt
       else titleHtml
-    let xrefJson ← IO.FS.readFile (dir / "xref.json")
-    emitFindHtml toc dir state xrefJson config.toConfig
+    emitFindHtml toc dir state config.toConfig
     if .search ∈ config.features then
       emitSearchResultsHtml toc dir titleToShow state config.toConfig
     IO.FS.withFile (dir.join "verso-vars.css") .write fun h => do
@@ -887,8 +886,7 @@ where
     state.writeFiles (root / "-verso-data")
 
     emitPart titleToShow authors authorshipNote toc opts ctxt state definitionIds linkTargets {} true config.htmlDepth root text
-    let xrefJson ← IO.FS.readFile (root / "xref.json")
-    emitFindHtml toc root state xrefJson config.toConfig
+    emitFindHtml toc root state config.toConfig
     if .search ∈ config.features then
       emitSearchResultsHtml toc root titleToShow state config.toConfig
 
