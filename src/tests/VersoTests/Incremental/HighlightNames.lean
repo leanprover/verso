@@ -127,6 +127,32 @@ run_cmd do
   let results ← edits.mapM fun (label, old, new) => return s!"{label}: {← editSameAsFresh old new}"
   logInfo ("\n".intercalate results)
 
+/--
+A document with a directive of 70 paragraphs, each with a delayed highlight, whose first 64 are a
+chunk. The paragraph {name}`edited` begins with {name}`word`.
+-/
+def chunked (edited : Nat) (word : String) : String :=
+  let paragraph (i : Nat) := s!"{if i == edited then word else "Moss"} \{lean}`{i} + 1` grows.\n\n"
+  docs s!":::codeFirst\n{String.join ((List.range 70).map paragraph)}:::\n"
+
+/-
+After an edit in a directive whose children are in a chunk, the document's value and reconstruction
+data equal those of a fresh elaboration, and the names of its delayed highlights are distinct. The
+edit is in the chunk's first child, in its last child, or in a child after it.
+-/
+/--
+info: in the first child of the chunk: true
+in the last child of the chunk: true
+after the chunk: true
+-/
+#test_msgs in
+run_cmd do
+  let edits := [("in the first child of the chunk", 0), ("in the last child of the chunk", 63),
+    ("after the chunk", 66)]
+  let results ← edits.mapM fun (label, i) => do
+    return s!"{label}: {← editSameAsFresh (chunked i "Moss") (chunked i "Mold")}"
+  logInfo ("\n".intercalate results)
+
 /-! # The Order in Which Highlighting Finishes -/
 
 /-- A type whose highlighting {name}`delabLate` delays. -/

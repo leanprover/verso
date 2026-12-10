@@ -38,6 +38,12 @@ of the size at which the compiler fails.
 public def chunkThreshold : Nat := 1400
 
 /--
+The compiled size from which the array of a chunk of 64 children of a block, or of 64 top-level
+blocks of a part, is chunked again. It is three times {name}`chunkThreshold`.
+-/
+public def definitionBodyThreshold : Nat := 3 * chunkThreshold
+
+/--
 Checks whether {name}`type` is a type of document content: blocks, inlines, list items or
 description list items, of Verso's types or Lean's.
 -/
@@ -253,15 +259,23 @@ With {name}`skipWithoutCandidates`, the pass doesn't descend into a subterm that
 {name}`hasCandidate`.
 -/
 def chunkArrays (isElementType : Expr → Bool) (threshold : Nat) (name : Name) (value : Expr)
-    (skipWithoutCandidates := true) : MetaM Expr :=
+    (skipWithoutCandidates := true) (bodyThreshold := threshold) : MetaM Expr :=
   withDeclNameForAuxNaming name do
     lambdaBoundedTelescope value 1 fun params body => do
       let some param := params[0]? | return value
+      -- The number of terms that the traversal has entered and not yet left. The body is the only
+      -- term that is left at depth 0.
+      let depth ← IO.mkRef 0
       let pre (e : Expr) : ChunkM TransformStep := do
-        if !skipWithoutCandidates || (← hasCandidate isElementType e) then return .continue
+        if !skipWithoutCandidates || (← hasCandidate isElementType e) then
+          depth.modify (· + 1)
+          return .continue
         return .done e
-      let (body, st) ← (transform body (pre := pre)
-        (post := chunkArray isElementType threshold param)).run {}
+      let post (e : Expr) : ChunkM TransformStep := do
+        depth.modify (· - 1)
+        let threshold := if (← depth.get) == 0 then bodyThreshold else threshold
+        chunkArray isElementType threshold param e
+      let (body, st) ← (transform body (pre := pre) (post := post)).run {}
       if st.chunks == 0 then return value
       trace[Elab.Verso.chunks] "{name}: {st.chunks} chunks"
       mkLambdaFVars params body
@@ -271,14 +285,16 @@ Moves the large arrays in the body of the lambda abstraction {name}`value` into 
 adds and compiles, and returns the resulting expression.
 
 An array is large if its element type satisfies {name}`isElementType` and its compiled size reaches
-{name}`threshold`. The predicate {name}`isElementType` must be a syntactic test on the type, since
-it is applied to types with loose bound variables. The chunks' names have {name}`name` as their
-prefix. A {name}`value` that isn't a lambda abstraction is returned unchanged. A {name}`value` with
-a metavariable is returned unchanged.
+{name}`threshold`, or {name}`bodyThreshold` for an array that is the body of {name}`value`. The
+predicate {name}`isElementType` must be a syntactic test on the type, since it is applied to types
+with loose bound variables. The chunks' names have {name}`name` as their prefix. A {name}`value`
+that isn't a lambda abstraction is returned unchanged. A {name}`value` with a metavariable is
+returned unchanged.
 
 The result is definitionally equal to {name}`value`.
 -/
 public def chunkLargeArrays (isElementType : Expr → Bool) (threshold : Nat) (name : Name)
-    (value : Expr) : MetaM Expr := do
-  if value.hasMVar || countNodes threshold value < threshold then return value
-  chunkArrays isElementType threshold name value
+    (value : Expr) (bodyThreshold := threshold) : MetaM Expr := do
+  let least := min threshold bodyThreshold
+  if value.hasMVar || countNodes least value < least then return value
+  chunkArrays isElementType threshold name value (bodyThreshold := bodyThreshold)

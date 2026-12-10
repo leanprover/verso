@@ -71,13 +71,14 @@ meta def roleBlocks : List (String × String) := [
 /--
 The number of term info nodes of the identifier in each role of {name}`roleBlocks`, among the info
 trees that the snapshots of the elaboration of {name}`input` report and in the commands' final info
-trees.
+trees. The role on {lit}`Nat.succ (i + 1)` has the label number {lit}`i` of {name}`labels`.
 -/
-meta def roleNodeCounts (input : String) : CommandElabM String := do
+meta def roleNodeCounts (input : String) (labels := roleBlocks.map (·.1)) :
+    CommandElabM String := do
   let st ← elabInput input none
   let reported ← reportedInfoTrees st
   let final := finalInfoTrees st.initialSnap
-  let lines := roleBlocks.zipIdx.filterMap fun ((label, _), i) =>
+  let lines := labels.zipIdx.filterMap fun (label, i) =>
     (input.find? s!"Nat.succ {i + 1}`").map fun p =>
       let count (ts : Array InfoTree) := ts.foldl (· + identifierNodes p.offset ·) 0
       s!"{label}: reported {count reported}, in final states {count final}"
@@ -105,6 +106,33 @@ quote in an item in a directive: reported 2, in final states 1
 #test_msgs in
 run_cmd do
   logInfo (← roleNodeCounts (manualDocs (String.join (roleBlocks.map (·.2)))))
+
+/--
+A directive with 70 paragraphs, whose first 64 are a chunk. The first paragraph, the 64th and the
+67th each contain a {lit}`lean` role.
+-/
+meta def chunkedDirective : String :=
+  let role := [(0, 1), (63, 2), (66, 3)]
+  let paragraph (i : Nat) := match role.lookup i with
+    | some k => s!"Moss \{lean}`Nat.succ {k}` grows.\n\n"
+    | none => "Moss grows.\n\n"
+  s!":::Verso.Genre.Manual.paragraph\n{String.join ((List.range 70).map paragraph)}:::\n\n"
+
+/-
+An info node in a child of a directive whose children are in a chunk is in two of the reported info
+trees, as in a directive without chunks: in the one of the child's snapshot, and in the one of the
+document's command. The child is the chunk's first child, its last child, whose snapshot compiles
+the chunk, or a child after the chunk.
+-/
+/--
+info: first child of the chunk: reported 2, in final states 1
+last child of the chunk: reported 2, in final states 1
+after the chunk: reported 2, in final states 1
+-/
+#test_msgs in
+run_cmd do
+  logInfo (← roleNodeCounts (manualDocs chunkedDirective)
+    ["first child of the chunk", "last child of the chunk", "after the chunk"])
 
 /-- A {lit}`#doc` document of the manual genre with the given blocks. -/
 meta def manualDoc (blocks : String) : String :=

@@ -559,6 +559,13 @@ public meta def elabChunkedDocument : TermElab := fun stx expectedType? => do
     construct
   return mkApp3 (.const ``VersoDoc.mk us) genre construct data
 
+/--
+Elaborates the children's terms {lit}`child_array% [p] T xs` as
+{name}`Incremental.elabChildArraySyntax` describes.
+-/
+@[term_elab Verso.Doc.Elab.Incremental.childArray]
+public meta def elabChildArrayTerm : Term.TermElab := Incremental.elabChildArraySyntax
+
 open PartElabM in
 /--
 Finishes the document: closes its parts at {name}`endPos`, checks its links and footnotes, and

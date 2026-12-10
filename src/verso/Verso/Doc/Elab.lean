@@ -492,8 +492,7 @@ meta def elabLi : Syntax → DocElabM (TSyntax `term)
   | stx@`(ListItem.item| $_:listMarker $contents*) =>
     withRef stx <| Incremental.withNarrowedReuse listItemMarker stx do
       let genre := (← readThe DocElabContext).genreSyntax
-      ``(ListItem.mk (α := Block $(⟨genre⟩))
-          #[$[$(← Incremental.elabChildren contents)],*])
+      ``(ListItem.mk (α := Block $(⟨genre⟩)) $(← Incremental.elabChildren contents))
   | _ => throwUnsupportedSyntax
 
 @[block_expander Lean.Doc.Parser.Block.ul, incremental]
@@ -502,10 +501,11 @@ public meta def _root_.Lean.Doc.Parser.Block.ul.expand : BlockExpander
     let genre := (← readThe DocElabContext).genreSyntax
     let bullets := v.items.map (·.marker.raw)
     let items ← Incremental.elabChildrenWithTraceRecords (v.items.map (·.stx.raw)) elabLi
+      (← ``(ListItem (Block $(⟨genre⟩))))
     let info := DocListInfo.mk bullets (v.items.map (·.stx.raw))
     for b in bullets do
       pushInfoLeaf <| .ofCustomInfo {stx := b, value := Dynamic.mk info}
-    ``(Block.ul (genre := $(⟨genre⟩)) #[$items,*])
+    ``(Block.ul (genre := $(⟨genre⟩)) $items)
   | _ =>
     throwUnsupportedSyntax
 
@@ -515,10 +515,11 @@ public meta def _root_.Lean.Doc.Parser.Block.ol.expand : BlockExpander
     let genre := (← readThe DocElabContext).genreSyntax
     let bullets := v.items.map (·.marker.raw)
     let items ← Incremental.elabChildrenWithTraceRecords (v.items.map (·.stx.raw)) elabLi
+      (← ``(ListItem (Block $(⟨genre⟩))))
     let info := DocListInfo.mk bullets (v.items.map (·.stx.raw))
     for b in bullets do
       pushInfoLeaf <| .ofCustomInfo {stx := b, value := Dynamic.mk info}
-    ``(Block.ol (genre := $(⟨genre⟩)) $(quote v.start) #[$items,*])
+    ``(Block.ol (genre := $(⟨genre⟩)) $(quote v.start) $items)
   | _ =>
     throwUnsupportedSyntax
 
@@ -545,7 +546,7 @@ meta def elabDesc : Syntax → DocElabM (TSyntax `term)
       let term ← withTheReader DocElabContext ({ · with snap? := none }) <|
         Incremental.withChildErrorSettings settings <| term.mapM elabInline
       ``(DescItem.mk (α := Inline $(⟨genre⟩)) (β := Block $(⟨genre⟩)) #[$term,*]
-          #[$[$(← Incremental.elabChildren desc)],*])
+          $(← Incremental.elabChildren desc))
   | _ => throwUnsupportedSyntax
 
 @[block_expander Lean.Doc.Parser.Block.dl, incremental]
@@ -554,17 +555,18 @@ public meta def _root_.Lean.Doc.Parser.Block.dl.expand : BlockExpander
     let genre := (← readThe DocElabContext).genreSyntax
     let colons := v.items.map (·.marker)
     let items ← Incremental.elabChildrenWithTraceRecords (v.items.map (·.stx.raw)) elabDesc
+      (← ``(DescItem (Inline $(⟨genre⟩)) (Block $(⟨genre⟩))))
     let info := DocListInfo.mk colons (v.items.map (·.stx.raw))
     for b in colons do
       pushInfoLeaf <| .ofCustomInfo {stx := b, value := Dynamic.mk info}
-    ``(Block.dl (genre := $(⟨genre⟩)) #[$[$items],*])
+    ``(Block.dl (genre := $(⟨genre⟩)) $items)
   | _ =>
     throwUnsupportedSyntax
 
 @[block_expander Lean.Doc.Parser.Block.blockquote, incremental]
 public meta def _root_.Lean.Doc.Parser.Block.blockquote.expand : BlockExpander
   | .blockquote v => do
-    ``(Block.blockquote #[$[$(← Incremental.elabChildren v.content)],*])
+    ``(Block.blockquote $(← Incremental.elabChildren v.content))
   | _ =>
     throwUnsupportedSyntax
 
@@ -610,7 +612,6 @@ public meta def _root_.Lean.Doc.Parser.Block.directive.expand : BlockExpander
         extensionResult .block "Directive" name resolvedName exp fun e => e args view.content
     | .nameMissing =>
       let genre := (← readThe DocElabContext).genreSyntax
-      let children ← Incremental.elabChildren view.content
-      ``(Block.concat (genre := $(⟨genre⟩)) #[$children,*])
+      ``(Block.concat (genre := $(⟨genre⟩)) $(← Incremental.elabChildren view.content))
   | _ =>
     throwUnsupportedSyntax
