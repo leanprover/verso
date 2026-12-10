@@ -62,6 +62,9 @@ const buildSearchBox = () => {
 
 // Initialize search box
 const dataPromise = fetch("xref.json").then((response) => response.json());
+// Leaving the page before `load` aborts the fetch. The rejection is handled here because the
+// handler that reports failures is attached only on `load`.
+dataPromise.catch(() => {});
 window.addEventListener("load", () => {
     // Pages that render their own search UI (e.g. the full-page search results view,
     // which has a plain input next to live-updating results) opt out of the header
