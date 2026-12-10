@@ -1537,3 +1537,49 @@ def prioritiesLeaveEnvironmentAndMessagesUnchanged : Test := do
   let .ok (defined, logged) := result | failHere "the children threw an exception"
   assertBEq (false, false) (defined, logged)
   assertBEq 2 (← runs.get)
+
+/--
+When the next version takes over a code block while the code block reads its old data, the code
+block throws an interrupt without starting its own work, and the bundle keeps the next version's
+marker.
+-/
+@[test]
+def codeBlockLosesClaim : Test := do
+  let oldData ← IO.Promise.new
+  let old : CodeBlockSnapshot := {
+    diagnostics := .empty, stx := .missing, candidate? := some `test
+    data := { stx? := none, cancelTk? := none
+              task := oldData.result?.map (sync := true) (·.getD default) } }
+  let new ← IO.Promise.new
+  let starts ← IO.mkRef 0
+  let snap : SnapshotBundle DynamicSnapshot :=
+    { old? := some { stx := .missing, val := .finished none (.ofTyped old) }, new }
+  let run ← IO.asTask (prio := .dedicated) <| runDoc snap do
+    withCodeBlockSnapshot fun (_ : Option SnapshotLeaf) => do
+      starts.modify (· + 1)
+      return { diagnostics := .empty }
+  new.resolve (passedOn none)
+  oldData.resolve (.ofTyped ({ diagnostics := .empty } : SnapshotLeaf))
+  let result ← waitInTime run "the code block"
+  let interrupted := match result with
+    | .ok (.error (.internal id _)) => id == interruptExceptionId
+    | _ => false
+  assertTrue interrupted "the code block wasn't interrupted"
+  assertBEq 0 (← starts.get)
+  assertTrue (← passesOn new) "the bundle lost the next version's marker"
+
+/-- When a code block's {lit}`start` throws an exception, the code block's old snapshot is cancelled. -/
+@[test]
+def codeBlockStartThrowsCancelsOld : Test := do
+  let tk ← IO.CancelToken.new
+  let leaf : DynamicSnapshot := .ofTyped ({ diagnostics := .empty } : SnapshotLeaf)
+  let old : CodeBlockSnapshot := {
+    diagnostics := .empty, stx := .missing, candidate? := some `test
+    data := { stx? := none, cancelTk? := some tk, task := .pure leaf } }
+  let snap : SnapshotBundle DynamicSnapshot :=
+    { old? := some { stx := .missing, val := .finished none (.ofTyped old) }, new := ← IO.Promise.new }
+  let result ← runDoc snap do
+    withCodeBlockSnapshot fun (_ : Option SnapshotLeaf) =>
+      (throwError "start failed" : Verso.Doc.Elab.DocElabM SnapshotLeaf)
+  assertTrue (result matches .error _) "start didn't throw"
+  assertTrue (← tk.isSet) "the old snapshot wasn't cancelled"

@@ -1,11 +1,11 @@
 manual-slow-proofs-3.json
-edit 1 editText typo
-  106:19-106:19 "[^"
-  106:19-106:21 ""
-  106:19-106:25 "mauris"
-edit 2 insertSibling typo
-  127:0-127:0 "\n# "
-  127:0-128:2 ""
-  127:0-127:0 "[suspendisse-92979]: https://example.com/convallis\n\n"
-edit 3 insertSibling wholeHunks
-  135:0-135:0 ":::draft\nAccumsan integer congue aliquam nisl vitae congue accumsan felis.\n\nNunc ultrices enim pretium erat habitant ligula sollicitudin. A felis pretium eget semper libero habitant vitae lectus bibendum volutpat. [Eget](https://example.com/ligula) erat habitant vitae.\n:::\n\n"
+edit 1 changeLines wholeHunks
+  26:0-27:0 ""
+edit 2 changeLines typo
+  56:10-56:10 " {x}"
+  56:10-56:14 ""
+  56:0-57:0 ""
+edit 3 insertSibling typo
+  84:0-84:0 "%%%"
+  84:0-84:3 ""
+  84:0-84:0 "[ligula-22966]: https://example.com/ligula\n\n"

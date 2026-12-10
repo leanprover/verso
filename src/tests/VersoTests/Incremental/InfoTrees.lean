@@ -8,8 +8,11 @@ import Errata
 public import VersoManual
 meta import Lean.Elab.Frontend
 meta import VersoManual
+meta import Lean.Language.Lean.Util
 public meta import VersoTests.Incremental.DocsCommandSnapshots
 meta import all VersoTests.Incremental.DocsCommandSnapshots
+meta import VersoTests.Incremental.Progress
+meta import VersoTests.Incremental.Promises
 
 set_option doc.verso true
 
@@ -29,6 +32,8 @@ namespace Verso.Tests.Incremental.InfoTrees
 
 open Lean Elab Command Language Language.Lean
 open Verso.Tests.Incremental.DocsCommandSnapshots (elabInput waitForAll)
+open Verso.Tests.Incremental.Progress (whilePaused)
+open Verso.Tests.Incremental.Promises (waitInTime)
 
 /--
 The info trees that the snapshots of {name}`st` report, which the language server's requests read.
@@ -103,7 +108,8 @@ run_cmd do
 
 /-- A {lit}`#doc` document of the manual genre with the given blocks. -/
 meta def manualDoc (blocks : String) : String :=
-  s!"open Verso.Genre.Manual.InlineLean\n\n#doc (Verso.Genre.Manual) \"Lean\" =>\n\n{blocks}"
+  s!"open Verso.Genre.Manual.InlineLean Verso.Tests.Incremental.Progress\n\n\
+    #doc (Verso.Genre.Manual) \"Lean\" =>\n\n{blocks}"
 
 /-
 In a `#doc` document, an info node in a top-level block that isn't the document's last block is in
@@ -305,3 +311,37 @@ run_cmd do
   let old ← elabInput (list "Two") none
   let new ← elabInput (list "Owt") (some old)
   logInfo (← listLazyEntriesAndProofInfo new)
+
+/--
+The info tree that the language server's term goal and completion requests read at {name}`pos` in
+{name}`input`, found from the first command {name}`first` as {name}`findCmdDataAtPos` finds it.
+-/
+meta def infoTreeAt (input : String) (first : CommandParsedSnapshot) (pos : String.Pos.Raw) :
+    IO (Option InfoTree) := do
+  let mut cmd := first
+  repeat
+    if (cmd.stx.getRangeWithTrailing? (canonicalOnly := true)).any (·.contains pos) then break
+    let some next := cmd.nextCmdSnap? | return none
+    cmd ← waitInTime next.task "the next command"
+  let tree := (toSnapshotTree cmd.elabSnap).findInfoTreeAtPos (FileMap.ofString input) pos false
+    |>.bind (sync := true) fun
+      | some t => .pure (some t)
+      | none => cmd.elabSnap.infoTreeSnap.task.map (sync := true) (·.infoTree?)
+  waitInTime tree "the info tree"
+
+/-
+In a `#doc` document, while a later top-level block is paused, the requests that read the info trees
+of snapshots find the info nodes of a role in an earlier top-level paragraph and in an earlier list
+item.
+-/
+/-- info: [(true, true), (true, true)] -/
+#test_msgs in
+run_cmd do
+  let input := manualDoc "A paragraph {lean}`Nat.succ 1`.\n\n* An item {lean}`Nat.succ 2`.\n\n\
+    Moss {pauseHere}[] grows.\n\nThe end.\n"
+  let found ← whilePaused input 1 fun first => do
+    let found (k : Nat) := do
+      let pos := (input.find s!"Nat.succ {k}").offset
+      return (← infoTreeAt input first pos).any (identifierNodes pos · > 0)
+    return (← found 1, ← found 2)
+  logInfo m!"{found}"

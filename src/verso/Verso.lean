@@ -17,6 +17,7 @@ public import Verso.Doc.Elab
 public import Verso.Doc.Elab.ExpanderAttribute
 public import Verso.Doc.Elab.Incremental.Lemmas
 public import Verso.Doc.Elab.InlineString
+public import Verso.Doc.Elab.LeanCode
 public import Verso.Doc.Elab.Monad
 public import Verso.Doc.Html
 public import Verso.Doc.Lsp

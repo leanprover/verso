@@ -146,6 +146,18 @@ where
     | _ => false
 
 /--
+The message that is reported for a message of Lean code in a document.
+
+If `errorExpected` is `false`, then an error is reported as it is and any other message silently.
+If `errorExpected` is `true`, then an error is reported as a warning, and every message silently.
+-/
+meta def reportedMessage (errorExpected : Bool) (msg : Message) : Message :=
+  if errorExpected then
+    let severity := if msg.severity == .error then .warning else msg.severity
+    { msg with severity, isSilent := true }
+  else { msg with isSilent := msg.isSilent || msg.severity != .error }
+
+/--
 Reports the messages that result from elaborating Lean code in a document.
 
 Messages that don't require immediate attention are logged silently, which keeps them out of build
@@ -160,15 +172,10 @@ silently. Furthermore, an error is thrown at `blame` when the message log doesn'
 meta def reportMessages {m} [Monad m] [MonadLog m] [MonadError m]
     (errorExpected : Bool) (blame : Syntax) (messages : MessageLog) :
     m Unit := do
-  if errorExpected then
-    if messages.hasErrors then
-      for msg in messages.errorsToWarnings.toArray do
-        logMessage {msg with isSilent := true}
-    else
-      throwErrorAt blame "Error expected in code block, but none occurred"
-  else
-    for msg in messages.toArray do
-      logMessage {msg with isSilent := msg.isSilent || msg.severity != .error}
+  if errorExpected && !messages.hasErrors then
+    throwErrorAt blame "Error expected in code block, but none occurred"
+  for msg in messages.toArray do
+    logMessage (reportedMessage errorExpected msg)
 
 /--
 Highlights the messages of Lean code shown in `leanOutput` blocks.
@@ -185,24 +192,28 @@ meta def highlightOutputs (messages : MessageLog) (binderIds : BinderIds)
     pure { msg with contents := .append #[.text head, msg.contents] }
 
 /--
+Saves the highlighted messages of Lean code in a document under the code's name.
+
+The highlighted messages `outputs` are saved under `name?`, where `leanOutput` blocks find them.
+-/
+meta def saveMessages (name? : Option Name) (outputs : List Highlighted.Message) :
+    DocElabM Unit := do
+  if let some name := name? then
+    saveOutputs name outputs
+
+/--
 Saves the highlighted messages of Lean code in a document under the code's name and reports the
 messages.
 
-The highlighted messages `outputs` are saved under `name?`, where `leanOutput` blocks find them. All
-messages are then reported as `reportMessages` describes.
+The highlighted messages `outputs` are saved as `saveMessages` describes. All messages are then
+reported as `reportMessages` describes.
 -/
 meta def saveAndReportMessages
     (name? : Option Name) (errorExpected : Bool) (blame : Syntax) (messages : MessageLog)
     (outputs : List Highlighted.Message) :
     DocElabM Unit := do
-  if let some name := name? then
-    saveOutputs name outputs
+  saveMessages name? outputs
   reportMessages errorExpected blame messages
-
-def reconstructHighlight (docReconst : DocReconstruction g) (key : Export.Key) :=
-  match docReconst.highlightDeduplication.toHighlighted key with
-  | .error msg => panic! s!"Unable to export key {key}: {msg}"
-  | .ok v => v
 
 /--
 Produces the syntax of an expression that denotes the `hls` value. Specifically,
@@ -210,35 +221,36 @@ within the DocElabM monad, `← quoteHighlightViaSerialization hls` will result 
 represents the same highlight as `quote hls`, but will hopefully produce smaller code because of
 quoting a compressed version of the highlighted code.
 -/
-private meta def quoteHighlightViaSerialization (hls : Highlighted) : DocElabM Term := do
-  match (( ← readThe DocElabContext).docReconstructionPlaceholder, (← getThe DocElabM.State).highlightDeduplicationTable) with
-    | (.some placeholder, .some exportTable) =>
-      let (key, exportTable) := hls.export.run exportTable
-      modifyThe DocElabM.State ({ · with highlightDeduplicationTable := exportTable })
-      ``(reconstructHighlight $placeholder $(quote key))
-    | _ =>
-      let repr := hlToExport hls
-      ``(hlFromExport! $(quote repr))
+private meta def quoteHighlightViaSerialization (hls : Highlighted) : DocElabM Term :=
+  quoteDelayedHighlight (.pure hls)
 
 /--
 De-indents and returns (syntax of) a Block representation containing highlighted Lean code.
-The argument `hls` must be a highlighting of the parsed string `str`.
+The argument `hls` must compute a highlighting of the parsed string `str`.
 -/
-private meta def toHighlightedLeanBlock [Literal k] (shouldShow : Bool)
-    (hls : Highlighted) (str : TSyntax k) : DocElabM Term := do
+private meta def toHighlightedLeanBlockOf [Literal k] (shouldShow : Bool)
+    (hls : Task Highlighted) (str : TSyntax k) : DocElabM Term := do
   if !shouldShow then
     return ← ``(Block.concat #[])
 
   let col? := (← getRef).getPos? |>.map (← getFileMap).utf8PosToLspPos |>.map (·.character)
   let hls := match col? with
   | .none => hls
-  | .some col => hls.deIndent col
+  | .some col => hls.map (sync := true) (·.deIndent col)
 
   let range := str.raw.getRange?
   let range := range.map (← getFileMap).utf8RangeToLspRange
   ``(Block.other
-      (Block.lean $(← quoteHighlightViaSerialization hls) (some $(quote (← getFileName))) $(quote range))
+      (Block.lean $(← quoteDelayedHighlight hls) (some $(quote (← getFileName))) $(quote range))
       #[Block.code $(quote (Literal.decode str))])
+
+/--
+De-indents and returns (syntax of) a Block representation containing highlighted Lean code.
+The argument `hls` must be a highlighting of the parsed string `str`.
+-/
+private meta def toHighlightedLeanBlock [Literal k] (shouldShow : Bool)
+    (hls : Highlighted) (str : TSyntax k) : DocElabM Term :=
+  toHighlightedLeanBlockOf shouldShow (.pure hls) str
 
 /--
 Returns (syntax of) an Inline representation containing highlighted Lean code.
@@ -251,26 +263,6 @@ private meta def toHighlightedLeanInline [Literal k] (shouldShow : Bool)
 
   ``(Inline.other (Verso.Genre.Manual.InlineLean.Inline.lean $(← quoteHighlightViaSerialization hls)) #[Inline.code $(quote (Literal.decode str))])
 
-
-/--
-Sets `linter.unusedVariables` to `false` in all `CommandContextInfo.options` within an info tree.
-
-This prevents the outer unused variable linter from re-processing variables that the inner linter
-(running via `elabCommandTopLevel`) has already correctly handled. This is needed to allow the
-unused variable linter to do the right thing for embedded Lean code. On the one hand, the linter
-needs to run, so that its warnings are accurately recorded. But the linter also may run on the Verso
-document, at which time it can inspect the info trees left behind by the embedded Lean and generate
-spurious warnings. Turning it off before saving info trees works around this issue.
--/
-public meta partial def disableUnusedVarLinterInInfoTree : InfoTree → InfoTree
-  | .context (.commandCtx ci) child =>
-    .context (.commandCtx { ci with options := Lean.Linter.linter.unusedVariables.set ci.options false })
-      (disableUnusedVarLinterInInfoTree child)
-  | .context pci child =>
-    .context pci (disableUnusedVarLinterInInfoTree child)
-  | .node info children =>
-    .node info (children.map disableUnusedVarLinterInInfoTree)
-  | .hole id => .hole id
 
 /--
 Runs `act` and collects the info trees that it produces into a single tree.
@@ -409,9 +401,26 @@ meta def elabLeanTerm [Literal k]
     let (hls, _) ← highlightWithBinderIds binderIds stx shown (PersistentArray.empty.push tree)
     pure (value?, hls)
 
+/--
+Elaborates the Lean commands of `str` in the context of the current Verso module, and returns the
+term that `toHighlightedLeanContent` makes from their highlighted code and their syntax.
+
+The commands' messages are reported according to `config`, which also says whether the environment
+after them is kept. When `minCommands` or `maxCommands` is given, a different number of commands is
+an error. `toHighlightedLeanContent` receives the task that computes the highlighted code, which
+`LeanCodeResult.highlighted` describes. It also receives the syntax of each command of `str` in
+order, reused commands included, with source ranges in the current version of the file.
+
+Called from a code block expander that has the attribute `incremental`, the function reuses the
+commands before an edit and, in the first changed command, the tactics before the edit. The expander
+calls it at most once, with the code block's own code, and from the state in which the code block
+started. A second call in the same code block, and a call from anywhere else, elaborates every
+command. What `toHighlightedLeanContent` does runs on every elaboration of the code block.
+-/
 meta def elabCommands [Literal k] (config : LeanBlockConfig) (str : TSyntax k)
     (toHighlightedLeanContent :
-      (shouldShow : Bool) → (hls : Highlighted) → (str : TSyntax k) → DocElabM Term)
+      (shouldShow : Bool) → (hls : Task Highlighted) → (commands : Array Syntax) →
+        (str : TSyntax k) → DocElabM Term)
     (minCommands : Option Nat := none)
     (maxCommands : Option Nat := none) :
     DocElabM Term :=
@@ -432,49 +441,18 @@ meta def elabCommands [Literal k] (config : LeanBlockConfig) (str : TSyntax k)
       let opts := pp.tagAppFns.set opts true
       { sc with opts, isPublic := true }
 
-    let text ← getFileMap
-    let (ictx, startPos) ← SyntaxUtils.strLitInputContext str.raw (← getFileName)
-    let cctx : Command.Context := { fileName := ← getFileName, fileMap := text, snap? := none, cancelTk? := none}
-
     -- Name auxiliary declarations under the module's private prefix, as `Command.mkState` does,
     -- so that documents elaborated in different modules don't create clashing names.
-    let mut cmdState : Command.State := {
+    let cmdState : Command.State := {
       env := ← getEnv, maxRecDepth := ← MonadRecDepth.getMaxRecDepth, scopes := origScopes,
       auxDeclNGen := .ofPrefix <| mkPrivateName (← getEnv) .anonymous
     }
-    let mut pstate := { pos := startPos, recovering := false, leadingStartPos? := none }
-    let mut cmds := #[]
-    let mut cmdTrees : Array (Option Lean.Elab.InfoTree) := #[]
-
-    repeat
-      let scope := cmdState.scopes.head!
-      let pmctx := { env := cmdState.env, options := scope.opts, currNamespace := scope.currNamespace, openDecls := scope.openDecls }
-      let (cmd, ps', messages) := Parser.parseCommand ictx pmctx pstate cmdState.messages
-      cmds := cmds.push cmd
-      EmbeddedLeanSyntax.save cmd
-      pstate := ps'
-      cmdState := { cmdState with messages := messages }
-
-
-      -- Use elabCommandTopLevel so that linters run after each command (matching Lean's normal
-      -- behavior). Since it resets messages and infoState, save and restore them to accumulate.
-      let savedMsgs := cmdState.messages
-      let savedTrees := cmdState.infoState.trees
-      cmdState ← withInfoTreeContext (mkInfoTree := pure ∘ InfoTree.node (.ofCommandInfo {elaborator := `Manual.Meta.lean, stx := cmd})) <|
-        runCommand (Command.elabCommandTopLevel cmd) cmd cctx cmdState
-      -- `elabCommandTopLevel` reset the info state, so the trees present now are exactly this
-      -- command's; record them for the batched highlighting pass below.
-      cmdTrees := cmdTrees.push <|
-        match cmdState.infoState.trees.toArray with
-        | #[t] => some t
-        | #[] => none
-        | ts => some (.node (.ofCommandInfo {elaborator := `Manual.Meta.lean, stx := cmd}) ts.toPArray')
-      cmdState := { cmdState with
-        messages := savedMsgs ++ cmdState.messages,
-        infoState := { cmdState.infoState with trees := savedTrees ++ cmdState.infoState.trees }
-      }
-
-      if Parser.isTerminalCommand cmd then break
+    let binderIds ← getBinderIds
+    let result ← elabLeanCode str cmdState
+      { messageReporting := .reported ∘ reportedMessage config.error, binderIds }
+    let cmds := result.commands.map (·.stx)
+    for cmd in cmds do EmbeddedLeanSyntax.save cmd
+    let messages : MessageLog := result.messages.foldl (init := {}) (·.add ·)
 
     let nonTerm := cmds.filter (! Parser.isTerminalCommand ·)
     if let some maxCmds := maxCommands then
@@ -486,70 +464,42 @@ meta def elabCommands [Literal k] (config : LeanBlockConfig) (str : TSyntax k)
         let blame := nonTerm[0]? |>.getD (← getRef)
         logErrorAt blame m!"Expected at least {minCmds} commands, but got {nonTerm.size} commands."
 
+    let trees := result.commands.map (·.infoTree?)
     let origEnv ← getEnv
-    let binderIds ← getBinderIds
     try
-      setEnv cmdState.env
-      setScopes cmdState.scopes
-
-      -- The inner linter has already run correctly via elabCommandTopLevel, so we need to avoid
-      -- re-running it.
-      for t in cmdState.infoState.trees do
-        pushInfoTree (disableUnusedVarLinterInInfoTree t)
-
-
-      let nonSilentMsgs := cmdState.messages.toArray.filter (!·.isSilent)
-      -- One batched highlighting pass shares caches between the whole block's commands. The binder
-      -- IDs of earlier blocks give section variables the IDs of their `variable` commands.
-      let (hlArr, binderIds') ← highlightManyWithBinderIds binderIds cmds nonSilentMsgs cmdTrees
-        (includeUnparsed := true) (startPos? := some startPos)
-      setBinderIds binderIds'
-      let hls := hlArr.foldl (· ++ ·) Highlighted.empty
-
-      toHighlightedLeanContent config.show hls str
+      setEnv result.cmdState.env
+      setScopes result.cmdState.scopes
+      -- The binder IDs of earlier blocks give section variables the IDs of their `variable`
+      -- commands.
+      setBinderIds (← aliasTrees binderIds trees).2
+      toHighlightedLeanContent config.show result.highlighted nonTerm str
     finally
       let outputs ←
-        if config.name.isSome then highlightOutputs cmdState.messages binderIds cmdTrees
-        else pure []
+        if config.name.isSome then highlightOutputs messages binderIds trees else pure []
       if !config.keep then
         setEnv origEnv
 
-      saveAndReportMessages config.name config.error str cmdState.messages outputs
-
-where
-  runCommand (act : Command.CommandElabM Unit) (stx : Syntax)
-      (cctx : Command.Context) (cmdState : Command.State) :
-      DocElabM Command.State := do
-    let (output, cmdState) ←
-      match (← liftM <| IO.FS.withIsolatedStreams <| EIO.toIO' <| (act.run cctx).run cmdState) with
-      | (output, .error e) => Lean.logError e.toMessageData; pure (output, cmdState)
-      | (output, .ok ((), cmdState)) => pure (output, cmdState)
-
-    if output.trimAscii.isEmpty then return cmdState
-
-    let log : MessageData → Command.CommandElabM Unit :=
-      if let some tok := firstToken? stx then logInfoAt tok
-      else logInfo
-
-    match (← liftM <| EIO.toIO' <| ((log output).run cctx).run cmdState) with
-    | .error _ => pure cmdState
-    | .ok ((), cmdState) => pure cmdState
+      saveMessages config.name outputs
+      if config.error && !messages.hasErrors then
+        throwErrorAt str "Error expected in code block, but none occurred"
 
 /--
 Elaborates the provided Lean command in the context of the current Verso module.
 -/
-@[code_block]
+@[incremental, code_block]
 meta def lean : CodeBlockExpanderOf LeanBlockConfig
   | config, str => do
     -- Only a code block is rendered wide enough for its line lengths to matter.
     if config.show then warnLongLines str
-    elabCommands config str toHighlightedLeanBlock
+    elabCommands config str fun shouldShow hls _ str => toHighlightedLeanBlockOf shouldShow hls str
 
 @[role]
 meta def leanCommand : RoleExpanderOf LeanBlockConfig
   | config, inls => do
     if let some str ← onlyCode? inls then
-      elabCommands config str toHighlightedLeanInline (minCommands := some 1) (maxCommands := some 1)
+      elabCommands config str
+        (fun shouldShow hls _ str => do toHighlightedLeanInline shouldShow (← IO.wait hls) str)
+        (minCommands := some 1) (maxCommands := some 1)
     else
       `(sorry)
 

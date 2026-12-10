@@ -8,6 +8,7 @@ public import VersoGen.Server.Reuse
 public import VersoGen.Fuzz.Report
 import Verso.SyntaxUtils
 import Verso.Doc.PartialDirectiveView
+import Verso.Doc.Elab.LeanCodeRecord
 
 set_option doc.verso true
 
@@ -16,7 +17,9 @@ The fuzzer's oracles, which decide whether a fuzz run has failed. The semantic o
 re-elaborating server's observations with those of a cold elaboration of the same text. The reuse
 oracle reads the trace records ({name}`Verso.Doc.Concrete.BlockElabOutline`) of the trace class
 `Elab.Verso.blocks`, and fails when a block of {lit}`requiredReusedBlocks` was elaborated again or a
-child of {lit}`requiredReusedChildren` wasn't reused. The language server oracle compares the
+child of {lit}`requiredReusedChildren` wasn't reused. It also reads the trace records of
+`Elab.Verso.leanCode`, and fails when Lean didn't reuse a command or tactic of a {lit}`lean` block
+that {lit}`leanCodeViolations` requires. The language server oracle compares the
 responses to LSP requests with the surface document. The liveness oracle fails when the watchdog of
 an execution stops it.
 -/
@@ -32,6 +35,7 @@ open VersoGen.Genre (GenreProfile)
 
 open Verso.Doc (PartialDirectiveView)
 
+open Verso.Doc.Elab (LeanCodeRecord CommandRecord TacticRecord leanCodeRecord?)
 
 /-- The responses to go to definition and highlighting at the use of a link or footnote. -/
 public structure AtUse where
@@ -45,6 +49,8 @@ deriving Inhabited
 
 /-- What the fuzzer observes of a document at one moment. -/
 public structure Observation where
+  /-- The text of the document that the server elaborated. -/
+  text : String
   /-- The diagnostics, as given by {name}`comparableDiagnostics`. -/
   diagnostics : Array TextDiagnostic
   /-- The response to {lit}`textDocument/documentSymbol`. -/
@@ -65,21 +71,84 @@ public structure Observation where
   rendered : Array RenderedDiagnostic := #[]
 deriving Inhabited
 
+/-- The trace records of `Elab.Verso.leanCode` among the diagnostics {name}`diags`. -/
+def leanCodeRecords (diags : Array TextDiagnostic) : Array LeanCodeRecord :=
+  diags.filterMap (leanCodeRecord? ·.text)
+
+/-- The byte positions where the code of the trace record {name}`r` starts and ends. -/
+def codeRange? (r : LeanCodeRecord) : Option (Nat × Nat) := do
+  return ((← r.commands[0]?).start, (← r.commands.back?).stop)
+
+/--
+Whether {name}`msg` has the form of a message of Lean's parser: {lit}`expected …` or
+{lit}`unexpected …; expected …`.
+-/
+def isParseErrorMessage (msg : String) : Bool :=
+  msg.startsWith "expected " || msg.startsWith "unexpected " && msg.contains "; expected "
+
+/--
+Whether a diagnostic is an error with the message of a parse error that starts in the code of a
+{lit}`lean` block of the observation {name}`o`. The code blocks are those of the trace records among
+the observation's diagnostics.
+-/
+def Observation.isLeanParseError (o : Observation) : TextDiagnostic → Bool :=
+  let fileMap := FileMap.ofString o.text
+  let code := (leanCodeRecords o.diagnostics).filterMap codeRange?
+  fun d =>
+    let pos := (fileMap.lspPosToUtf8Pos d.pos).byteIdx
+    d.severity == "error" && isParseErrorMessage d.text &&
+      code.any fun (start, stop) => start ≤ pos && pos ≤ stop
+
+/-- The first line of the message with the digest of a document's value. -/
+def documentDigestHeading : String := "value digest of the document"
+
+/--
+Whether the parse errors of Lean code are the same in the observations {name}`inc` and {name}`cold`,
+with their messages and ends.
+
+The highlighting of Lean code in a document's value contains the code's parse errors. The value
+digests of the documents are compared only when the parse errors are the same, since Lean can keep a
+parse error's message and end from before an edit.
+-/
+def sameLeanParseErrors (inc cold : Observation) : Bool :=
+  let i := inc.diagnostics.filter inc.isLeanParseError
+  let c := cold.diagnostics.filter cold.isLeanParseError
+  (i.foldl Array.erase c).isEmpty && (c.foldl Array.erase i).isEmpty
+
+/--
+The diagnostics {name}`ds` of an observation {name}`o` as the semantic oracle compares them between
+the servers. A parse error of Lean code ({name}`Observation.isLeanParseError`) keeps its start and
+severity, and its message and end are replaced by fixed ones. Without {name}`documentDigest`, the
+digest in the message with the digest of the document's value is replaced by a fixed text.
+-/
+def Observation.comparedBetweenServers (o : Observation) (ds : Array TextDiagnostic)
+    (documentDigest : Bool) : Array TextDiagnostic :=
+  let isLeanParseError := o.isLeanParseError
+  ds.map fun d =>
+    if isLeanParseError d then
+      { d with text := "(a parse error of Lean code)", endPos := d.pos }
+    else if !documentDigest && d.text.startsWith (documentDigestHeading ++ "\n") then
+      { d with text := documentDigestHeading ++ "\n(not compared)" }
+    else d
+
 /--
 The changes in the diagnostics that an editor shows: in each server, between the shown diagnostics
 and the interactive ones, and then between the two servers' shown diagnostics.
 -/
 def Observation.shownChanges (inc cold : Observation) : Array Change :=
+  let digest := sameLeanParseErrors inc cold
+  let incShown := inc.comparedBetweenServers inc.shown digest
+  let coldShown := cold.comparedBetweenServers cold.shown digest
   publishedChanges .reElaborating inc.shown inc.rendered ++
     publishedChanges .cold cold.shown cold.rendered ++
-    (cold.shown.foldl Array.erase inc.shown).map (.shown .reElaborating .otherServer) ++
-    (inc.shown.foldl Array.erase cold.shown).map (.shown .cold .otherServer)
+    (coldShown.foldl Array.erase incShown).map (.shown .reElaborating .otherServer) ++
+    (incShown.foldl Array.erase coldShown).map (.shown .cold .otherServer)
 
 /--
 The changes between an observation of the re-elaborating server, {name}`inc`, and one of the cold
 server, in the order diagnostics, published diagnostics, document symbols, folding ranges, hovers,
 proof states, go to definition and highlights at each use, semantic tokens. Diagnostics are
-compared as multisets.
+compared as multisets, as {name}`Observation.comparedBetweenServers` gives them.
 -/
 public def Observation.changes (inc cold : Observation) : Array Change :=
   let json (change : JsonDifference → Change) (i c : Json) : Array Change :=
@@ -92,17 +161,18 @@ public def Observation.changes (inc cold : Observation) : Array Change :=
     let c? := cold.uses.find? (·.position == u.position)
     json (.definition u.position) u.definition ((c?.map (·.definition)).getD .null) ++
       json (.highlight u.position) u.highlight ((c?.map (·.highlight)).getD .null)
-  diagnosticChanges inc.diagnostics cold.diagnostics ++ inc.shownChanges cold ++
+  let digest := sameLeanParseErrors inc cold
+  diagnosticChanges (inc.comparedBetweenServers inc.diagnostics digest)
+      (cold.comparedBetweenServers cold.diagnostics digest) ++ inc.shownChanges cold ++
     json .symbols inc.symbols cold.symbols ++ json .folding inc.folding cold.folding ++ hovers ++
     proofStates ++ uses ++ (tokensChange? inc.tokens cold.tokens).toArray
 
 /--
 The differences between an observation of the re-elaborating server, {name}`inc`, and one of the
-cold server, given the text that each server elaborated.
+cold server.
 -/
-public def Observation.differences (inc cold : Observation) (incText coldText : String) :
-    Array Difference :=
-  (inc.changes cold).map (Difference.of incText coldText (blockOutlines cold.diagnostics))
+public def Observation.differences (inc cold : Observation) : Array Difference :=
+  (inc.changes cold).map (Difference.of inc.text cold.text (blockOutlines cold.diagnostics))
 
 /--
 Whether a response is an error that the protocol allows for a request that arrives while the server
@@ -265,31 +335,42 @@ public def requiredReusedChildren (profile : GenreProfile) (before after : Array
     (editPos : String.Pos.Raw)
     (excluded : BlockOutline → Bool := fun _ => false) (onPath : BlockOutline → Bool := fun _ => true)
     (order : BlockOutline → Array BlockOutline := (·.children))
-    (changeEnd? : Option String.Pos.Raw := none) : Array BlockOutline := Id.run do
-  let beforeNodes := before.flatMap (·.flatten)
-  let afterNodes := after.flatMap (·.flatten)
-  let outsideChange (k : BlockOutline) :=
-    k.stopPos < editPos || changeEnd?.any (· < k.startPos)
-  let required (k : BlockOutline) :=
-    k.range?.isSome && outsideChange k && beforeNodes.contains k && afterNodes.contains k &&
-      !excluded k
-  -- The nodes that contain the edit position, outermost first, as long as they run children.
-  let pathIn (nodes : Array BlockOutline) := nodes.filter (containsPos editPos)
-    |>.takeWhile fun b => runsChildren profile b && onPath b
-  let containedBefore (b : BlockOutline) := beforeNodes.any fun o =>
-    o.startPos == b.startPos && o.kind == b.kind && containsPos editPos o
-  let inAfter := pathIn afterNodes
-  let path := if inAfter.isEmpty then pathIn beforeNodes
-    else inAfter.extract 0 1 ++ (inAfter.extract 1).takeWhile containedBefore
-  let mut result := #[]
-  for p in path, next? in path.map some |>.extract 1 |>.push none do
-    let reused := (order p).takeWhile required
-    result := result ++ reused
-    -- The next node of the path is a child of this one, and it follows the reused children only
-    -- when every child before it is reused.
-    let some next := next? | break
-    unless (order p)[reused.size]?.any (·.startPos == next.startPos) do break
-  return result
+    (changeEnd? : Option String.Pos.Raw := none) : Array BlockOutline :=
+  (reusedAlongPath profile before after editPos excluded onPath order changeEnd?).1
+where
+  /--
+  The children of {lit}`requiredReusedChildren`, and the child of the path's innermost node that
+  comes right after its prefix in {name}`order`. That child is {name}`none` when the path is empty
+  or when a node of the path doesn't come right after its parent's prefix.
+  -/
+  reusedAlongPath (profile : GenreProfile) (before after : Array BlockOutline)
+      (editPos : String.Pos.Raw) (excluded onPath : BlockOutline → Bool)
+      (order : BlockOutline → Array BlockOutline) (changeEnd? : Option String.Pos.Raw) :
+      Array BlockOutline × Option BlockOutline := Id.run do
+    let beforeNodes := before.flatMap (·.flatten)
+    let afterNodes := after.flatMap (·.flatten)
+    let outsideChange (k : BlockOutline) :=
+      k.stopPos < editPos || changeEnd?.any (· < k.startPos)
+    let required (k : BlockOutline) :=
+      k.range?.isSome && outsideChange k && beforeNodes.contains k && afterNodes.contains k &&
+        !excluded k
+    -- The nodes that contain the edit position, outermost first, as long as they run children.
+    let pathIn (nodes : Array BlockOutline) := nodes.filter (containsPos editPos)
+      |>.takeWhile fun b => runsChildren profile b && onPath b
+    let containedBefore (b : BlockOutline) := beforeNodes.any fun o =>
+      o.startPos == b.startPos && o.kind == b.kind && containsPos editPos o
+    let inAfter := pathIn afterNodes
+    let path := if inAfter.isEmpty then pathIn beforeNodes
+      else inAfter.extract 0 1 ++ (inAfter.extract 1).takeWhile containedBefore
+    let mut result := #[]
+    for p in path, next? in path.map some |>.extract 1 |>.push none do
+      let reused := (order p).takeWhile required
+      result := result ++ reused
+      -- The next node of the path is a child of this one, and it follows the reused children only
+      -- when every child before it is reused.
+      let some next := next? | return (result, (order p)[reused.size]?)
+      unless (order p)[reused.size]?.any (·.startPos == next.startPos) do return (result, none)
+    return (result, none)
 
 /--
 The trace record ({name}`BlockElabOutline`) among {name}`diags` of the top-level block that
@@ -525,11 +606,22 @@ def requiredAcrossStates (profile : GenreProfile) (before : Array BlockOutline)
     | some first => kept.all fun nodes =>
       (child? nodes).any (·.unsetTrailing.eqWithInfo first.unsetTrailing)
     | none => false
-  let onPath (b : BlockOutline) :=
-    path.any fun n => n.getKind == b.kind && syntaxStart? n == some b.startPos
-  requiredReusedChildren profile before (blocksElaboratedAgain prev diags) editPos
-    (onPath := onPath) (order := orderAcross (directivePriority profile) states)
-    |>.filter fun r => recorded.any (sameChild r) && unchanged r
+  (reusedAcrossStates profile before prev diags editPos states).1.filter fun r =>
+    recorded.any (sameChild r) && unchanged r
+where
+  /--
+  The children of {name}`requiredReusedChildren` on the path of {name}`keptPath`, along the order of
+  elaboration of {name}`orderAcross`, and the child of the path's innermost node that comes right
+  after them, as {name}`requiredReusedChildren.reusedAlongPath` gives them.
+  -/
+  reusedAcrossStates (profile : GenreProfile) (before : Array BlockOutline)
+      (prev diags : Array TextDiagnostic) (editPos : String.Pos.Raw)
+      (states : Array (Array Syntax)) : Array BlockOutline × Option BlockOutline :=
+    let path := (keptPath states editPos)[0]?.getD #[]
+    let onPath (b : BlockOutline) :=
+      path.any fun n => n.getKind == b.kind && syntaxStart? n == some b.startPos
+    requiredReusedChildren.reusedAlongPath profile before (blocksElaboratedAgain prev diags)
+      editPos (fun _ => false) onPath (orderAcross (directivePriority profile) states) none
 
 /--
 The blocks of {name}`requiredReusedBlocks` that were elaborated again, as new trace records show.
@@ -599,23 +691,157 @@ def childViolations (profile : GenreProfile) (before : Array BlockOutline)
     (oneEdit waited lspEdit : Bool) (prev diags : Array TextDiagnostic)
     (intermediate : Array (Array TextDiagnostic)) (states : Array (Array Syntax))
     (changeEnd? : Option String.Pos.Raw := none) : Array BlockOutline :=
-  let childrenRequired := oneEdit || waited || lspEdit && (blockRecordAt? prev editPos).isSome &&
-    (newBlockRecord? prev diags editPos).isSome
-  let atParseError := childrenAtParseError prev diags editPos
   let requiredChildren :=
-    if childrenRequired then
+    if childrenRequired editPos oneEdit waited lspEdit prev diags then
       requiredReusedChildren profile before (blocksElaboratedAgain prev diags) editPos
-        (excluded := fun r =>
-          atParseError.any (sameChild r) || changedInIntermediate intermediate r)
-        (order := childrenInOrder (childRecords prev) ((intermediate.push diags).map childRecords))
-        (changeEnd? := changeEnd?)
+        (excluded := excludedChild editPos prev diags intermediate)
+        (order := orderInStates prev diags intermediate) (changeEnd? := changeEnd?)
     else requiredAcrossStates profile before prev diags editPos states
   let reusedChildren := childrenReused prev diags
   requiredChildren.filter fun r => !reusedChildren.any (sameChild r)
+where
+  /--
+  Whether the children before the edit are required along the order of elaboration of the
+  diagnostics: after a sequence of one LSP edit, after a longer sequence that the fuzzer waited
+  between, and after an LSP edit of a longer sequence when trace records show the edited block
+  before and after it.
+  -/
+  childrenRequired (editPos : String.Pos.Raw) (oneEdit waited lspEdit : Bool)
+      (prev diags : Array TextDiagnostic) : Bool :=
+    oneEdit || waited || lspEdit && (blockRecordAt? prev editPos).isSome &&
+      (newBlockRecord? prev diags editPos).isSome
+  /--
+  Whether the child {name}`r` is left out of the required children: it ends at a parse error, or it
+  differs in an intermediate state.
+  -/
+  excludedChild (editPos : String.Pos.Raw) (prev diags : Array TextDiagnostic)
+      (intermediate : Array (Array TextDiagnostic)) (r : BlockOutline) : Bool :=
+    (childrenAtParseError prev diags editPos).any (sameChild r) ||
+      changedInIntermediate intermediate r
+  /-- The children of a node in the order of elaboration that the trace records give. -/
+  orderInStates (prev diags : Array TextDiagnostic) (intermediate : Array (Array TextDiagnostic)) :
+      BlockOutline → Array BlockOutline :=
+    childrenInOrder (childRecords prev) ((intermediate.push diags).map childRecords)
+
+/-! # Lean Code -/
+
+/--
+The kinds of the tactic steps that contain an edit and in which Lean still reuses the tactics before
+the edit: bullets and {lit}`have`, whose proof after {lit}`by` reuses its tactics.
+-/
+def tacticsKeepingReuse : List SyntaxNodeKind := [`Lean.cdot, ``Lean.Parser.Tactic.tacticHave__]
+
+/--
+The tactics of the command record {name}`cmd` that the reuse oracle requires to be reused after an
+edit whose first change is at byte {name}`edit`: those that end before it, are inside no tactic step
+that contains it other than those of {name}`tacticsKeepingReuse`, and end before every error in the
+command from its first tactic on, at the byte positions {name}`errors`. Lean doesn't keep the
+result of a tactic that throws, and it doesn't run the tactics after it. A parse error starts where
+the token before it ends, and the tactic that ends there may have reached past the edit before it.
+-/
+def requiredTactics (cmd : CommandRecord) (edit : Nat) (errors : Array Nat) : Array TacticRecord :=
+  let inCommand := errors.filter fun p => cmd.tactics[0]?.any (·.start ≤ p) && p < cmd.stop
+  cmd.tactics.filter fun t => t.stop < edit && inCommand.all (t.stop < ·) &&
+    cmd.tactics.all fun s =>
+      !(s.start < edit && edit ≤ s.stop && s.start ≤ t.start && t.stop ≤ s.stop) ||
+        tacticsKeepingReuse.contains s.kind
+
+/--
+The commands and tactics of the {lit}`lean` code block edited at {name}`editPos` that the reuse
+oracle requires and that Lean didn't reuse, as their byte ranges.
+
+The commands are those of the code block's trace record in {name}`prev` whose text ends before
+{name}`editPos`, which a new trace record in {name}`diags` gives with the same range. Lean
+elaborates a command again when its text or the text before it changes, its trailing whitespace
+and comments included. The tactics are those of {name}`requiredTactics` in the first command that Lean didn't
+reuse, when {name}`tactics` is true. {name}`text` is the text after the edit, and the positions of
+the errors among {name}`diags` are found in it. Nothing is required unless
+{name}`getsPrevious` is true for the code block's outline among {name}`before`, so that Lean has
+the code block's previous elaboration.
+-/
+def leanCodeViolations (text : String) (before : Array BlockOutline) (editPos : String.Pos.Raw)
+    (prev diags : Array TextDiagnostic) (getsPrevious : BlockOutline → Bool) (tactics : Bool) :
+    Array (Nat × Nat) := Id.run do
+  let edit := editPos.byteIdx
+  let prevRecords := leanCodeRecords prev
+  let some old := prevRecords.find? fun r => (codeRange? r).any fun (s, e) => s ≤ edit && edit ≤ e
+    | return #[]
+  let some (codeStart, _) := codeRange? old | return #[]
+  -- A trace record that is unchanged shows that the code block wasn't elaborated again.
+  let some new := (leanCodeRecords diags).find? fun r =>
+      !prevRecords.contains r && (codeRange? r).any (·.1 == codeStart)
+    | return #[]
+  let block? := (before.flatMap (·.flatten)).find? fun b =>
+    b.kind == ``Lean.Doc.Parser.Block.codeblock && b.range?.isSome &&
+      b.startPos.byteIdx < codeStart && codeStart ≤ b.stopPos.byteIdx
+  unless block?.any getsPrevious do return #[]
+  let commands := old.commands.filter (·.stop < edit) |>.filterMap fun c =>
+    new.commands.find? fun c' => c'.start == c.start && c'.stop == c.stop
+  let fileMap := FileMap.ofString text
+  let errors := diags.filter (·.severity == "error") |>.map fun d =>
+    (fileMap.lspPosToUtf8Pos d.pos).byteIdx
+  let tacticRanges := if !tactics then #[] else
+    match new.commands.find? fun c => !c.reused && c.start < edit && edit ≤ c.stop with
+    | some cmd =>
+      requiredTactics cmd edit errors |>.filter (!·.reused) |>.map fun t => (t.start, t.stop)
+    | none => #[]
+  return (commands.filter (!·.reused) |>.map fun c => (c.start, c.stop)) ++ tacticRanges
+
+/-- The code block syntax node among {name}`blocks` and inside them that starts at {name}`start`. -/
+def codeBlockAt? (blocks : Array Syntax) (start : String.Pos.Raw) : Option Syntax :=
+  (blocks.flatMap blockNodes).find? fun n =>
+    n.isOfKind ``Lean.Doc.Parser.Block.codeblock && syntaxStart? n == some start
+
+/--
+Whether the code block {name}`b` has the same opening line in each of the states {name}`states` and
+a closing fence in each of them. Each state is given by its top-level blocks, and there is at least
+one.
+-/
+def sameCodeBlockIn (states : Array (Array Syntax)) (b : BlockOutline) : Bool :=
+  -- The fence and the name with the arguments are the first two arguments of a code block's node,
+  -- and the closing fence is the fourth.
+  let opening (n : Syntax) := mkNullNode #[n[0], n[1]]
+  match states.mapM (codeBlockAt? · b.startPos) with
+  | some nodes => !nodes.isEmpty && nodes.all fun n => !n[3].isMissing &&
+      nodes[0]?.any fun first => (opening n).eqWithInfo (opening first)
+  | none => false
+
+/--
+Whether the language server elaborates the code block {name}`b`, which contains {name}`editPos`,
+with its previous elaboration, given the conditions of {name}`childViolations`.
+
+A top-level code block has it. A child has it when it comes right after the reused children of its
+parent at the end of the path of {name}`requiredReusedChildren`. After a sequence that the fuzzer
+didn't wait between, the reused children are those of {name}`requiredAcrossStates`, all children
+before the code block must be among them, and {name}`sameCodeBlockIn` must be true for the sequence's
+states. After a longer sequence that the fuzzer waited between, each intermediate state has a trace
+record of the code block's commands.
+-/
+def getsPreviousCode (profile : GenreProfile) (before : Array BlockOutline)
+    (editPos : String.Pos.Raw) (oneEdit waited lspEdit : Bool) (prev diags : Array TextDiagnostic)
+    (intermediate : Array (Array TextDiagnostic)) (states : Array (Array Syntax))
+    (changeEnd? : Option String.Pos.Raw) (b : BlockOutline) : Bool :=
+  let isB (n : BlockOutline) := n.startPos == b.startPos && n.kind == b.kind
+  let codeStarts := (leanCodeRecords prev).filterMap fun r => (codeRange? r).map (·.1) |>.filter
+    fun s => b.startPos.byteIdx < s && s ≤ b.stopPos.byteIdx
+  let inEachIntermediate := intermediate.all fun state =>
+    (leanCodeRecords state).any fun r => (codeRange? r).any fun (s, _) => codeStarts.contains s
+  if childViolations.childrenRequired editPos oneEdit waited lspEdit prev diags then
+    let (_, next?) := requiredReusedChildren.reusedAlongPath profile before
+      (blocksElaboratedAgain prev diags) editPos
+      (childViolations.excludedChild editPos prev diags intermediate) (fun _ => true)
+      (childViolations.orderInStates prev diags intermediate) changeEnd?
+    (before.contains b || next?.any isB) && inEachIntermediate
+  else
+    let (reused, next?) :=
+      requiredAcrossStates.reusedAcrossStates profile before prev diags editPos states
+    let required := requiredAcrossStates profile before prev diags editPos states
+    (before.contains b || next?.any isB && reused.all required.contains) && sameCodeBlockIn states b
 
 /--
 Applies the reuse oracle after an edit sequence or one of its LSP edits, and describes the
-violations of {name}`blockViolations` and {name}`childViolations` if there are any.
+violations of {name}`blockViolations`, {name}`childViolations` and {name}`leanCodeViolations` if
+there are any.
 
 {name}`profile` is the document's genre profile, {name}`before` are the top-level block outlines
 before the edit, {name}`prev` and {name}`diags` are its diagnostics before and after, and
@@ -637,17 +863,25 @@ public def reuseViolation? (profile : GenreProfile) (text : String) (before : Ar
   let early := blockViolations before editPos oneEdit prev diags
   let notReused := childViolations profile before editPos oneEdit waited lspEdit prev diags
     intermediate states changeEnd?
-  if early.isEmpty && notReused.isEmpty then none
+  let code := leanCodeViolations text before editPos prev diags
+    (getsPreviousCode profile before editPos oneEdit waited lspEdit prev diags intermediate states
+      changeEnd?)
+    (childViolations.childrenRequired editPos oneEdit waited lspEdit prev diags)
+  if early.isEmpty && notReused.isEmpty && code.isEmpty then none
   else
     let fileMap := FileMap.ofString text
     let lineCol (p : Lean.Position) := s!"{p.line}:{p.column}"
     let starts (bs : Array BlockOutline) := bs.map (lineCol <| fileMap.toPosition ·.startPos)
+    let ranges := code.map fun (s, e) =>
+      s!"{lineCol (fileMap.toPosition ⟨s⟩)}-{lineCol (fileMap.toPosition ⟨e⟩)}"
     let what :=
       (if early.isEmpty then []
        else [s!"top-level blocks at {(starts early).toList} were elaborated again"]) ++
       (if notReused.isEmpty then []
        else [s!"children of lists, description lists, block quotes, directives, or items of \
-         lists or description lists at {(starts notReused).toList} weren't reused"])
+         lists or description lists at {(starts notReused).toList} weren't reused"]) ++
+      (if code.isEmpty then []
+       else [s!"Lean commands or tactics at {ranges.toList} weren't reused"])
     some s!"{" and ".intercalate what}, although the reuse oracle requires them to be reused: \
       they end before {lineCol (fileMap.toPosition editPos)}, the first position that the edit \
       changed, or start after the change."
@@ -785,8 +1019,8 @@ public inductive Failure where
       (edits : Array Lsp.TextEdit) (differences : Array Difference)
   /--
   Blocks of {name}`requiredReusedBlocks` were elaborated again, or children of
-  {name}`requiredReusedChildren` weren't reused, after edit sequence {name}`sequence` or after one
-  of its LSP edits.
+  {name}`requiredReusedChildren` or commands and tactics of {name}`leanCodeViolations` weren't
+  reused, after edit sequence {name}`sequence` or after one of its LSP edits.
 
   {name}`detail` names the LSP edit when the reuse oracle found the violation by checking a single
   LSP edit. It gives the lines and columns of the blocks' starts and of the first position that the

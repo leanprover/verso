@@ -46,7 +46,8 @@ deriving BEq, Repr, Inhabited
 /--
 The names and details of the document symbols of some blocks, at any depth. The names of the
 symbols of {lit}`lean` code blocks come from the blocks' first lines, shortened to 20 characters and
-`…`. Their detail is {lit}`Lean code`, with {lit}`(hidden)` for blocks hidden with `-show`. The
+`…`. Their detail is {lit}`Lean code`, with {lit}`(hidden)` for blocks hidden with `-show`,
+{lit}`(error)` for blocks that expect an error with `+error`, and {lit}`(hidden, error)` for both. The
 names of the symbols of {lit}`docstring` commands come from the commands' arguments, and their
 detail is {lit}`Documentation`.
 -/
@@ -59,7 +60,13 @@ where
     | .code _ "lean" args lines =>
       let first := (lines[0]?.map (·.text)).getD ""
       let name := if first.length > 20 then (first.take 20).copy ++ "…" else first
-      #[{ name, detail := if args == "-show" then "Lean code (hidden)" else "Lean code" }]
+      let flags := args.splitOn " "
+      let detail := match flags.contains "-show", flags.contains "+error" with
+        | true, true => "Lean code (hidden, error)"
+        | false, true => "Lean code (error)"
+        | true, false => "Lean code (hidden)"
+        | false, false => "Lean code"
+      #[{ name, detail }]
     | .command _ "docstring" args => #[{ name := args, detail := "Documentation" }]
     | b => b.innerBlocks.attach.flatMap fun ⟨c, _⟩ => ofBlock c
   decreasing_by grind
@@ -132,9 +139,9 @@ public def expectedFolds (p : GenreProfile) (doc : Part ι) : Array Fold := Id.r
         out := out.push region
     | _ => pure ()
     -- A code block's contents start on the line after its fence.
-    if let .block (.code _ name _ contents) := s.node then
+    if let .block (.code _ name args contents) := s.node then
       let text := contents.map (·.text)
-      for (first, last) in ((p.codeBlock? name).map (·.content.proofs text)).getD #[] do
+      for (first, last) in ((p.codeBlock? name args).map (·.content.proofs text)).getD #[] do
         if first < last then
           let proof : Fold := { kind? := some "proof", startLine := s.first + 1 + first,
                                 endLine := s.first + 1 + last, source := "proof" }
@@ -165,8 +172,9 @@ public def expectedProofStates (p : GenreProfile) (doc : Part ι) : Array Expect
   let fileMap := FileMap.ofString (concretizeDocument p doc)
   (layout p doc).flatMap fun s =>
     match s.node with
-    | .block (.code _ name _ contents) =>
-      let sites := ((p.codeBlock? name).map (·.content.proofStates (contents.map (·.text)))).getD #[]
+    | .block (.code _ name args contents) =>
+      let sites := ((p.codeBlock? name args).map
+        (·.content.proofStates (contents.map (·.text)))).getD #[]
       contents.zipIdx.flatMap fun (line, i) =>
         -- Line `i` of the contents is line `s.first + 1 + i` of the text, which ends with the
         -- contents' line and a line break.
@@ -176,6 +184,20 @@ public def expectedProofStates (p : GenreProfile) (doc : Part ι) : Array Expect
           let pos : String.Pos.Raw := ⟨textStart + site.pos.byteIdx⟩
           { position := fileMap.utf8PosToLspPos pos, goals := site.goals }
     | _ => #[]
+
+/--
+The lines of a document's text, counted from 0 and in order, on which its elaboration reports an
+error, once for each error, as the code blocks' contents in the genre profile {name}`p` give them.
+-/
+public def expectedErrors (p : GenreProfile) (doc : Part ι) : Array Nat :=
+  let lines := (layout p doc).flatMap fun s =>
+    match s.node with
+    | .block (.code _ name args contents) =>
+      -- A code block's contents start on the line after its fence.
+      ((p.codeBlock? name args).map (·.content.errors (contents.map (·.text)))).getD #[] |>.map
+        (s.first + 1 + ·)
+    | _ => #[]
+  lines.qsort (· < ·)
 
 /-- A link or footnote label, with the ranges of its definition and uses in a document's text. -/
 public structure LabelRanges where

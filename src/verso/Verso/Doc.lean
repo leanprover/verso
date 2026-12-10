@@ -25,7 +25,7 @@ namespace Verso
 namespace Doc
 
 open Std (Format)
-open Lean (Name Json ToJson FromJson)
+open Lean (Name NameMap Json ToJson FromJson)
 open Lean.Json (getObj?)
 
 /--
@@ -686,6 +686,11 @@ document is constructed.
 public structure DocReconstruction (genre : Genre) where
   /-- The table of highlighted code that the document's code refers to by key. -/
   highlightDeduplication : SubVerso.Highlighting.Export
+  /--
+  The key in {name}`DocReconstruction.highlightDeduplication` of each delayed highlight, by the
+  delayed highlight's name.
+  -/
+  delayedHighlights : NameMap SubVerso.Highlighting.Export.Key := {}
   /-- The URL of each of the document's link definitions, by link label. -/
   links : Std.HashMap String String := {}
   /-- The contents of each of the document's footnote definitions, by footnote label. -/
@@ -725,6 +730,26 @@ public def DocReconstruction.withDefs (docReconst : DocReconstruction genre)
   footnotes.foldl (init := docReconst) fun docReconst (label, contents) =>
     { docReconst with footnotes := docReconst.footnotes.insert label (contents docReconst) }
 
+/--
+The highlighted code under the key {name}`key` in the table of highlighted code of
+{name}`docReconst`. It panics if the table has no code under {name}`key`.
+-/
+public def reconstructHighlight (docReconst : DocReconstruction g)
+    (key : SubVerso.Highlighting.Export.Key) : SubVerso.Highlighting.Highlighted :=
+  match docReconst.highlightDeduplication.toHighlighted key with
+  | .error msg => panic! s!"Unable to export key {key}: {msg}"
+  | .ok v => v
+
+/--
+The highlighted code of the delayed highlight named {name}`name` in the document reconstruction
+data {name}`docReconst`. It panics if the document has no delayed highlight with this name.
+-/
+public def reconstructDelayedHighlight (docReconst : DocReconstruction g) (name : Name) :
+    SubVerso.Highlighting.Highlighted :=
+  match docReconst.delayedHighlights.find? name with
+  | none => panic! s!"No delayed highlight named {name}"
+  | some key => reconstructHighlight docReconst key
+
 
 /--
 The result type of values created by Verso's {lit}`#doc` and {lit}`#docs` commands. A value of type
@@ -758,7 +783,10 @@ public def VersoDoc.toPart: VersoDoc genre → Part genre
       if let .ok highlightJson := json.getObjVal? "highlight" then
         match SubVerso.Highlighting.Export.fromJson? highlightJson with
         | .error e => panic! s!"Failed to deserialize Export data from parsed JSON: {e}"
-        | .ok table => construct { highlightDeduplication := table }
+        | .ok table =>
+          match json.getObjValAs? (NameMap SubVerso.Highlighting.Export.Key) "delayedHighlights" with
+          | .ok delayedHighlights => construct { highlightDeduplication := table, delayedHighlights }
+          | .error _ => construct { highlightDeduplication := table }
       else construct { highlightDeduplication := {} }
 
 /--

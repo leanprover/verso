@@ -295,23 +295,32 @@ public meta def partCommand (cmd : VersoBlock) : PartElabM Unit := do
   | none => elabTopLevelBlockSyntax cmd
 
 /--
-Resets the part state for the top-level block {name}`cmd`, and returns the block index counter's
-value from before the block, which {name}`endTopLevelBlock` restores after it.
+Resets the state for the top-level block {name}`cmd` whose declaration name is {name}`name`, and
+returns the block index counter, the generator of the names of delayed highlights and the number of
+sequences of children from before the block, which {name}`endTopLevelBlock` restores after it.
 
-The counter starts at 0 for the block, and {name}`PartElabM.State.blockHasMissing` records whether
-{name}`cmd` contains {name}`Syntax.missing`.
+The counters start at 0 for the block, the names of delayed highlights are under {name}`name`, and
+{name}`PartElabM.State.blockHasMissing` records whether {name}`cmd` contains {name}`Syntax.missing`.
 -/
-public meta def startTopLevelBlock (cmd : VersoBlock) : PartElabM Nat := do
+public meta def startTopLevelBlock (name : Name) (cmd : VersoBlock) :
+    PartElabM (Nat × DeclNameGenerator × Nat) := do
   let saved := (← getThe PartElabM.State).nextBlockIndex
+  let docState ← getThe DocElabM.State
+  let savedNames := (docState.delayedHighlightNames, docState.delayedHighlightChildSequences)
   modifyThe PartElabM.State ({ · with nextBlockIndex := 0, blockHasMissing := cmd.raw.hasMissing })
-  return saved
+  modifyThe DocElabM.State
+    ({ · with delayedHighlightNames := .ofPrefix name, delayedHighlightChildSequences := 0 })
+  return (saved, savedNames)
 
 /--
-Ends the elaboration of a top-level block, restoring the block index counter's value {name}`saved`
-returned by {name}`startTopLevelBlock`.
+Ends the elaboration of a top-level block, restoring the block index counter, the generator of the
+names of delayed highlights and the number of sequences of children that
+{name}`startTopLevelBlock` returned.
 -/
-public meta def endTopLevelBlock (saved : Nat) : PartElabM Unit :=
-  modifyThe PartElabM.State ({ · with nextBlockIndex := saved })
+public meta def endTopLevelBlock (saved : Nat × DeclNameGenerator × Nat) : PartElabM Unit := do
+  modifyThe PartElabM.State ({ · with nextBlockIndex := saved.1 })
+  modifyThe DocElabM.State
+    ({ · with delayedHighlightNames := saved.2.1, delayedHighlightChildSequences := saved.2.2 })
 
 /--
 Elaborates the top-level block {name}`cmd` with {name}`partCommand`, using {name}`name` as the
@@ -325,7 +334,7 @@ index stays unused. The environment and the messages are not part of that state 
 back.
 -/
 public meta def elabTopLevelBlock (name : Name) (cmd : VersoBlock) : PartElabM Unit := do
-  let saved ← startTopLevelBlock cmd
+  let saved ← startTopLevelBlock name cmd
   withTheReader DocElabContext ({ · with declName := name }) <| partCommand cmd
   endTopLevelBlock saved
 
@@ -559,10 +568,18 @@ public meta def _root_.Lean.Doc.Parser.Block.blockquote.expand : BlockExpander
   | _ =>
     throwUnsupportedSyntax
 
+/--
+The opening fence, name and arguments of the code block {name}`stx`, or {name}`none` for another
+block. The old snapshot of a code block is kept only when the old block is a code block with the
+same opening fence, name and arguments.
+-/
+meta def codeBlockOpeningLine (stx : Syntax) : Option Syntax :=
+  if stx.isOfKind ``Lean.Doc.Parser.Block.codeblock then some (mkNullNode #[stx[0], stx[1]])
+  else none
 
 @[block_expander Lean.Doc.Parser.Block.codeblock, incremental]
 public meta def _root_.Lean.Doc.Parser.Block.codeblock.expand : BlockExpander
-  | .codeblock v => do
+  | .codeblock v => Incremental.withNarrowedReuse codeBlockOpeningLine v.stx do
     let some nameStx := v.name?
       | return ← ``(Block.code $(quote v.getVersoCodeBlock))
     let args ← parseArgs v.args

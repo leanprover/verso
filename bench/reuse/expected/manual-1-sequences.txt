@@ -1,14 +1,20 @@
 manual-1.json
-edit 1 reparent typing
-  26:0-26:0 "   "
-  27:0-27:0 "   "
-  28:0-28:0 " "
-  28:1-28:1 "  "
-edit 2 insertSibling garbage
-  34:0-34:0 "%%%"
-  34:3-34:3 "[ante-79205]: https://example.com/aliquam\n\n"
-  34:0-34:3 ""
-edit 3 insertSibling wholeHunks
-  66:0-66:0 "* Ultricies lacus ante neque at tincidunt diam semper a blandit aliquam dignissim.\n\n"
-edit 4 deleteSibling typing
-  72:0-74:0 ""
+edit 1 insertSibling garbage
+  30:0-30:0 "*_"
+  30:2-30:2 ":::paragraph\nElementum pretium condimentum _donec fermentum_ nisl suspendisse sollicitudin mattis eget egestas ante.\n\n"
+  30:0-30:2 ""
+  34:0-34:0 "[^"
+  34:2-34:2 "theorem ante_14862a8b : ∀ (x : Nat), x + 3 = 3 + x := by\n  intro x\n  have varius_b3c4d32e : True := trivial\n  rfl\n\ndef eleifend_c3feda45 : Nat := 30\n\nexample : 38 < 76 := by decide\n```\n\n{margin}[Quisque blandit dignissim] quisque a at rutrum consequat est.\n:::\n\n```lean -show\n"
+  34:0-34:2 ""
+edit 2 deparent typo
+  121:1-121:1 "\n# "
+  121:1-122:2 ""
+  121:1-121:2 ""
+edit 3 insertSibling typo
+  142:129-142:129 " {x}"
+  142:129-142:133 ""
+  142:0-142:0 ": Nisl\n\n  Habitant arcu semper porttitor condimentum `fringilla viverra` felis vehicula neque pharetra. Libero donec vel libero etiam neque nibh interdum accumsan urna sodales quam.\n\n"
+edit 4 insertSibling garbage
+  146:0-146:0 "```"
+  146:3-146:3 "Habitant posuere ultrices congue vehicula sagittis vehicula convallis vehicula at vehicula quam. Erat auctor porta auctor interdum posuere consequat felis aliquet dictum erat arcu.\n\n"
+  146:0-146:3 ""
