@@ -46,11 +46,11 @@ structure Theme where
   -/
   pageTemplate : Template
   /--
-  Blog posts are rendered using `pageTemplate`, with the result being passed in the `"content"`
+  Blog posts are rendered using `postTemplate`, with the result being passed in the `"content"`
   parameter to `primaryTemplate`. This template should use the `"title"` and `"content"` parameters
   to construct the contents of the post. Additionally, the `"metadata"` template of type
-  `"Post.PartMetadata"` may be present; if so, it can be used to render the author, date, and
-  categories of the post.
+  `Post.PartMetadata` may be present; if so, it can be used to render the author, date, subtitle,
+  featured image, and categories of the post.
   -/
   postTemplate : Template
   /--
@@ -296,6 +296,12 @@ def page : Template := do
     </article>
   }
 
+/-- Renders a post's featured image, if it has one. -/
+private def featuredImage (md : Post.Meta) : Html :=
+  match md.featuredImage with
+  | some img => html%{<div class="featured-image"><img src={img.src} alt={img.alt}/></div>}
+  | none => Html.empty
+
 def post : Template := do
   let catAddr ← do
     if let some p := (← param? "path") then
@@ -313,6 +319,11 @@ def post : Template := do
           <div class="date">
             {md.date.toIso8601String}
           </div>
+          {featuredImage md}
+          { match md.subtitle with
+            | some subtitle => html%{<div class="subtitle">{subtitle}</div>}
+            | none => Html.empty
+          }
           {if md.categories.isEmpty then Html.empty
             else html%{
               <ul class="categories">
@@ -358,6 +369,11 @@ def archiveEntry : Template := do
             <div class="date">
               {md.date.toIso8601String}
             </div>
+            {featuredImage md}
+            { match md.subtitle with
+              | some subtitle => html%{<div class="subtitle">{subtitle}</div>}
+              | none => Html.empty
+            }
             {if md.categories.isEmpty then Html.empty
               else html%{
                 <ul class="categories">
