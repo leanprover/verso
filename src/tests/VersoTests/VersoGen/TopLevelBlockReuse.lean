@@ -380,3 +380,21 @@ def embeddedLeanTokensReusedInDirective : Test := do
     let text := doc ":::paragraph\n* Trees grow:\n\n  ```lean\n  theorem trees_grow : 1 + 0 = 1 := by\n    \
       simp\n  ```\n\n* Leaves change color in the fall.\n:::\n"
     checkReusedTokens "tokens-item-in-directive" text autumn (·.childTime · "* Trees grow")
+
+/--
+The embedded Lean code of a reused child of a directive whose children are elaborated by priority
+has the semantic tokens of a cold elaboration. The directive {lit}`exhibit` elaborates its last
+child first and the paragraph after the Lean code block last, so an edit in that paragraph reuses
+the Lean code block. The edit keeps the text's length, so the last child keeps its position.
+-/
+@[test]
+def embeddedLeanTokensReusedByPriority : Test := do
+  if ← skipped then return
+  let text := "import VersoManual\nimport VersoGen.Genre.Test\n\n\
+    open Verso.Genre Manual InlineLean\nopen VersoGen.Genre\n\n\
+    #doc (Manual) \"Embedded Lean\" =>\n\n:::exhibit\n" ++ leanBlock ++
+    "\nLeaves change color in the fall.\n\n```defines\nfern\n```\n:::\n"
+  let cold (s : LspDocument) : ClientM Unit := do
+    let start := posOf (← s.text.get) "fall"
+    s.replace start (start + "fall") "cold"
+  checkReusedTokens "tokens-priority" text cold (·.childTime · "```lean")

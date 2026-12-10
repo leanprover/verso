@@ -54,6 +54,18 @@ public meta def pauseAfterChildren : IncrementalDirectiveExpanderOf Unit
     ``(Verso.Doc.Block.concat $xs)
 
 /--
+A {name}`pauseAfterChildren` directive that elaborates its block quotes before its other children.
+-/
+@[directive]
+public meta def quotesFirst : IncrementalDirectiveExpanderOf Unit
+  | (), contents =>
+    let priority (b : Lean.Doc.VersoBlock) : CallbackM Nat :=
+      return if b.raw.isOfKind ``Lean.Doc.Parser.Block.blockquote then 1 else 0
+    return Incremental.elabChildrenThen (priority := priority) contents fun xs => do
+      pause
+      ``(Verso.Doc.Block.concat $xs)
+
+/--
 The ranges that the language server reports as in progress for the snapshot task {name}`t`.
 
 As in the language server, a finished task contributes the ranges of its children. A child's range
@@ -261,3 +273,28 @@ run_cmd do
   logInfo m!"while the second child runs: {child.map (showRange input)}\n\
     while the directive is paused: {result.map (showRange input)}\n\
     afterwards: {after.map (showRange input)}"
+
+/-
+While a child of a directive with priorities is paused, the editor marks only that child and the
+directive's delimiters among the directive's lines, even when a child after it has finished. The
+directive on lines 5 to 11 elaborates its block quote on line 10 first and then its paragraphs, so
+the paragraph on line 6 and the block quote have finished while the paragraph on line 8 is paused.
+-/
+/--
+info: while the paragraph on line 8 runs: [5, 8, 11, 13, 14]
+while the directive is paused: [5, 11, 13, 14]
+afterwards: []
+-/
+#test_msgs in
+run_cmd do
+  let input := pausingDoc ":::quotesFirst\n\
+    Oaks grow slowly.\n\n\
+    Moss {pauseHere}[] covers the stones.\n\n\
+    > Ferns unfold.\n\
+    :::\n\n\
+    Lichen spreads.\n"
+  let #[child, result, after] ← progressWhilePaused input 2
+    | throwError "expected three steps"
+  logInfo m!"while the paragraph on line 8 runs: {markedLines child input}\n\
+    while the directive is paused: {markedLines result input}\n\
+    afterwards: {markedLines after input}"

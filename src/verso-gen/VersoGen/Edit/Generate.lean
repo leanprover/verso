@@ -174,12 +174,22 @@ public partial def genBlock (p : GenreProfile) (params : Params) (dirDepth depth
   | .directive =>
     let dirs := usableDirectives p inDirective
     if h : dirs = [] then paragraph else
-    let spec ← Gen.elements dirs (List.length_pos_iff.mpr h)
+    let spec ← Gen.frequency (pure (dirs.head h)) (dirs.map fun d => (d.weight, pure d))
     let args ← spec.args
     let s ← sizes
-    let (cs, defs) ←
-      children (← chooseIn s.directiveBlocks s.directiveBlocks_le) spec.contains (dirDepth + 1)
-    return { block := .directive spec.name args cs, defs }
+    let count ← chooseIn s.directiveBlocks s.directiveBlocks_le
+    match spec.children? with
+    | some arrange =>
+      -- Without description lists, no two of the children are neighboring description lists. A
+      -- directive that allows only description lists gets them.
+      let child := do
+        let withoutDl := spec.contains.filter (· != .dl)
+        let allowed := if withoutDl.isEmpty then spec.contains else withoutDl
+        return (← genBlock p params (dirDepth + 1) (depth + 1) allowed (refs := false)).block
+      return { block := .directive spec.name args (← arrange count child) }
+    | none =>
+      let (cs, defs) ← children count spec.contains (dirDepth + 1)
+      return { block := .directive spec.name args cs, defs }
   | .code =>
     if h : p.codeBlocks = [] then paragraph else
     let spec ← Gen.elements p.codeBlocks (List.length_pos_iff.mpr h)
