@@ -1,0 +1,21 @@
+minimal-1.json
+edit 1 deleteSibling garbage
+  25:0-25:0 "{"
+  25:1-29:0 ""
+  25:0-25:1 ""
+edit 2 insertSibling garbage
+  40:0-40:0 "```"
+  40:3-40:3 "  ```plain\n  porttitor condimentum fringilla viverra felis\n  ```\n\n"
+  40:0-40:3 ""
+edit 3 insertSibling garbage
+  90:0-90:0 ":::"
+  90:3-90:3 "  * Dapibus felis convallis rutrum dignissim sapien luctus elementum porttitor metus interdum integer. Integer tristique enim elementum feugiat. ![posuere](https://example.com/consequat.png)\n\n"
+  90:0-90:3 ""
+edit 4 addMetadata garbage
+  101:0-101:0 "```"
+  101:3-101:3 "draft := true\n"
+  101:0-101:3 ""
+edit 5 insertSibling garbage
+  104:0-104:0 "```"
+  104:3-104:3 "[tincidunt-28442]: https://example.com/porttitor\n\n"
+  104:0-104:3 ""
