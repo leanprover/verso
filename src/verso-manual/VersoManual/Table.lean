@@ -188,18 +188,34 @@ meta instance : FromArgs TableConfig m := ⟨TableConfig.parse⟩
 
 end
 
+/--
+Builds a table from an array of constituent blocks.
+
+`blocks` contains the blocks that are one level below the cells of the table. Their division into
+cells is given by `cellSizes`, which tracks the nubmer of blocks in each cell; this can be used to
+slice the blocks into single cells, which can then be turned into rows based on the column count in
+`columns`.
+-/
+def tableOfCells (columns : Nat) (header : Bool) (tag : Option String)
+    (alignment : Option TableConfig.Alignment) (cellSizes : Array Nat)
+    (blocks : Array (Doc.Block Manual)) : Doc.Block Manual :=
+  let cells := cellSizes.foldl (init := (#[], 0)) fun (cells, start) size =>
+    (cells.push (Doc.ListItem.mk (blocks.extract start (start + size))), start + size)
+  .other (Block.table columns header tag alignment) #[.ul cells.1]
+
 @[directive]
-meta def table : DirectiveExpanderOf TableConfig
+meta def table : IncrementalDirectiveExpanderOf TableConfig
   | cfg, contents => do
     -- The table should be a list of lists. Extract them!
     let #[oneBlock] := contents
       | throwError "Expected a single unordered list"
     let some outer := UnorderedListView.of oneBlock
       | throwErrorAt oneBlock "Expected a single unordered list"
-    let preRows := outer.items.map (·.contents)
-    let rows ← preRows.mapM fun blks => do
-      let #[inner] := blks.filterMap UnorderedListView.of
-        | throwError "Each row should have exactly one list in it"
+    let rows ← outer.items.mapM fun row => do
+      let #[inner] := row.contents.filterMap UnorderedListView.of
+        | throwErrorAt row.stx "Each row should have exactly one list in it"
+      if let some stray := row.contents.find? (UnorderedListView.of · |>.isNone) then
+        throwErrorAt stray "Each row should contain only its list of cells"
       pure (inner.items.map (·.contents))
     if h : rows.size = 0 then
       throwErrorAt oneBlock "Expected at least one row"
@@ -211,6 +227,7 @@ meta def table : DirectiveExpanderOf TableConfig
 
         throwErrorAt oneBlock s!"Expected all rows to have same number of columns, but got {rows.map (·.size)}"
 
-      let flattened := rows.flatten
-      let blocks : Array (Syntax.TSepArray `term ",") ← flattened.mapM (·.mapM elabBlock)
-      ``(Block.other (Block.table $(quote columns) $(quote cfg.header) $(quote cfg.name) $(quote cfg.alignment)) #[Block.ul #[$[Verso.Doc.ListItem.mk #[$blocks,*]],*]])
+      let cells := rows.flatten
+      return Incremental.elabChildrenThen cells.flatten fun xs =>
+        ``(tableOfCells $(quote columns) $(quote cfg.header) $(quote cfg.name)
+          $(quote cfg.alignment) $(quote (cells.map (·.size))) $xs)

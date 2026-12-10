@@ -68,10 +68,10 @@ meta def htmlSpan : RoleExpanderOf ClassArgs
 Wraps the contents in an HTML `<div>` element with the provided `class`.
 -/
 @[directive]
-meta def htmlDiv : DirectiveExpanderOf ClassArgs
+meta def htmlDiv : IncrementalDirectiveExpanderOf ClassArgs
   | {«class»}, stxs => do
-    let contents ← stxs.mapM elabBlock
-    ``(Block.other (Blog.BlockExt.htmlDiv $(quote «class»)) #[ $contents,* ])
+    return Incremental.elabChildrenThen stxs fun xs =>
+      ``(Block.other (Blog.BlockExt.htmlDiv $(quote «class»)) $xs)
 
 
 structure HtmlArgs where
@@ -88,11 +88,11 @@ where
   attrs : ArgParse DocElabM (Array (String × String)) := List.toArray <$> .many attr
 
 @[directive]
-meta def html : DirectiveExpanderOf HtmlArgs
+meta def html : IncrementalDirectiveExpanderOf HtmlArgs
   | {name, attrs}, stxs => do
     let tag := name.toString (escape := false)
-    let contents ← stxs.mapM elabBlock
-    ``(Block.other (Blog.BlockExt.htmlWrapper $(quote tag) $(quote attrs)) #[ $contents,* ])
+    return Incremental.elabChildrenThen stxs fun xs =>
+      ``(Block.other (Blog.BlockExt.htmlWrapper $(quote tag) $(quote attrs)) $xs)
 
 structure BlobArgs where
   blobName : Ident

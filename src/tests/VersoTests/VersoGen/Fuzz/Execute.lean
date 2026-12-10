@@ -337,7 +337,8 @@ def reuseAllowsExtendedBlock : Test := do
       let diags ← doc.diagnostics
       let editPos := last.firstDiffPos text
       strict := strict ||
-        (reuseViolation? text (blockOutlines prev) editPos (oneEdit := true) prev diags).isSome
+        (reuseViolation? manualProfile text (blockOutlines prev) editPos
+          (oneEdit := true) prev diags).isSome
       prev := diags
     return strict
   try IO.FS.removeFile path catch _ => pure ()

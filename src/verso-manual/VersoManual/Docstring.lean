@@ -1716,7 +1716,7 @@ private meta def getTactic? (name : String ⊕ Name) : TermElabM (Option TacticD
   return none
 
 @[directive]
-meta def tactic : DirectiveExpanderOf TacticDocsOptions
+meta def tactic : IncrementalDirectiveExpanderOf TacticDocsOptions
   | opts, more => do
     let tactics ← getTacticOverloads opts.name
     let blame : Syntax := opts.name.elim TSyntax.raw TSyntax.raw
@@ -1739,8 +1739,10 @@ meta def tactic : DirectiveExpanderOf TacticDocsOptions
         let some mdAst := MD4Lean.parse str
           | throwError m!"Failed to parse docstring as Markdown. Docstring contents:\n{repr str}"
         mdAst.blocks.mapM (blockFromMarkdownWithLean [])
-    let userContents ← more.mapM elabBlock
-    ``(Verso.Doc.Block.other (Block.tactic $(quote tactic) $(quote opts.show)) #[$(contents ++ userContents),*])
+    -- The docstring's Lean fragments are elaborated before the children, which can observe them.
+    return Incremental.elabChildrenThen more fun xs =>
+      ``(Verso.Doc.Block.other (Block.tactic $(quote tactic) $(quote opts.show))
+          (#[$contents,*] ++ $xs))
 
 def Inline.tactic : Inline where
   name := `Verso.Genre.Manual.tacticInline
@@ -1874,7 +1876,7 @@ meta def getConvTactic (name : StrLit ⊕ Ident) (allowMissing : Option Bool) : 
     throwError m!"Conv tactic not found: {kind}"
 
 @[directive]
-meta def conv : DirectiveExpanderOf TacticDocsOptions
+meta def conv : IncrementalDirectiveExpanderOf TacticDocsOptions
   | opts, more => do
     let tactic ← getConvTactic opts.name opts.allowMissing
     Doc.PointOfInterest.save (← getRef) tactic.name.toString
@@ -1883,10 +1885,14 @@ meta def conv : DirectiveExpanderOf TacticDocsOptions
           | throwError "Failed to parse docstring as Markdown"
         mdAst.blocks.mapM (blockFromMarkdownWithLean [])
       else pure #[]
-    let userContents ← more.mapM elabBlock
     let some toShow := opts.show
-      | throwError "An explicit 'show' is mandatory for conv docs (for now)"
-    ``(Verso.Doc.Block.other (Block.conv $(quote tactic.name) $(quote toShow) $(quote tactic.docs?)) #[$(contents ++ userContents),*])
+      | -- The children are elaborated for their messages.
+        discard <| more.mapM elabBlock
+        throwError "An explicit 'show' is mandatory for conv docs (for now)"
+    -- The docstring's Lean fragments are elaborated before the children, which can observe them.
+    return Incremental.elabChildrenThen more fun xs =>
+      ``(Verso.Doc.Block.other (Block.conv $(quote tactic.name) $(quote toShow) $(quote tactic.docs?))
+          (#[$contents,*] ++ $xs))
 
 open Verso.Search in
 def convDomainMapper : DomainMapper := {

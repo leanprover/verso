@@ -107,16 +107,16 @@ meta def manualDoc (blocks : String) : String :=
 
 /-
 In a `#doc` document, an info node in a top-level block that isn't the document's last block is in
-one of the reported info trees, the one of the block's command. An info node in a child of a list or
-a quote is in two of them, as in a `#docs` document.
+one of the reported info trees, the one of the block's command. An info node in a child of a list, a
+quote or a directive is in two of them, as in a `#docs` document.
 -/
 /--
 info: paragraph: reported 1, in final states 1
 item: reported 2, in final states 1
 nested item: reported 2, in final states 1
 quote: reported 2, in final states 1
-directive: reported 1, in final states 1
-quote in an item in a directive: reported 1, in final states 1
+directive: reported 2, in final states 1
+quote in an item in a directive: reported 2, in final states 1
 -/
 #test_msgs in
 run_cmd do

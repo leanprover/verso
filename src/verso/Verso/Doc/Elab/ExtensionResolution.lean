@@ -72,7 +72,8 @@ public meta def isCodeBlockExpanderTargetType (declName : Name) : DocElabM Bool 
   isExpanderTargetType declName ``CodeBlockExpander ``toCodeBlock
 
 public meta def isDirectiveExpanderTargetType (declName : Name) : DocElabM Bool :=
-  isExpanderTargetType declName ``DirectiveExpander ``toDirective
+  isExpanderTargetType declName ``DirectiveExpander ``toDirective <||>
+    isExpanderTargetType declName ``IncrementalDirectiveExpander ``toIncrementalDirective
 
 public meta def throwExtensionNotRegisteredError
     (kind attrName : String) (isExpanderTarget : Name → DocElabM Bool) (name : Ident) (resolvedName : Name) :
@@ -129,13 +130,22 @@ public meta def registeredExtensionExpanders
     throwExtensionNotRegisteredError kind attrName isExpanderTarget name resolvedName
   return (resolvedName, expanders)
 
+/--
+Runs {name}`run` on each of {name}`expanders` in turn until one doesn't reject the syntax.
+
+An expander that rejects the syntax after it changed the environment or the document's elaboration
+state makes the later expanders run without the snapshot bundle.
+-/
 public meta def tryExtensionExpanders (expanders : Array α) (run : α → DocElabM β) : DocElabM β := do
+  let mut snap? := (← readThe DocElabContext).snap?
   for expander in expanders do
+    let before ← CandidateState.save
     try
-      return ← run expander
+      return ← withTheReader DocElabContext ({ · with snap? }) (run expander)
     catch
       | ex@(.internal id) =>
-        if id == unsupportedSyntaxExceptionId then pure ()
+        if id == unsupportedSyntaxExceptionId then
+          snap? ← before.bundleForLaterCandidates snap?
         else throw ex
       | ex => throw ex
   throwUnsupportedSyntax

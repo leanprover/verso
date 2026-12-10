@@ -6,6 +6,7 @@ Author: David Thrane Christiansen
 module
 public import Lean.Elab.Command
 public import Verso.Doc.Elab.Monad
+import Verso.Doc.PartialDirectiveView
 
 set_option doc.verso true
 
@@ -143,6 +144,11 @@ public structure ChildTasks (α : Type) where
   bundle for them.
   -/
   inner : Option ChildrenTree := none
+  /--
+  The ranges that the editor marks as in progress until the child finishes, which are the
+  delimiters of a directive with children of its own.
+  -/
+  ownProgress : Array Syntax.Range := #[]
 deriving Inhabited
 
 /--
@@ -153,7 +159,11 @@ public def ChildTasks.trees [ToSnapshotTree α] (children : Array (ChildTasks α
     ToSnapshotTreeM (Array (SnapshotTask SnapshotTree)) :=
   children.foldlM (init := #[]) fun trees c => do
     let inner ← c.inner.mapM (·.task.transform)
-    return trees ++ inner.toArray |>.push (← c.task.transform)
+    let task ← c.task.transform
+    let own := c.ownProgress.map fun r =>
+      task.map (sync := true) (stx? := none) (reportingRange := .some r) fun _ =>
+        .mk { diagnostics := .empty } #[]
+    return trees ++ inner.toArray ++ own |>.push task
 
 /-- The snapshot of a command whose children are elaborated by {lit}`runChildren`. -/
 public structure CommandChildrenSnapshot extends Snapshot where
@@ -407,6 +417,7 @@ def ChildPromises.tasks [Inhabited α] (p : ChildPromises α) : ChildTasks α wh
       stx? := some p.stx, reportingRange := .ofOptionInheriting p.progressRange?
       task := inner.resultD default, cancelTk? := p.cancelTk }
     takeOver? := some (inner, p.receivedCell) }
+  ownProgress := if p.inner?.isSome then PartialDirectiveView.delimiterRanges p.stx else #[]
 
 /--
 The snapshot tree of a child's own children when the child passes on the tree that it received to

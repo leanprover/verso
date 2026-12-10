@@ -106,3 +106,58 @@ In addition to the constructors of {name Verso.ArgParse}`ArgParse`, the {name}`A
 {docstring Verso.ArgParse.named'}
 
 {docstring Verso.ArgParse.namedD'}
+
+# Incremental Directives
+%%%
+tag := "incremental-directives"
+%%%
+
+{tech}[Directives] may be made incremental, in which case editing child blocks may reuse the elaboration results from prior children of the directive.
+Editing any child of a non-incremental directive results in a full re-elaboration of the entire directive.
+Any directive that elaborates all of its child blocks in order and then wraps the result with some expression can be made incremental.
+
+## Writing an Incremental Directive
+%%%
+tag := "writing-incremental-directives"
+%%%
+
+To make a directive incremental, implement its expander with the type {name Verso.Doc.Elab.IncrementalDirectiveExpanderOf}`IncrementalDirectiveExpanderOf`.
+The expander may perform any necessary setup actions, after which it should invoke {name Verso.Doc.Elab.Incremental.elabChildrenThen}`Incremental.elabChildrenThen` as its last action.
+For example, this directive puts its contents in a block quote:
+
+```lean -keep
+open Verso.Doc.Elab in
+@[directive]
+def quotation : IncrementalDirectiveExpanderOf Unit
+  | (), contents =>
+    return Incremental.elabChildrenThen contents fun xs =>
+      ``(Verso.Doc.Block.blockquote $xs)
+```
+
+{docstring Verso.Doc.Elab.Incremental.elabChildrenThen}
+
+{docstring Verso.Doc.Elab.IncrementalDirectiveExpanderOf}
+
+Legacy expanders that use the `directive_expander` attribute have a corresponding incremental expander type {name Verso.Doc.Elab.IncrementalDirectiveExpander}`IncrementalDirectiveExpander`.
+
+The value of the named parameter `cleanup` is run after the incremental expander, whether it succeeded or failed, as if in a `finally` block.
+This can be used to clean up after changes made prior to the call to {name Verso.Doc.Elab.Incremental.elabChildrenThen}`Incremental.elabChildrenThen`. For example, this directive elaborates the Lean code in its contents with the option `pp.all`, and restores the Lean scopes in its cleanup action:
+
+```lean -keep
+open Verso.Doc.Elab Verso.Genre.Manual.InlineLean.Scopes in
+@[directive]
+def ppAll : IncrementalDirectiveExpanderOf Unit
+  | (), contents => do
+    let scopes ← getScopes
+    let some scope := scopes.head?
+      | throwError "There are no Lean scopes"
+    let opts := scope.opts.setBool `pp.all true
+    setScopes ({ scope with opts } :: scopes)
+    return Incremental.elabChildrenThen contents
+      (fun xs => ``(Verso.Doc.Block.concat $xs))
+      (cleanup := setScopes scopes)
+```
+
+Incremental expanders can't be wrapped in {name Lean.withoutModifyingEnv}`withoutModifyingEnv`.
+Instead, pass `withoutModifyingEnv := true`.
+

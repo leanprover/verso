@@ -514,7 +514,8 @@ run_cmd do
     let (st, prev) ← diagnostics old none
     let (_, diags) ← diagnostics new (some st)
     let v :=
-      VersoGen.Fuzz.reuseViolation? new (outlines prev) (old.firstDiffPos new) true prev diags
+      VersoGen.Fuzz.reuseViolation? VersoGen.Genre.minimalProfile new (outlines prev)
+          (old.firstDiffPos new) true prev diags
     out := out.push s!"{name}: violation {v.isSome}"
   logInfo ("\n".intercalate out.toList)
 
