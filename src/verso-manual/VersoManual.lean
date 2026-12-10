@@ -608,7 +608,7 @@ def searchResultsPage (toc : List Html.Toc) (bookTitle : Html) (state : Traverse
   Start the xref.json download in parallel with script loading. The search page JS can't fetch it
   until it runs, so without the preload the data fetch sits at the tail of the critical path.
   -/
-  (extraHead := html%{<link rel="preload" href="xref.json" as="fetch"/>})
+  (extraHead := html%{<link rel="preload" href="xref.json" as="fetch" crossorigin="anonymous"/>})
 
 def emitSearchResultsHtml
     (toc : List Html.Toc) (dir : System.FilePath) (bookTitle : Html)
