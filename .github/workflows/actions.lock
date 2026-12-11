@@ -18,7 +18,6 @@ workflows:
         - 'actions/upload-artifact@v7.0.2'
         - 'astral-sh/setup-uv@v10.4.2'
         - 'dorny/test-reporter@v3.2.0'
-        - 'marvinpinto/action-automatic-releases@v1.2.1'
         - 'nwtgck/actions-netlify@v4.0.0'
         - 'zauguin/install-texlive@f5e7d0b117035fff797d4392ea94131747e03d60'
     '.github/workflows/commit-convention.yml':
@@ -121,11 +120,6 @@ dependencies:
         commit: 'sha1-d1b5dff021aa968b288b02285a8bf47471c5928a'
         owner_id: 1588572
         repo_id: 300422142
-    'marvinpinto/action-automatic-releases@v1.2.1':
-        ref: 'v1.2.1'
-        commit: 'sha1-919008cf3f741b179569b7a6fb4d8860689ab7f0'
-        owner_id: 1159942
-        repo_id: 216207542
     'nwtgck/actions-netlify@v4.0.0':
         ref: 'v4.0.0'
         commit: 'sha1-d22a32a27c918fe470bbc562e984f80ec48c2668'
