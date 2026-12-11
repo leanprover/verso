@@ -150,12 +150,28 @@ function describeDomain(xref, domain) {
     return title ? [el("code", domain), ": ", title] : [el("code", domain)];
 }
 
-function main() {
+/**
+ * Loads the cross-reference database from the site root.
+ * @returns {Promise<XRef>}
+ */
+async function loadXref() {
+    const url = new URL("xref.json", document.baseURI);
+    const response = await fetch(url);
+    if (!response.ok) {
+        throw new Error(`Failed to load ${url.href}: ${response.status} ${response.statusText}`);
+    }
+    return /** @type {XRef} */ (await response.json());
+}
+
+async function main() {
     const params = new URLSearchParams(document.location.search);
     const name = params.get("name");
-    const xref = /** @type {{xref?: XRef}} */ (/** @type {unknown} */ (window)).xref;
-
-    if (!xref) {
+    /** @type {XRef} */
+    let xref;
+    try {
+        xref = await loadXref();
+    } catch (error) {
+        console.error("Cross-reference data is unavailable:", error);
         show(
             "Cross-reference data is unavailable",
             el(
@@ -232,4 +248,4 @@ function main() {
     }
 }
 
-main();
+void main();

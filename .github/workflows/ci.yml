@@ -60,7 +60,7 @@ jobs:
 
             - name: Install uv
               id: uv
-              uses: astral-sh/setup-uv@v10.4.0
+              uses: astral-sh/setup-uv@v10.4.2
               with:
                   enable-cache: true
                   cache-dependency-glob: "browser-tests/pyproject.toml"
@@ -321,6 +321,12 @@ jobs:
                   # Fail if the generated about page doesn't have the expected base tag and blog link
                   grep -qF '<a href="blog/">blog</a> genre' _out/demosite/about/index.html
                   grep -qF '<base href=".././"/>' _out/demosite/about/index.html
+                  # Fail if a post's featured image and its alt text are missing from the post list or the post
+                  grep -qF '<img src="static/A.svg" alt="Example featured image"/>' _out/demosite/blog/index.html
+                  grep -qF '<img src="static/A.svg" alt="Example featured image"/>' _out/demosite/blog/2024-3-5-anchorbased-examples-from-subprojects/index.html
+                  # Fail if a post's subtitle is missing from the post list or the post
+                  grep -qF '<div class="subtitle">Drop the Anchor</div>' _out/demosite/blog/index.html
+                  grep -qF '<div class="subtitle">Drop the Anchor</div>' _out/demosite/blog/2024-3-5-anchorbased-examples-from-subprojects/index.html
 
             # The sites are copied to `_out/literate-sites`, which is where the browser tests
             # read them.

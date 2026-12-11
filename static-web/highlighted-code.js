@@ -133,7 +133,13 @@ window.onload = async () => {
         });
     }
     // Add hovers
-    const versoDocData = await window.versoLoadDocData();
+    // Leaving the page while the hover data loads aborts the fetch.
+    const loadedDocData = await window.versoLoadDocData().catch((error) => {
+        console.error("Failed to load hover data:", error);
+        return null;
+    });
+    if (!loadedDocData) return;
+    const versoDocData = loadedDocData;
 
     /** @param {Element} element */
     function hideParentTooltips(element) {

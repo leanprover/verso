@@ -94,6 +94,19 @@ function loadedInfoview() {
 /** @type {Map<string, number>} */
 const keepAlive = new Map();
 
+// The InfoView's persistent state, which lasts as long as the page. Keys combine the container and
+// the InfoView's own key.
+/** @type {Map<string, unknown>} */
+const persistentState = new Map();
+
+/**
+ * @param {string} container
+ * @param {string} key
+ */
+function persistentKey(container, key) {
+    return JSON.stringify([container, key]);
+}
+
 /** @type {EditorApi} */
 const editorApi = {
     saveConfig: async function () {},
@@ -150,6 +163,16 @@ const editorApi = {
     closeRpcSession: async function (sessionId) {
         clearInterval(keepAlive.get(sessionId));
         keepAlive.delete(sessionId);
+    },
+    readPersistentState: async function (container, key) {
+        const k = persistentKey(container, key);
+        return persistentState.has(k) ? { value: persistentState.get(k) } : undefined;
+    },
+    savePersistentState: async function (container, key, value) {
+        persistentState.set(persistentKey(container, key), value);
+    },
+    deletePersistentState: async function (container, key) {
+        persistentState.delete(persistentKey(container, key));
     },
 };
 
