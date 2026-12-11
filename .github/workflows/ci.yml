@@ -514,14 +514,6 @@ jobs:
                   fi
                   echo "Every site was generated."
 
-            - name: Upload docs to artifact storage
-              uses: actions/upload-artifact@v7.0.2
-              with:
-                  name: "Verso manual (PDF and HTML)"
-                  path: |
-                      manual.pdf
-                      html-manual.zip
-
               # deploy-info computes metadata that's shown in the Netlify interface
               # about the deployment (for non-PR deploys)
             - id: deploy-info
@@ -555,25 +547,11 @@ jobs:
         permissions:
             contents: write
         steps:
-            - name: Download the manual
-              uses: actions/download-artifact@v8.0.2
-              with:
-                  name: "Verso manual (PDF and HTML)"
-
             - name: Download the HTML manual
               uses: actions/download-artifact@v8.0.2
               with:
                   name: site-for-main
                   path: _out/html-multi
-
-            - uses: "marvinpinto/action-automatic-releases@v1.2.1"
-              with:
-                  repo_token: "${{ secrets.GITHUB_TOKEN }}"
-                  automatic_release_tag: "latest"
-                  title: "Verso manual (PDF and HTML)"
-                  files: |
-                      manual.pdf
-                      html-manual.zip
 
             - name: Deploy Verso manual
               id: deploy-lang
