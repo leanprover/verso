@@ -1,0 +1,33 @@
+{"textDocument":
+ {"uri": "file:///src/tests/interactive/test-cases/refs_after_edit.lean"},
+ "position": {"line": 22, "character": 6}}
+[{"targetUri": "file:///src/tests/interactive/test-cases/refs_after_edit.lean",
+  "targetSelectionRange":
+  {"start": {"line": 15, "character": 4}, "end": {"line": 15, "character": 12}},
+  "targetRange":
+  {"start": {"line": 15, "character": 4}, "end": {"line": 15, "character": 12}},
+  "originSelectionRange":
+  {"start": {"line": 22, "character": 3},
+   "end": {"line": 22, "character": 11}}}]
+{"textDocument":
+ {"uri": "file:///src/tests/interactive/test-cases/refs_after_edit.lean"},
+ "position": {"line": 22, "character": 6}}
+[{"targetUri": "file:///src/tests/interactive/test-cases/refs_after_edit.lean",
+  "targetSelectionRange":
+  {"start": {"line": 20, "character": 1}, "end": {"line": 20, "character": 5}},
+  "targetRange":
+  {"start": {"line": 20, "character": 1}, "end": {"line": 20, "character": 5}},
+  "originSelectionRange":
+  {"start": {"line": 22, "character": 6},
+   "end": {"line": 22, "character": 10}}}]
+{"textDocument":
+ {"uri": "file:///src/tests/interactive/test-cases/refs_after_edit.lean"},
+ "position": {"line": 29, "character": 10}}
+[{"targetUri": "file:///src/tests/interactive/test-cases/refs_after_edit.lean",
+  "targetSelectionRange":
+  {"start": {"line": 15, "character": 4}, "end": {"line": 15, "character": 12}},
+  "targetRange":
+  {"start": {"line": 15, "character": 4}, "end": {"line": 15, "character": 12}},
+  "originSelectionRange":
+  {"start": {"line": 29, "character": 9},
+   "end": {"line": 29, "character": 17}}}]
