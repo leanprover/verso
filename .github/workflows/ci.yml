@@ -551,7 +551,7 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         runs-on: ubuntu-latest
         permissions:
-            contents: write
+            contents: read
         steps:
             - name: Download the HTML manual
               uses: actions/download-artifact@v8.0.2
