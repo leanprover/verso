@@ -18,8 +18,7 @@ permissions:
     actions: read
     contents: read
     deployments: write
-    issues: write
-    pull-requests: read
+    pull-requests: write
 
 jobs:
     deploy:
