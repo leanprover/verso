@@ -162,8 +162,8 @@ meta def docRefsAt (snap : Lean.Server.Snapshots.Snapshot) (pos : String.Pos.Raw
   customInfoAt DocRefInfo snap pos
 
 /--
-Every link and footnote definition and use that the `#doc` document whose state is in the extension
-in `env` has recorded so far. Each is paired with the syntax of its label at that location.
+Every link and footnote definition and use that has been recorded so far in the state of the
+`#doc` or `#docs` document in `env`. Each is paired with the syntax of its label at that location.
 -/
 meta def envDocRefs (env : Environment) : Array (Syntax × DocRefInfo) := Id.run do
   let st := Verso.Doc.Concrete.docEnvironmentExt.getState env

@@ -11,9 +11,10 @@ set_option doc.verso true
 
 /-!
 A measure of how much of a Verso document the language server reuses after an edit, for the language
-server tests and the benchmarks. It reads the block outlines that the trace class
-`Elab.Verso.blocks` reports and the {lit}`reuse stopped` messages of {option}`trace.Elab.reuse`, and
-computes the reused size and the reusable size.
+server tests and the benchmarks. It reads the _trace records_ of the trace class
+`Elab.Verso.blocks`, one for each top-level block that Verso elaborates, with the time of the
+elaboration and the block's outline. It also reads the {lit}`reuse stopped` messages of
+{option}`trace.Elab.reuse`, and computes the reused size and the reusable size.
 
 The block size of a block syntax node is the number of block syntax nodes in its syntax, including
 itself. List items and description list items count as blocks. Reuse is prefix-based at every
@@ -58,30 +59,50 @@ public def parseBlocksTrace (msg : String) : Array BlockOutline :=
 /-- The total size of block syntax nodes. -/
 public def totalSize (blocks : Array BlockOutline) : Nat := blocks.foldl (· + ·.size) 0
 
-/-- The total size of the largest block syntax nodes that end at or before a position. -/
+/--
+The total size of the largest block syntax nodes that end at or before a position. Nodes without a
+range are left out, but their children are counted.
+-/
 def reusedSize (blocks : Array BlockOutline) (boundary : String.Pos.Raw) : Nat :=
   blocks.foldl (init := 0) fun acc b =>
-    if b.stopPos ≤ boundary then acc + b.size
+    if b.range?.isSome && b.stopPos ≤ boundary then acc + b.size
     else acc + reusedSize b.children boundary
 decreasing_by have := Array.sizeOf_lt_of_mem ‹b ∈ blocks›; cases b; grind
 
 /--
-The total size of the largest block syntax nodes that an edit from {name}`editPos` leaves unchanged.
-Block syntax nodes are unchanged if they end before {name}`editPos`, or if they end at
-{name}`editPos` and a block syntax node in {name}`after` has the same range, size and digest.
-
-The command of the document's last top-level block is of another kind than the commands of the other
-blocks, because it finishes the document. Text added after the last block gives it the kind of the
-other blocks' commands, so the server elaborates it again. The block syntax nodes that end where the
-last top-level block ends, at {name}`lastStop`, are unchanged only if the edit is before them.
+Whether an edit from {name}`editPos` leaves the block syntax node {name}`b` unchanged, judged by the
+block syntax nodes {name}`after` the edit. A node that ends at {name}`lastStop`, where the last
+top-level block ends, or at {name}`editPos` is unchanged when it ends at or before {name}`editPos`
+and a node in {name}`after` has the same range, size and digest. Another node with a range is
+unchanged when it ends before {name}`editPos` and every node in {name}`after` with the same start
+and {name}`BlockOutline.kind` has the same range, size and digest.
 -/
+def unchangedBy (editPos : String.Pos.Raw) (after : Array BlockOutline)
+    (lastStop : Option String.Pos.Raw) (b : BlockOutline) : Bool :=
+  let same (a : BlockOutline) :=
+    a.startPos == b.startPos && a.stopPos == b.stopPos && a.size == b.size && a.digest == b.digest
+  -- Syntax from the parser's error recovery that has no token positions has an outline without a
+  -- range. Such a node always counts as changed.
+  if b.range?.isNone then false
+  -- The last top-level block is parsed as an `addLastBlockCmd` command and the blocks before it as
+  -- `addBlockCmd` commands. Text added after the last block makes its command an `addBlockCmd`, and
+  -- the server then reuses the block only if its syntax is unchanged.
+  else if lastStop == some b.stopPos then b.stopPos ≤ editPos && after.any same
+  -- An edit that adds an item to a list changes the list here, for example.
+  else if b.stopPos < editPos then
+    after.all fun a => a.startPos != b.startPos || a.kind != b.kind || same a
+  -- Text typed at the end of a block usually extends it.
+  else b.stopPos == editPos && after.any same
+
+/-- The end of the last of the top-level block syntax nodes {name}`blocks`. -/
+def lastStop? (blocks : Array BlockOutline) : Option String.Pos.Raw :=
+  (blocks.getMax? fun last b => last.startPos < b.startPos).map (·.stopPos)
+
+/-- The total size of the largest block syntax nodes that {name}`unchangedBy` finds unchanged. -/
 def reusableSize (blocks : Array BlockOutline) (editPos : String.Pos.Raw)
     (after : Array BlockOutline) (lastStop : Option String.Pos.Raw := none) : Nat :=
-  let same (b : BlockOutline) := after.any fun a =>
-    a.startPos == b.startPos && a.stopPos == b.stopPos && a.size == b.size && a.digest == b.digest
-  let atEnd (b : BlockOutline) := lastStop == some b.stopPos
   blocks.foldl (init := 0) fun acc b =>
-    if !atEnd b && (b.stopPos < editPos || (b.stopPos == editPos && same b)) then acc + b.size
+    if unchangedBy editPos after lastStop b then acc + b.size
     else acc + reusableSize b.children editPos after lastStop
 decreasing_by have := Array.sizeOf_lt_of_mem ‹b ∈ blocks›; cases b; grind
 
@@ -89,6 +110,13 @@ decreasing_by have := Array.sizeOf_lt_of_mem ‹b ∈ blocks›; cases b; grind
 public inductive BoundarySource where
   /-- A {lit}`reuse stopped` message of {option}`trace.Elab.reuse`. -/
   | reuseStopped
+  /--
+  The start of the first top-level block whose trace record is new since before the edit, or the
+  edit position if that block starts after it.
+  -/
+  | traceRecord
+  /-- The edit position, when no top-level block with a range was elaborated again. -/
+  | nothingElaborated
   /-- The start of the top-level block that contains the edit. -/
   | enclosingBlock
 deriving Repr, BEq, Inhabited
@@ -102,39 +130,49 @@ public structure ReuseResult where
 deriving Repr, BEq, Inhabited
 
 /--
-Measures reuse. {name}`blocks` are the top-level block syntax nodes before the edit, {name}`editPos`
-is the first byte that the edit changed, and {name}`after` are the top-level block syntax nodes
-after the edit. Positions before the edit are the same in both texts. {name}`stops` are the
-positions of all {lit}`reuse stopped` messages after the edit, and {name}`newStops` are the
-positions of the messages that are new since before the edit.
-
-The reuse boundary is the first of these that applies:
-* If a new message is at or before the edit, the latest message at or before the edit.
-* If a new message is after the edit, the earliest new message. An edit in the whitespace after a
-  block leads to this case.
-* If any message is after the edit, the earliest one.
-* If any message is at or before the edit, the latest one.
-* The start of the top-level block that contains the edit, or the start of the document if the edit
-  is before the first block.
+Measures reuse after an edit that changes the text from the byte {name}`editPos` on, given the
+top-level block syntax nodes {name}`blocks` before the edit and {name}`after` it. {name}`newStops`
+are the positions of the {lit}`reuse stopped` messages that are new since before the edit.
+{name}`newBlocks?`, if it is given, lists the top-level blocks whose trace records are new since
+before the edit, which shows that they were elaborated after it.
 -/
 public def measure (blocks : Array BlockOutline) (editPos : String.Pos.Raw)
-    (stops : Array String.Pos.Raw) (after : Array BlockOutline := #[])
-    (newStops : Array String.Pos.Raw := stops) : ReuseResult :=
-  let stops := stops ++ newStops
-  let atOrBefore := stops.filter (· ≤ editPos)
-  let later := stops.filter (· > editPos)
-  let newLater := newStops.filter (· > editPos)
+    (newStops : Array String.Pos.Raw) (after : Array BlockOutline := #[])
+    (newBlocks? : Option (Array BlockOutline) := none) : ReuseResult :=
   let fallback : String.Pos.Raw := (blocks.map (·.startPos) |>.filter (· ≤ editPos)).max?.getD 0
+  -- The new `reuse stopped` messages give a boundary: the latest one at or before the edit, or else
+  -- the earliest one after it. An edit in the whitespace after a block can lead to a message after
+  -- the edit.
+  let stopBoundary? :=
+    (newStops.filter (· ≤ editPos)).max? <|> (newStops.filter (· > editPos)).min?
+  -- A new trace record of a block without a range gives no boundary.
+  let firstNew? := newBlocks?.bind fun bs =>
+    (bs.filter (·.range?.isSome)).getMax? fun first b => b.startPos < first.startPos
+  let enclosing? := blocks.find? fun b => b.startPos < editPos && editPos < b.stopPos
+  -- A boundary that doesn't come from `reuse stopped` messages can be later than the start of the
+  -- top-level block that contains the edit, for example when the edited text doesn't parse as a
+  -- block and so has no trace record. Such a boundary is moved back to that block's start.
+  let capped (b : String.Pos.Raw) (source : BoundarySource) : String.Pos.Raw × BoundarySource :=
+    match enclosing? with
+    | some e => if e.startPos < b then (e.startPos, .enclosingBlock) else (b, source)
+    | none => (b, source)
+  let fromTraceRecord (f : BlockOutline) := capped (min f.startPos editPos) .traceRecord
   let (boundary, source) : String.Pos.Raw × BoundarySource :=
-    if newStops.any (· ≤ editPos) then (atOrBefore.max?.getD fallback, .reuseStopped)
-    else match newLater.min?, later.min?, atOrBefore.max? with
-      | some b, _, _ | none, some b, _ | none, none, some b => (b, .reuseStopped)
-      | none, none, none => (fallback, .enclosingBlock)
+    match stopBoundary?, firstNew? with
+    -- A `reuse stopped` message inside the first block that was elaborated again shows reuse within
+    -- that block, which the block's trace record can't show. When the server reuses a block whose
+    -- command changed, Lean doesn't report a `reuse stopped` message, so a message at or after the
+    -- end of the first block that was elaborated again leaves the boundary to its trace record.
+    | some m, some f => if m < f.stopPos then (m, .reuseStopped) else fromTraceRecord f
+    | some m, none => (m, .reuseStopped)
+    | none, some f => fromTraceRecord f
+    -- Without trace records, the boundary is the start of the last top-level block that starts at
+    -- or before the edit, or the start of the document.
+    | none, none => if newBlocks?.isSome then capped editPos .nothingElaborated
+      else (fallback, .enclosingBlock)
   let after := after.flatMap BlockOutline.flatten
-  let last : Option BlockOutline := blocks.foldl (init := none) fun last b =>
-    if last.all (fun l => l.startPos ≤ b.startPos) then some b else last
-  let lastStop := last.map (·.stopPos)
-  { reused := reusedSize blocks boundary, reusable := reusableSize blocks editPos after lastStop,
+  { reused := reusedSize blocks boundary,
+    reusable := reusableSize blocks editPos after (lastStop? blocks),
     total := totalSize blocks, boundarySource := source }
 
 /-- A size as a percentage of a total, with one decimal. -/
@@ -146,6 +184,8 @@ public def percent (part whole : Nat) : String :=
 /-- Describes where a reuse boundary came from, in the words of reuse reports. -/
 public def BoundarySource.describe : BoundarySource → String
   | .reuseStopped => "reuse stopped"
+  | .traceRecord => "trace record"
+  | .nothingElaborated => "nothing elaborated"
   | .enclosingBlock => "enclosing block"
 
 /-- Describes a reuse result on one line. -/
