@@ -1,0 +1,9 @@
+base: total 34 errors 0
+edit 1 reparent garbage
+  reused 1 (2.9%) reusable 9 (26.5%) total 34 boundary reuse stopped errors 0
+edit 2 insertSibling garbage
+  reused 12 (35.3%) reusable 12 (35.3%) total 34 boundary reuse stopped errors 0
+edit 3 deparent wholeHunks
+  reused 20 (57.1%) reusable 20 (57.1%) total 35 boundary reuse stopped errors 0
+edit 4 insertSibling garbage
+  reused 29 (85.3%) reusable 29 (85.3%) total 34 boundary reuse stopped errors 0
