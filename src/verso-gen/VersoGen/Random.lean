@@ -5,4 +5,6 @@ Author: David Thrane Christiansen
 -/
 module
 public import VersoGen.Random.Basic
+public import VersoGen.Random.Basic.Lemmas
 public import VersoGen.Random.Lorem
+public import VersoGen.Random.Lorem.Lemmas
