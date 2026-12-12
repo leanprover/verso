@@ -473,7 +473,7 @@ meta def handleDef (params : TextDocumentPositionParams) (prev : RequestTask (Ar
           -- but it would require actually defining each footnote/link ref as its own name in the
           -- environment and tracking this in Verso.
           ident? := none,
-          isDefault := true
+          isDefault := false
         }
       pure locs
 
