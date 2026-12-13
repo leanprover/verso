@@ -41,6 +41,7 @@ public import Verso.Output.Html.Namespace
 public import Verso.Output.Html.Nesting
 public import Verso.Output.Html.Page
 public import Verso.Output.Html.Relativize
+public import Verso.Output.Html.Xml
 public import Verso.Output.TeX
 public import Verso.SmartSuggestions
 public import Verso.SyntaxUtils

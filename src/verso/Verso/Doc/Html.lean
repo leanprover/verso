@@ -21,6 +21,9 @@ public structure Options where
   /-- The level of the top-level headers -/
   headerLevel : Nat := 1
 
+  /-- Render content for readers that do not load the site's scripts or stylesheet. -/
+  static : Bool := false
+
 public structure HtmlT.Context (genre : Genre) where
   options : Options
   traverseContext : genre.TraverseContext
