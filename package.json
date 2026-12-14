@@ -21,7 +21,7 @@
         "eslint-plugin-promise": "7.3.0",
         "eslint-plugin-regexp": "3.3.3",
         "globals": "17.15.0",
-        "prettier": "3.10.1",
+        "prettier": "3.10.2",
         "typescript": "7.0.2"
     }
 }
