@@ -1375,6 +1375,8 @@ private def testModuleSystemImports (data : TestData) (projectDir : System.FileP
     "LibC.Core JSON has no docs on the `helperC` token, so the private import of LibC.Private was not loaded at the server level"
   -- Lean can find missing imports on disk, masking an incomplete setup until the artifact cache is used.
   let setup ← Lean.ModuleSetup.load (projectDir / ".lake/build/literate-setup/LibC.json")
+  assertTrue ((setup.importArts.find? `LibC.Core).bind (·.oleanServer?)).isSome
+    "LibC's literate setup is missing the server olean of LibC.Core"
   assertTrue ((setup.importArts.find? `LibC.Private).bind (·.ir?)).isSome
     "LibC's literate setup is missing the IR of its private transitive import LibC.Private"
 

@@ -626,7 +626,8 @@ module_facet literate mod : System.FilePath := do
   let ws ← getWorkspace
 
   let exeJob ← «verso-literate».fetch
-  -- Fetch elaboration first so Lake runs the library's `needs` before reading the source.
+  -- If a `needs` target fails to generate the source, stop before `transImports` tries to read it.
+  discard (← mod.lib.extraDep.fetch).await
   let modJob ← mod.elabArts.fetch
   -- Batch elaboration can omit server docstrings and the IR of private transitive imports.
   -- Conservatively trace all import artifacts, including those two.
