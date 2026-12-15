@@ -626,8 +626,16 @@ module_facet literate mod : System.FilePath := do
   let ws ← getWorkspace
 
   let exeJob ← «verso-literate».fetch
+  let leanJob ← mod.lean.fetch
   let modJob ← mod.olean.fetch
-  let setupJob ← mod.setup.fetch
+  -- `verso-literate` elaborates module-system files at `OLeanLevel.server` so imported docstrings
+  -- (stored in `.olean.server`) and private transitive imports' IR are available. Lake's regular
+  -- `mod.setup` is for batch compilation (`inServer := false`) and omits `.olean.server` for plain
+  -- module imports, so we request the server-level setup instead.
+  let header ← (← mod.header.fetch).await
+  let setupJob ← setupServerModule mod.relLeanFile.toString (← resolvePath mod.leanFile) (some header)
+  let transImports ← (← mod.transImports.fetch).await
+  let importArtsJob := Job.collectArray (← transImports.mapM (·.elabArts.fetch))
 
   let buildDir := ws.root.buildDir
   let litFile := mod.filePath (buildDir / "literate") "json"
@@ -637,20 +645,25 @@ module_facet literate mod : System.FilePath := do
   let optArgs := leanOptionArgs mod
 
   exeJob.bindM fun exeFile =>
-    modJob.bindM fun _oleanPath =>
-      setupJob.mapM fun setup => do
-        addLeanTrace
-        addTrace (← computeTrace exeFile)
-        addPureTrace (toString optArgs) "leanOptions"
-        buildFileUnlessUpToDate' (text := true) litFile do
-          IO.FS.createDirAll (setupFile.parent.getD buildDir)
-          IO.FS.writeFile setupFile (Lean.toJson setup).compress
-          proc {
-            cmd := exeFile.toString
-            args := #[mod.name.toString, litFile.toString, "--setup", setupFile.toString] ++ optArgs
-            env := ← getAugmentedEnv
-          }
-        pure litFile
+    leanJob.bindM fun _leanPath =>
+      modJob.bindM fun _oleanPath =>
+        importArtsJob.bindM fun importArts =>
+          setupJob.mapM fun setup => do
+            addLeanTrace
+            addTrace (← computeTrace exeFile)
+            addPureTrace (toString optArgs) "leanOptions"
+            for arts in importArts do
+              if let some serverArt := arts.oleanServer? then
+                addTrace serverArt.trace
+            buildFileUnlessUpToDate' (text := true) litFile do
+              IO.FS.createDirAll (setupFile.parent.getD buildDir)
+              IO.FS.writeFile setupFile (Lean.toJson setup).compress
+              proc {
+                cmd := exeFile.toString
+                args := #[mod.name.toString, litFile.toString, "--setup", setupFile.toString] ++ optArgs
+                env := ← getAugmentedEnv
+              }
+            pure litFile
 
 library_facet literate lib : Array System.FilePath := do
   let mods ← (← lib.modules.fetch).await
