@@ -345,6 +345,23 @@
         "shortTitle": null,
         "number": "2"}]},
      "address": "/releases/"}],
+   "scoped-variable-highlighting":
+   [{"id": "scoped-variable-highlighting",
+     "data":
+     {"title": "HTML: Variable Highlighting Accuracy",
+      "shortTitle": null,
+      "sectionNum": null,
+      "searchPriority": 25,
+      "context":
+      [{"title": "Writing Documentation in Lean with Verso",
+        "shortTitle": "Documentation with Verso",
+        "number": null},
+       {"title": "Release Notes", "shortTitle": null, "number": null},
+       {"title": "Verso 4.37.0", "shortTitle": null, "number": "1"},
+       {"title": "HTML: Variable Highlighting Accuracy",
+        "shortTitle": null,
+        "number": "6"}]},
+     "address": "/releases/"}],
    "removed-md-features":
    [{"id": "removed-md-features",
      "data":
@@ -365,7 +382,7 @@
    "release-v4.37.0":
    [{"id": "release-v4___37___0",
      "data":
-     {"title": "Verso 4.37.0 (in development)",
+     {"title": "Verso 4.37.0",
       "shortTitle": null,
       "sectionNum": null,
       "searchPriority": 25,
@@ -374,9 +391,7 @@
         "shortTitle": "Documentation with Verso",
         "number": null},
        {"title": "Release Notes", "shortTitle": null, "number": null},
-       {"title": "Verso 4.37.0 (in development)",
-        "shortTitle": null,
-        "number": "1"}]},
+       {"title": "Verso 4.37.0", "shortTitle": null, "number": "1"}]},
      "address": "/releases/"}],
    "release-v4.36.0":
    [{"id": "release-v4___36___0",
@@ -1131,10 +1146,8 @@
         "shortTitle": "Documentation with Verso",
         "number": null},
        {"title": "Release Notes", "shortTitle": null, "number": null},
-       {"title": "Verso 4.37.0 (in development)",
-        "shortTitle": null,
-        "number": "1"},
-       {"title": "KaTeX 0.19", "shortTitle": null, "number": "4"}]},
+       {"title": "Verso 4.37.0", "shortTitle": null, "number": "1"},
+       {"title": "KaTeX 0.19", "shortTitle": null, "number": "5"}]},
      "address": "/releases/"}],
    "inline-syntax":
    [{"id": "inline-syntax",
@@ -1192,10 +1205,8 @@
         "shortTitle": "Documentation with Verso",
         "number": null},
        {"title": "Release Notes", "shortTitle": null, "number": null},
-       {"title": "Verso 4.37.0 (in development)",
-        "shortTitle": null,
-        "number": "1"},
-       {"title": "HTML Page Finalization", "shortTitle": null, "number": "3"}]},
+       {"title": "Verso 4.37.0", "shortTitle": null, "number": "1"},
+       {"title": "HTML Page Finalization", "shortTitle": null, "number": "4"}]},
      "address": "/releases/"}],
    "html-nesting":
    [{"id": "html-nesting",
@@ -1469,6 +1480,23 @@
        {"title": "Verso 4.31.0", "shortTitle": null, "number": "7"},
        {"title": "Logging Abstraction", "shortTitle": null, "number": "1"}]},
      "address": "/releases/"}],
+   "feat-blog-subtitle-feature-image":
+   [{"id": "feat-blog-subtitle-feature-image",
+     "data":
+     {"title": "Subtitle and Feature Image Metadata Fields in Blog",
+      "shortTitle": null,
+      "sectionNum": null,
+      "searchPriority": 25,
+      "context":
+      [{"title": "Writing Documentation in Lean with Verso",
+        "shortTitle": "Documentation with Verso",
+        "number": null},
+       {"title": "Release Notes", "shortTitle": null, "number": null},
+       {"title": "Verso 4.37.0", "shortTitle": null, "number": "1"},
+       {"title": "Subtitle and Feature Image Metadata Fields in Blog",
+        "shortTitle": null,
+        "number": "1"}]},
+     "address": "/releases/"}],
    "extensions":
    [{"id": "extensions",
      "data":
@@ -1508,12 +1536,10 @@
         "shortTitle": "Documentation with Verso",
         "number": null},
        {"title": "Release Notes", "shortTitle": null, "number": null},
-       {"title": "Verso 4.37.0 (in development)",
-        "shortTitle": null,
-        "number": "1"},
+       {"title": "Verso 4.37.0", "shortTitle": null, "number": "1"},
        {"title": "Keywords in Embedded Lean Code",
         "shortTitle": null,
-        "number": "2"}]},
+        "number": "3"}]},
      "address": "/releases/"}],
    "elaboration":
    [{"id": "elaboration",
@@ -1675,12 +1701,10 @@
         "shortTitle": "Documentation with Verso",
         "number": null},
        {"title": "Release Notes", "shortTitle": null, "number": null},
-       {"title": "Verso 4.37.0 (in development)",
-        "shortTitle": null,
-        "number": "1"},
+       {"title": "Verso 4.37.0", "shortTitle": null, "number": "1"},
        {"title": "Content Security Policy",
         "shortTitle": null,
-        "number": "1"}]},
+        "number": "2"}]},
      "address": "/releases/"}],
    "compilation":
    [{"id": "compilation",
@@ -1966,10 +1990,10 @@
   "description": "Documentation for Lean constants",
   "contents":
   {"[anonymous]":
-   [{"id": "Verso___Genre___Manual___BlockDescr___mk",
+   [{"id": "Verso___Genre___Manual___InlineDescr___mk",
      "data": null,
      "address": "/Manuals-and-Books/"},
-    {"id": "Verso___Genre___Manual___InlineDescr___mk",
+    {"id": "Verso___Genre___Manual___BlockDescr___mk",
      "data": null,
      "address": "/Manuals-and-Books/"}],
    "Verso.Output.TeX.text":
@@ -2532,11 +2556,19 @@
    [{"id": "Verso___Genre___Blog___Site___page",
      "data": null,
      "address": "/Websites/"}],
+   "Verso.Genre.Blog.Post.Meta.subtitle":
+   [{"id": "Verso___Genre___Blog___Post___Meta___mk",
+     "data": null,
+     "address": "/Websites/"}],
    "Verso.Genre.Blog.Post.Meta.mk":
    [{"id": "Verso___Genre___Blog___Post___Meta___mk",
      "data": null,
      "address": "/Websites/"}],
    "Verso.Genre.Blog.Post.Meta.htmlId":
+   [{"id": "Verso___Genre___Blog___Post___Meta___mk",
+     "data": null,
+     "address": "/Websites/"}],
+   "Verso.Genre.Blog.Post.Meta.featuredImage":
    [{"id": "Verso___Genre___Blog___Post___Meta___mk",
      "data": null,
      "address": "/Websites/"}],
@@ -2936,16 +2968,14 @@
    [{"id": "--release-note-4___37___0",
      "data":
      {"version": "4.37.0",
-      "title": "Verso 4.37.0 (in development)",
+      "title": "Verso 4.37.0",
       "searchPriority": 25,
       "context":
       [{"title": "Writing Documentation in Lean with Verso",
         "shortTitle": "Documentation with Verso",
         "number": null},
        {"title": "Release Notes", "shortTitle": null, "number": null},
-       {"title": "Verso 4.37.0 (in development)",
-        "shortTitle": null,
-        "number": "1"}]},
+       {"title": "Verso 4.37.0", "shortTitle": null, "number": "1"}]},
      "address": "/releases/"}],
    "4.36.0":
    [{"id": "--release-note-4___36___0",
@@ -3152,6 +3182,20 @@
        {"title": "Release Notes", "shortTitle": null, "number": null},
        {"title": "Verso 4.30.0", "shortTitle": null, "number": "8"}]},
      "address": "/releases/"}],
+   "scoped-variable-highlighting":
+   [{"id": "--release-note-scoped-variable-highlighting",
+     "data":
+     {"version": "4.37.0",
+      "title": "HTML: Variable Highlighting Accuracy",
+      "searchPriority": 25,
+      "prs": [1145],
+      "context":
+      [{"title": "Writing Documentation in Lean with Verso",
+        "shortTitle": "Documentation with Verso",
+        "number": null},
+       {"title": "Release Notes", "shortTitle": null, "number": null},
+       {"title": "Verso 4.37.0", "shortTitle": null, "number": "1"}]},
+     "address": "/releases/"}],
    "role-diagnostics":
    [{"id": "role-diagnostics",
      "data":
@@ -3178,9 +3222,7 @@
         "shortTitle": "Documentation with Verso",
         "number": null},
        {"title": "Release Notes", "shortTitle": null, "number": null},
-       {"title": "Verso 4.37.0 (in development)",
-        "shortTitle": null,
-        "number": "1"}]},
+       {"title": "Verso 4.37.0", "shortTitle": null, "number": "1"}]},
      "address": "/releases/"}],
    "release-notes-chapter":
    [{"id": "release-notes-chapter",
@@ -3208,9 +3250,7 @@
         "shortTitle": "Documentation with Verso",
         "number": null},
        {"title": "Release Notes", "shortTitle": null, "number": null},
-       {"title": "Verso 4.37.0 (in development)",
-        "shortTitle": null,
-        "number": "1"}]},
+       {"title": "Verso 4.37.0", "shortTitle": null, "number": "1"}]},
      "address": "/releases/"}],
    "method-in-multiverso":
    [{"id": "method-in-multiverso",
@@ -3336,9 +3376,7 @@
         "shortTitle": "Documentation with Verso",
         "number": null},
        {"title": "Release Notes", "shortTitle": null, "number": null},
-       {"title": "Verso 4.37.0 (in development)",
-        "shortTitle": null,
-        "number": "1"}]},
+       {"title": "Verso 4.37.0", "shortTitle": null, "number": "1"}]},
      "address": "/releases/"}],
    "inline-lean-infoview":
    [{"id": "inline-lean-infoview",
@@ -3380,9 +3418,7 @@
         "shortTitle": "Documentation with Verso",
         "number": null},
        {"title": "Release Notes", "shortTitle": null, "number": null},
-       {"title": "Verso 4.37.0 (in development)",
-        "shortTitle": null,
-        "number": "1"}]},
+       {"title": "Verso 4.37.0", "shortTitle": null, "number": "1"}]},
      "address": "/releases/"}],
    "html-page-finalization":
    [{"id": "--release-note-html-page-finalization",
@@ -3396,9 +3432,7 @@
         "shortTitle": "Documentation with Verso",
         "number": null},
        {"title": "Release Notes", "shortTitle": null, "number": null},
-       {"title": "Verso 4.37.0 (in development)",
-        "shortTitle": null,
-        "number": "1"}]},
+       {"title": "Verso 4.37.0", "shortTitle": null, "number": "1"}]},
      "address": "/releases/"}],
    "folding-ranges":
    [{"id": "folding-ranges",
@@ -3512,6 +3546,20 @@
        {"title": "Release Notes", "shortTitle": null, "number": null},
        {"title": "Verso 4.31.0", "shortTitle": null, "number": "7"}]},
      "address": "/releases/"}],
+   "feat-blog-subtitle-feature-image":
+   [{"id": "--release-note-feat-blog-subtitle-feature-image",
+     "data":
+     {"version": "4.37.0",
+      "title": "Subtitle and Feature Image Metadata Fields in Blog",
+      "searchPriority": 25,
+      "prs": [1047],
+      "context":
+      [{"title": "Writing Documentation in Lean with Verso",
+        "shortTitle": "Documentation with Verso",
+        "number": null},
+       {"title": "Release Notes", "shortTitle": null, "number": null},
+       {"title": "Verso 4.37.0", "shortTitle": null, "number": "1"}]},
+     "address": "/releases/"}],
    "extension-descriptor-visibility":
    [{"id": "extension-descriptor-visibility",
      "data":
@@ -3538,9 +3586,7 @@
         "shortTitle": "Documentation with Verso",
         "number": null},
        {"title": "Release Notes", "shortTitle": null, "number": null},
-       {"title": "Verso 4.37.0 (in development)",
-        "shortTitle": null,
-        "number": "1"}]},
+       {"title": "Verso 4.37.0", "shortTitle": null, "number": "1"}]},
      "address": "/releases/"}],
    "docstring-labeled-groups":
    [{"id": "--release-note-docstring-labeled-groups",
@@ -3596,9 +3642,7 @@
         "shortTitle": "Documentation with Verso",
         "number": null},
        {"title": "Release Notes", "shortTitle": null, "number": null},
-       {"title": "Verso 4.37.0 (in development)",
-        "shortTitle": null,
-        "number": "1"}]},
+       {"title": "Verso 4.37.0", "shortTitle": null, "number": "1"}]},
      "address": "/releases/"}],
    "build-time-docstring-markdown":
    [{"id": "--release-note-build-time-docstring-markdown",

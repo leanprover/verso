@@ -1,6 +1,6 @@
-<!-- Generated from commit 822fb5789080d95bd20302e90cea438d1c2af396 at 2026-12-03T17:27:11Z -->
+<!-- Generated from commit df1f1b371ac1dddb9f817ac91e54f4745ab6e0df at 2026-12-15T13:07:56Z -->
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"/><meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-3Ej+uTUd0zE1i+D08i4W08T+Jmd2byhiIsyadM56rUQ=' 'sha256-41Jspjl0QcJtoZT9bkus76dBWzQelY2tackT+pfKkc8=' 'sha256-AsaUHx2GGwT8S2aVE13iSnSQSklcmChiPt86fLVkjuM='; base-uri 'self'"/><script>(function () {
+<html><head><meta charset="utf-8"/><meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-3Ej+uTUd0zE1i+D08i4W08T+Jmd2byhiIsyadM56rUQ=' 'sha256-41Jspjl0QcJtoZT9bkus76dBWzQelY2tackT+pfKkc8=' 'sha256-sTWi6r7uaI39gEsZLMAJe9zNxT5frLHh0nuukmh4B+o='; base-uri 'self'"/><script>(function () {
     const {
         protocol: proto,
         host: hostName,
@@ -1867,7 +1867,13 @@ window.onload = async () => {
         });
     }
     // Add hovers
-    const versoDocData = await window.versoLoadDocData();
+    // Leaving the page while the hover data loads aborts the fetch.
+    const loadedDocData = await window.versoLoadDocData().catch((error) => {
+        console.error("Failed to load hover data:", error);
+        return null;
+    });
+    if (!loadedDocData) return;
+    const versoDocData = loadedDocData;
 
     /** @param {Element} element */
     function hideParentTooltips(element) {
