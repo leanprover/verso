@@ -22,11 +22,52 @@ input_dir staticWeb where
 input_dir vendorJs where
   path := "vendored-js"
 
+/--
+Where a file goes in Verso's data files, given its path components below Verso's directory. Verso's
+data files are the files that it ships for its output and doesn't embed in compiled code.
+-/
+def versoDataPlace : List String → Option System.FilePath
+  | ["vendored-js", "katex", "katex.min.css"] => some (System.mkFilePath ["katex", "katex.css"])
+  | ["vendored-js", "katex", "katex.min.js"] => some (System.mkFilePath ["katex", "katex.js"])
+  | "vendored-js" :: "katex" :: "fonts" :: rest@(_ :: _) =>
+    some (System.mkFilePath (["katex", "fonts"] ++ rest))
+  | ["static-web", "math.js"] => some (System.mkFilePath ["katex", "math.js"])
+  | _ => none
+
+/--
+Copies Verso's data files to `verso-data` in Verso's own Lean library directory, next to its
+`.olean` files, and yields that directory. `Verso.dataDir` finds it through the Lean search path.
+-/
+target versoData pkg : System.FilePath := do
+  let dest := pkg.leanLibDir / "verso-data"
+  let place (file : System.FilePath) : Option System.FilePath :=
+    versoDataPlace (file.components.drop pkg.dir.components.length)
+  let dirJob (dir : String) := do
+    let job ← inputDir (pkg.dir / dir) (text := false) (place · |>.isSome)
+    return job.map (sync := true) id
+  let fileJob (file : System.FilePath) := do
+    let job ← inputFile (pkg.dir / file) (text := true)
+    return job.map (sync := true) (#[·])
+  let jobs := #[← dirJob "vendored-js", ← fileJob ("static-web" / "math.js")]
+  (Job.collectArray jobs).mapM fun files => do
+    -- The trace covers the layout too, so that a renamed input or a changed destination rebuilds.
+    let layout := files.flatten.filterMap fun file =>
+      (place file).map fun rel => s!"{file.components.drop pkg.dir.components.length} -> {rel}"
+    addPureTrace ("\n".intercalate (layout.qsort (· < ·)).toList) "layout"
+    buildUnlessUpToDate dest (← getTrace) (System.FilePath.mk (dest.toString ++ ".trace")) do
+      if ← dest.pathExists then IO.FS.removeDirAll dest
+      for file in files.flatten do
+        if let some rel := place file then
+          let out := dest / rel
+          if let some dir := out.parent then IO.FS.createDirAll dir
+          IO.FS.writeBinFile out (← IO.FS.readBinFile file)
+    return dest
+
 @[default_target]
 lean_lib Verso where
   srcDir := "src/verso"
   roots := #[`Verso]
-  needs := #[staticWeb, vendorJs]
+  needs := #[staticWeb, vendorJs, versoData]
   precompileLibrary := true
 
 @[default_target]
@@ -555,7 +596,7 @@ script run (args) do
   let warningArgs := driverWarnings.flatMap (#["--driver-warning", ·])
   let child ← IO.Process.spawn {
     cmd := exePath.toString, args := #[errataDriverFlag] ++ warningArgs ++ runnerArgs.toArray
-    env := #[("LEAN_ABORT_ON_PANIC", if exitOnPanic then some "1" else none)]
+    env := ws.augmentedEnvVars.push ("LEAN_ABORT_ON_PANIC", if exitOnPanic then some "1" else none)
   }
   child.wait
 
@@ -626,8 +667,13 @@ module_facet literate mod : System.FilePath := do
   let ws ← getWorkspace
 
   let exeJob ← «verso-literate».fetch
-  let modJob ← mod.olean.fetch
-  let setupJob ← mod.setup.fetch
+  -- If a `needs` target fails to generate the source, stop before `transImports` tries to read it.
+  discard (← mod.lib.extraDep.fetch).await
+  let modJob ← mod.elabArts.fetch
+  -- Batch elaboration can omit server docstrings and the IR of private transitive imports.
+  -- Conservatively trace all import artifacts, including those two.
+  let transImports ← (← mod.transImports.fetch).await
+  let importsJob := Job.mixArray (← transImports.mapM (·.importAllArts.fetch))
 
   let buildDir := ws.root.buildDir
   let litFile := mod.filePath (buildDir / "literate") "json"
@@ -637,20 +683,24 @@ module_facet literate mod : System.FilePath := do
   let optArgs := leanOptionArgs mod
 
   exeJob.bindM fun exeFile =>
-    modJob.bindM fun _oleanPath =>
-      setupJob.mapM fun setup => do
-        addLeanTrace
-        addTrace (← computeTrace exeFile)
-        addPureTrace (toString optArgs) "leanOptions"
-        buildFileUnlessUpToDate' (text := true) litFile do
-          IO.FS.createDirAll (setupFile.parent.getD buildDir)
-          IO.FS.writeFile setupFile (Lean.toJson setup).compress
-          proc {
-            cmd := exeFile.toString
-            args := #[mod.name.toString, litFile.toString, "--setup", setupFile.toString] ++ optArgs
-            env := ← getAugmentedEnv
-          }
-        pure litFile
+    (modJob.mix importsJob).mapM fun _ => do
+      addLeanTrace
+      addTrace (← computeTrace exeFile)
+      addPureTrace (toString optArgs) "leanOptions"
+      buildFileUnlessUpToDate' (text := true) litFile do
+        -- Match verso-literate's `.server` import level for module-system files.
+        -- Lake's setup-file job has no reliable trace, so run it only on a cache miss.
+        let header ← (← mod.header.fetch).await
+        let setup ← (← setupServerModule mod.relLeanFile.toString
+          (← resolvePath mod.leanFile) (some header)).await
+        IO.FS.createDirAll (setupFile.parent.getD buildDir)
+        IO.FS.writeFile setupFile (Lean.toJson setup).compress
+        proc {
+          cmd := exeFile.toString
+          args := #[mod.name.toString, litFile.toString, "--setup", setupFile.toString] ++ optArgs
+          env := ← getAugmentedEnv
+        }
+      pure litFile
 
 library_facet literate lib : Array System.FilePath := do
   let mods ← (← lib.modules.fetch).await
