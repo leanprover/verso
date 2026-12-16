@@ -22,11 +22,52 @@ input_dir staticWeb where
 input_dir vendorJs where
   path := "vendored-js"
 
+/--
+Where a file goes in Verso's data files, given its path components below Verso's directory. Verso's
+data files are the files that it ships for its output and doesn't embed in compiled code.
+-/
+def versoDataPlace : List String → Option System.FilePath
+  | ["vendored-js", "katex", "katex.min.css"] => some (System.mkFilePath ["katex", "katex.css"])
+  | ["vendored-js", "katex", "katex.min.js"] => some (System.mkFilePath ["katex", "katex.js"])
+  | "vendored-js" :: "katex" :: "fonts" :: rest@(_ :: _) =>
+    some (System.mkFilePath (["katex", "fonts"] ++ rest))
+  | ["static-web", "math.js"] => some (System.mkFilePath ["katex", "math.js"])
+  | _ => none
+
+/--
+Copies Verso's data files to `verso-data` in Verso's own Lean library directory, next to its
+`.olean` files, and yields that directory. `Verso.dataDir` finds it through the Lean search path.
+-/
+target versoData pkg : System.FilePath := do
+  let dest := pkg.leanLibDir / "verso-data"
+  let place (file : System.FilePath) : Option System.FilePath :=
+    versoDataPlace (file.components.drop pkg.dir.components.length)
+  let dirJob (dir : String) := do
+    let job ← inputDir (pkg.dir / dir) (text := false) (place · |>.isSome)
+    return job.map (sync := true) id
+  let fileJob (file : System.FilePath) := do
+    let job ← inputFile (pkg.dir / file) (text := true)
+    return job.map (sync := true) (#[·])
+  let jobs := #[← dirJob "vendored-js", ← fileJob ("static-web" / "math.js")]
+  (Job.collectArray jobs).mapM fun files => do
+    -- The trace covers the layout too, so that a renamed input or a changed destination rebuilds.
+    let layout := files.flatten.filterMap fun file =>
+      (place file).map fun rel => s!"{file.components.drop pkg.dir.components.length} -> {rel}"
+    addPureTrace ("\n".intercalate (layout.qsort (· < ·)).toList) "layout"
+    buildUnlessUpToDate dest (← getTrace) (System.FilePath.mk (dest.toString ++ ".trace")) do
+      if ← dest.pathExists then IO.FS.removeDirAll dest
+      for file in files.flatten do
+        if let some rel := place file then
+          let out := dest / rel
+          if let some dir := out.parent then IO.FS.createDirAll dir
+          IO.FS.writeBinFile out (← IO.FS.readBinFile file)
+    return dest
+
 @[default_target]
 lean_lib Verso where
   srcDir := "src/verso"
   roots := #[`Verso]
-  needs := #[staticWeb, vendorJs]
+  needs := #[staticWeb, vendorJs, versoData]
   precompileLibrary := true
 
 @[default_target]
@@ -555,7 +596,7 @@ script run (args) do
   let warningArgs := driverWarnings.flatMap (#["--driver-warning", ·])
   let child ← IO.Process.spawn {
     cmd := exePath.toString, args := #[errataDriverFlag] ++ warningArgs ++ runnerArgs.toArray
-    env := #[("LEAN_ABORT_ON_PANIC", if exitOnPanic then some "1" else none)]
+    env := ws.augmentedEnvVars.push ("LEAN_ABORT_ON_PANIC", if exitOnPanic then some "1" else none)
   }
   child.wait
 

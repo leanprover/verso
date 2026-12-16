@@ -46,4 +46,5 @@ public import UsersGuide.Releases.Entries.TestWidget
 public import UsersGuide.Releases.Entries.TeXBlockParagraphs
 public import UsersGuide.Releases.Entries.UpstreamParser
 public import UsersGuide.Releases.Entries.VersionedReleaseNotes
+public import UsersGuide.Releases.Entries.VersoDataFiles
 public import UsersGuide.Releases.Entries.VersoMainInterpret
