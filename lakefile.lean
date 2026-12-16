@@ -626,8 +626,13 @@ module_facet literate mod : System.FilePath := do
   let ws ← getWorkspace
 
   let exeJob ← «verso-literate».fetch
-  let modJob ← mod.olean.fetch
-  let setupJob ← mod.setup.fetch
+  -- If a `needs` target fails to generate the source, stop before `transImports` tries to read it.
+  discard (← mod.lib.extraDep.fetch).await
+  let modJob ← mod.elabArts.fetch
+  -- Batch elaboration can omit server docstrings and the IR of private transitive imports.
+  -- Conservatively trace all import artifacts, including those two.
+  let transImports ← (← mod.transImports.fetch).await
+  let importsJob := Job.mixArray (← transImports.mapM (·.importAllArts.fetch))
 
   let buildDir := ws.root.buildDir
   let litFile := mod.filePath (buildDir / "literate") "json"
@@ -637,20 +642,24 @@ module_facet literate mod : System.FilePath := do
   let optArgs := leanOptionArgs mod
 
   exeJob.bindM fun exeFile =>
-    modJob.bindM fun _oleanPath =>
-      setupJob.mapM fun setup => do
-        addLeanTrace
-        addTrace (← computeTrace exeFile)
-        addPureTrace (toString optArgs) "leanOptions"
-        buildFileUnlessUpToDate' (text := true) litFile do
-          IO.FS.createDirAll (setupFile.parent.getD buildDir)
-          IO.FS.writeFile setupFile (Lean.toJson setup).compress
-          proc {
-            cmd := exeFile.toString
-            args := #[mod.name.toString, litFile.toString, "--setup", setupFile.toString] ++ optArgs
-            env := ← getAugmentedEnv
-          }
-        pure litFile
+    (modJob.mix importsJob).mapM fun _ => do
+      addLeanTrace
+      addTrace (← computeTrace exeFile)
+      addPureTrace (toString optArgs) "leanOptions"
+      buildFileUnlessUpToDate' (text := true) litFile do
+        -- Match verso-literate's `.server` import level for module-system files.
+        -- Lake's setup-file job has no reliable trace, so run it only on a cache miss.
+        let header ← (← mod.header.fetch).await
+        let setup ← (← setupServerModule mod.relLeanFile.toString
+          (← resolvePath mod.leanFile) (some header)).await
+        IO.FS.createDirAll (setupFile.parent.getD buildDir)
+        IO.FS.writeFile setupFile (Lean.toJson setup).compress
+        proc {
+          cmd := exeFile.toString
+          args := #[mod.name.toString, litFile.toString, "--setup", setupFile.toString] ++ optArgs
+          env := ← getAugmentedEnv
+        }
+      pure litFile
 
 library_facet literate lib : Array System.FilePath := do
   let mods ← (← lib.modules.fetch).await

@@ -1364,25 +1364,33 @@ private def testWeakLeanOptions (data : TestData) : Test := do
     "LibB.Utils JSON has an unused variable warning, so `weak.linter.unusedVariables` had no effect"
 
 /--
-A module system root that imports a module from the same package is highlighted with the imported
-constant's docstring.
+Module-system imports supply docstrings and the IR of private transitive imports.
 -/
-private def testModuleSystemImports (data : TestData) : Test := do
+private def testModuleSystemImports (data : TestData) (projectDir : System.FilePath) : Test := do
   let libC ← IO.FS.readFile (jsonPath data.jsonDir "LibC")
   assertContains "\"content\":\"doubleC\",\"kind\":{\"const\":{\"docs\":\"Doubles a number." libC
     "LibC JSON has no docs on the `doubleC` token, so the import of LibC.Core was not loaded at the server level"
+  let libCCore ← IO.FS.readFile (jsonPath data.jsonDir "LibC.Core")
+  assertContains "\"content\":\"helperC\",\"kind\":{\"const\":{\"docs\":\"Private implementation helper." libCCore
+    "LibC.Core JSON has no docs on the `helperC` token, so the private import of LibC.Private was not loaded at the server level"
+  -- Lean can find missing imports on disk, masking an incomplete setup until the artifact cache is used.
+  let setup ← Lean.ModuleSetup.load (projectDir / ".lake/build/literate-setup/LibC.json")
+  assertTrue ((setup.importArts.find? `LibC.Core).bind (·.oleanServer?)).isSome
+    "LibC's literate setup is missing the server olean of LibC.Core"
+  assertTrue ((setup.importArts.find? `LibC.Private).bind (·.ir?)).isSome
+    "LibC's literate setup is missing the IR of its private transitive import LibC.Private"
 
-private def multiRootHtmlTests (data : TestData) : List (String × Test) := [
+private def multiRootHtmlTests (data : TestData) (projectDir : System.FilePath) : List (String × Test) := [
   ("multi-root nav tree", testMultiRootNavTree data),
   ("weak lean options", testWeakLeanOptions data),
-  ("module system imports", testModuleSystemImports data)
+  ("module system imports", testModuleSystemImports data projectDir)
 ]
 
 /-- The literate HTML generator produces the expected output for the multi-root test project. -/
 @[test]
 def literateHtmlMultiRoot : Test := do
   let projectDir := "test-projects/literate-multi-root"
-  let modules := #["LibA", "LibA.Core", "LibB", "LibB.Utils", "LibC", "LibC.Core"]
+  let modules := #["LibA", "LibA.Core", "LibB", "LibB.Utils", "LibC", "LibC.Core", "LibC.Private"]
 
   let rootToolchain := (← IO.FS.readFile "lean-toolchain").trimAscii
   let testToolchain := (← IO.FS.readFile (projectDir / "lean-toolchain")).trimAscii
@@ -1411,7 +1419,7 @@ def literateHtmlMultiRoot : Test := do
 
     let data : TestData := { jsonDir, modules, moduleListFile }
 
-    for (name, test) in multiRootHtmlTests data do
+    for (name, test) in multiRootHtmlTests data projectDir do
       result name test
 
 /--
