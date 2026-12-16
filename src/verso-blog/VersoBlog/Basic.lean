@@ -16,6 +16,7 @@ public import Verso.Code
 public import Verso.Doc
 public import Verso.Doc.Html
 public import Verso.Method
+public import Verso.Instances
 public import MultiVerso
 
 
@@ -137,8 +138,7 @@ inductive InlineExt where
 deriving BEq, ToJson, FromJson
 
 section
-local instance : Repr Json where
-  reprPrec v := Repr.addAppParen <| "json%" ++ v.render
+open scoped Verso.Instances
 
 deriving instance Repr for BlockExt
 deriving instance Repr for InlineExt
