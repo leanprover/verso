@@ -141,18 +141,10 @@ The element's text content is the TeX code, which is not processed while generat
 For example, `` $`\frac{1}{2}` `` is represented in HTML as `<code class="math inline">\frac{1}{2}</code>`.
 
 Math is typeset in the browser using the bundled KaTeX library.
-When a page has loaded, the script in {name}`Html.math.js` renders every element with these classes.
-Pages that contain mathematical notation should include this script together with KaTeX itself: its stylesheet ({name}`Html.katex.css`), its code ({name}`Html.katex.js`), and its fonts ({name}`Html.katexFonts`).
-The stylesheet refers to the fonts by relative paths, so the file layout described in their docstrings should be preserved.
-The helper function {name}`Html.writeKaTeX` writes all of these files to a directory with that layout and should be called by the code that writes a genre's HTML.
-
-{docstring Html.katex.css}
-
-{docstring Html.katex.js}
-
-{docstring Html.katexFonts}
-
-{docstring Html.math.js}
+Verso's script `math.js` renders every element with these classes using KaTeX once a page has loaded.
+The helper function {name}`Html.writeKaTeX` writes KaTeX, its fonts, and `math.js` to a directory, with the layout that the files expect.
+KaTeX is located in the {ref "data-files"}[Verso data directory].
+It should be called by the code that writes a genre's HTML.
 
 {docstring Html.writeKaTeX}
 

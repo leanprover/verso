@@ -8,13 +8,13 @@ workflows:
         - 'reviewdog/action-actionlint@v1.84.1'
     '.github/workflows/check-format.yml':
         - 'actions/checkout@v7.0.1'
-        - 'actions/setup-node@v7.1.0'
+        - 'actions/setup-node@v7.2.0'
         - 'astral-sh/setup-uv@v10.4.2'
     '.github/workflows/ci.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
         - 'actions/download-artifact@v8.0.2'
-        - 'actions/setup-node@v7.1.0'
+        - 'actions/setup-node@v7.2.0'
         - 'actions/upload-artifact@v7.0.2'
         - 'astral-sh/setup-uv@v10.4.2'
         - 'dorny/test-reporter@v3.2.0'
@@ -42,7 +42,7 @@ workflows:
         - 'actions/checkout@v7.0.1'
     '.github/workflows/policy-typecheck.yml':
         - 'actions/checkout@v7.0.1'
-        - 'actions/setup-node@v7.1.0'
+        - 'actions/setup-node@v7.2.0'
     '.github/workflows/policy-verify-lockfile.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/pr-deploy.yml':
@@ -52,7 +52,7 @@ workflows:
     '.github/workflows/prettier-pr-comment.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/github-script@v9.0.0'
-        - 'actions/setup-node@v7.1.0'
+        - 'actions/setup-node@v7.2.0'
     '.github/workflows/pull-request-toolchains.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/release-note-required.yml': []
@@ -95,9 +95,9 @@ dependencies:
         commit: 'sha1-3a2844b7e9c422d3c10d287c895573f7108da1b3'
         owner_id: 44036562
         repo_id: 205262760
-    'actions/setup-node@v7.1.0':
-        ref: 'v7.1.0'
-        commit: 'sha1-949feb2413d6458794dcd2491c4babbbce0c15c1'
+    'actions/setup-node@v7.2.0':
+        ref: 'v7.2.0'
+        commit: 'sha1-8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce'
         owner_id: 44036562
         repo_id: 189476904
     'actions/setup-python@v7.1.0':
