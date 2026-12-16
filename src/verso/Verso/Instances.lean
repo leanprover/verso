@@ -21,6 +21,16 @@ open Lean.Parser.Term
 open Lean.Parser.Command
 
 
+namespace Verso.Instances
+
+/--
+Shows JSON as a `json%` term.
+-/
+public scoped instance : Repr Json where
+  reprPrec v := Repr.addAppParen <| "json%" ++ v.render
+
+end Verso.Instances
+
 instance : Quote String (k := ``docComment) where
   quote str := mkMarkdownDocComment str
 
