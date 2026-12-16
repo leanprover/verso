@@ -26,6 +26,21 @@ htmlSplit := .never
 Verso provides genre authors with tools for generating HTML and TeX code via embedded languages that reduce the syntactic overhead of constructing ASTs.
 These libraries may also be used by authors of extensions to the {name}`Manual` genre, who need to define how each new element should be rendered to each supported backend.
 
+# Data Files
+%%%
+tag := "data-files"
+%%%
+
+Verso includes copies of libraries and fonts that are needed to render output, such as {ref "html-conventions-math"}[KaTeX] for math in HTML output.
+The build process places these files in a data directory.
+The data directory is normally located using Lean's library path, which is set by Lake for every executable that it calls.
+However, executables invoked from outside of Lake may not be able to locate this path.
+They can be informed of it by setting the environment variable `VERSO_DATA_DIR`.
+
+{docstring Verso.dataDir}
+
+{docstring Verso.copyDataDir}
+
 {include 0 UsersGuide.Output.HTML}
 
 # TeX
