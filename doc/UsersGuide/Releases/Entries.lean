@@ -40,6 +40,7 @@ public import UsersGuide.Releases.Entries.ReleaseNotesChapter
 public import UsersGuide.Releases.Entries.RoleDiagnostics
 public import UsersGuide.Releases.Entries.ScopedVariableHighlighting
 public import UsersGuide.Releases.Entries.SearchPriority
+public import UsersGuide.Releases.Entries.SharedRenderingContexts
 public import UsersGuide.Releases.Entries.SubprojectRefactor
 public import UsersGuide.Releases.Entries.TestFramework
 public import UsersGuide.Releases.Entries.TestWidget

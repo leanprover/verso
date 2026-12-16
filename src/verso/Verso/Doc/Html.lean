@@ -21,17 +21,27 @@ public structure Options where
   /-- The level of the top-level headers -/
   headerLevel : Nat := 1
 
-public structure HtmlT.Context (genre : Genre) where
+/--
+The context for HTML generation.
+
+Genres that share their traversal types have the same HTML context, so HTML code written for one of
+them also works with the others.
+-/
+public structure HtmlContext (TraverseContext TraverseState : Type) where
   options : Options
-  traverseContext : genre.TraverseContext
-  traverseState : genre.TraverseState
+  traverseContext : TraverseContext
+  traverseState : TraverseState
   /--
   If this name is defined while rendering this HTML, what ID should be placed on the defining
   occurrence for later cross-referencing?
   -/
   definitionIds : Lean.NameMap String
-  linkTargets : Code.LinkTargets genre.TraverseContext
+  linkTargets : Code.LinkTargets TraverseContext
   codeOptions : Code.HighlightHtmlM.Options
+
+/-- The context for HTML generation in the genre {name}`genre`. -/
+public abbrev HtmlT.Context (genre : Genre) : Type :=
+  HtmlContext genre.TraverseContext genre.TraverseState
 
 public def HtmlT.Context.cast {g1 g2 : Genre}
     (ctx : HtmlT.Context g1)
