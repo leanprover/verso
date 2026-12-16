@@ -17,7 +17,7 @@ release_note
   version := ⟨4, 38, 0⟩
   breaking := false
   tag := "shared-rendering-contexts"
-  prs := []
+  prs := [1175]
 
 #doc (Manual) "Rendering Code Shared Between Genres" =>
 
