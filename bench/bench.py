@@ -28,15 +28,14 @@ HEADER_END_PATH = Path(__file__).resolve().parent / "HeaderEnd.lean"
 # Command inserted to trigger re-elaboration
 DUMMY_COMMAND = '#check "radar_interactive_edit"'
 
+
 def append_result(
     metric: str,
     submetric: str,
-    value: str | float | int,
+    value: str | float,
     unit=None,
     more_is_better: bool = False,
 ) -> None:
-    global output_path
-    global root
     val = str(value)
 
     # Infer units a little bit
@@ -95,10 +94,19 @@ def walk_lib_dir(project_directory: Path):
                 append_result(f"build/{module}", "generated olean", size, "B")
     append_result("build/.total", "generated olean", total_olean, "B")
 
+
 def repo_has_rev(repo_url: str, rev: str) -> bool:
     """Check whether a remote repository has a branch or tag with the given name."""
     proc = subprocess.run(
-        ["git", "ls-remote", "--exit-code", repo_url, f"refs/tags/{rev}", f"refs/heads/{rev}"],
+        [
+            "git",
+            "ls-remote",
+            "--exit-code",
+            repo_url,
+            f"refs/tags/{rev}",
+            f"refs/heads/{rev}",
+        ],
+        check=False,
         capture_output=True,
         text=True,
         timeout=30,
@@ -113,10 +121,12 @@ def repo_has_rev(repo_url: str, rev: str) -> bool:
         f"git ls-remote failed (code {proc.returncode}): {proc.stderr.strip()}"
     )
 
+
 def repo_fetch_revs(repo_url: str) -> set[str]:
     """Return the names of all branches and tags in a remote repository."""
     proc = subprocess.run(
         ["git", "ls-remote", "--tags", "--heads", repo_url],
+        check=False,
         capture_output=True,
         text=True,
         timeout=30,
@@ -133,12 +143,14 @@ def repo_fetch_revs(repo_url: str) -> set[str]:
         revs.add(re.sub(r"^refs/(tags|heads)/", "", ref))
     return revs
 
+
 def parse_lean_version(version: str) -> tuple[int, int] | None:
     """Return the minor and patch components (Y, Z) of a Lean version `vX.Y.Z[-rcN]`."""
     m = re.match(r"^v4\.(\d+)\.(\d+)(-rc\d+)?$", version)
     if m is None:
         return None
     return (int(m.group(1)), int(m.group(2)))
+
 
 def newest_blueprint_rev(repo_url: str, lean_version: str) -> str | None:
     """
@@ -155,9 +167,13 @@ def newest_blueprint_rev(repo_url: str, lean_version: str) -> str | None:
         rev = f"v4.{minor}.0"
         if rev in revs:
             if minor != hi_minor:
-                print(f"WARNING: Using VersoBlueprint @ {rev} instead of v4.{hi_minor}.0", file=sys.stderr)
+                print(
+                    f"WARNING: Using VersoBlueprint @ {rev} instead of v4.{hi_minor}.0",
+                    file=sys.stderr,
+                )
             return rev
     return None
+
 
 def checkout_project(
     verso_directory: Path,
@@ -175,7 +191,7 @@ def checkout_project(
         with open(verso_directory / "lean-toolchain") as f:
             versos_lean_toolchain = f.read().strip()
             if not versos_lean_toolchain.startswith("leanprover/lean4:"):
-                raise Exception(
+                raise ValueError(
                     f"lean toolchain for verso isn't a lean4 version: {versos_lean_toolchain}"
                 )
             verso_lean_version = versos_lean_toolchain[17:]
@@ -200,7 +216,7 @@ def checkout_project(
         with open(Path.cwd() / project_directory / "lean-toolchain") as f:
             project_lean_toolchain = f.read().strip()
             if not project_lean_toolchain.startswith("leanprover/lean4:"):
-                raise Exception(
+                raise ValueError(
                     f"lean toolchain for project isn't a lean4 version: {project_lean_toolchain}"
                 )
             project_lean_version = project_lean_toolchain[17:]
@@ -216,25 +232,42 @@ def checkout_project(
                 if re.match(r"^require verso from ", line):
                     lines[index] = f'require verso from "{verso_directory}"\n'
                     required_verso = True
-                elif re.match(r"^require mathlib from ", line) and "nightly" in verso_lean_version:
+                elif (
+                    re.match(r"^require mathlib from ", line)
+                    and "nightly" in verso_lean_version
+                ):
                     # Mathlib nightly-testing-* tags live in a different repository - switch to that one.
                     # Remark: Verso and mathlib/nightly-testing-* must be on the same toolchain
                     # for mathlib's cache to successfully download.
                     nightly_repo = "https://github.com/leanprover-community/mathlib4-nightly-testing.git"
-                    nightly_tag = verso_lean_version.replace("nightly", "nightly-testing")
+                    nightly_tag = verso_lean_version.replace(
+                        "nightly", "nightly-testing"
+                    )
                     if repo_has_rev(nightly_repo, nightly_tag):
-                        lines[index] = f'require mathlib from git "{nightly_repo}" @ "{nightly_tag}"\n'
+                        lines[index] = (
+                            f'require mathlib from git "{nightly_repo}" @ "{nightly_tag}"\n'
+                        )
                     else:
                         # Use the general tag on a best-effort basis
-                        print(f"WARNING: Using mathlib @ nightly-testing instead of mathlib @ {nightly_tag}", file=sys.stderr)
-                        lines[index] = f'require mathlib from git "{nightly_repo}" @ "nightly-testing"\n'
+                        print(
+                            f"WARNING: Using mathlib @ nightly-testing instead of mathlib @ {nightly_tag}",
+                            file=sys.stderr,
+                        )
+                        lines[index] = (
+                            f'require mathlib from git "{nightly_repo}" @ "nightly-testing"\n'
+                        )
                 elif re.match(r"^require VersoBlueprint from ", line):
                     vbp_repo = "https://github.com/leanprover/verso-blueprint.git"
                     vbp_rev = newest_blueprint_rev(vbp_repo, verso_lean_version)
                     if vbp_rev is not None:
-                        lines[index] = f'require VersoBlueprint from git "{vbp_repo}" @ "{vbp_rev}"\n'
+                        lines[index] = (
+                            f'require VersoBlueprint from git "{vbp_repo}" @ "{vbp_rev}"\n'
+                        )
                     else:
-                        print(f"WARNING: Could not find VersoBlueprint tag for Lean {verso_lean_version}, using '{line.strip()}'", file=sys.stderr)
+                        print(
+                            f"WARNING: Could not find VersoBlueprint tag for Lean {verso_lean_version}, using '{line.strip()}'",
+                            file=sys.stderr,
+                        )
                 else:
                     lines[index] = line.replace(
                         f'"{project_lean_version}"', f'"{verso_lean_version}"'
@@ -243,18 +276,22 @@ def checkout_project(
                     # `lake update` sometimes doesn't fetch mathlib cache (e.g. on nightly branches)
                     needs_mathlib_cache_get = True
             if not required_verso:
-                raise Exception("lakefile.lean has no 'require verso', cannot point at benchmark commit")
+                raise ValueError(
+                    "lakefile.lean has no 'require verso', cannot point at benchmark commit"
+                )
         with open(lakefile, "w") as f:
             f.write("".join(lines))
         append_result("checkout", "success", 1, more_is_better=True)
         return (True, needs_mathlib_cache_get)
-    except Exception as e:
+    except (OSError, subprocess.SubprocessError, RuntimeError, ValueError) as e:
         print(e, file=sys.stderr)
         append_result("checkout", "success", 0, more_is_better=True)
         return (False, False)
 
 
-def project_install_deps(project_directory: Path, needs_mathlib_cache_get: bool) -> bool:
+def project_install_deps(
+    project_directory: Path, needs_mathlib_cache_get: bool
+) -> bool:
     try:
         subprocess.run(
             ["lake", "update", "--no-ansi", "--keep-toolchain"],
@@ -268,16 +305,20 @@ def project_install_deps(project_directory: Path, needs_mathlib_cache_get: bool)
                 check=True,
             )
         return True
-    except Exception as e:
+    except (OSError, subprocess.SubprocessError) as e:
         print(e, file=sys.stderr)
         return False
 
-def project_build_targets(project_directory: Path, targets: list[str] = []) -> tuple[float, bytes] | None:
+
+def project_build_targets(
+    project_directory: Path, targets: list[str] | None = None
+) -> tuple[float, bytes] | None:
     try:
         start: float = time.time()
         result = subprocess.run(
-            ["lake", "build", "--no-ansi", "--keep-toolchain"] + targets,
+            ["lake", "build", "--no-ansi", "--keep-toolchain"] + (targets or []),
             cwd=project_directory,
+            check=False,
             capture_output=True,
         )
         end: float = time.time()
@@ -288,17 +329,28 @@ def project_build_targets(project_directory: Path, targets: list[str] = []) -> t
             print(result.stdout.decode("utf-8"))
         result.check_returncode()
         return (end - start, result.stdout)
-    except Exception as e:
+    except (OSError, subprocess.SubprocessError, UnicodeDecodeError) as e:
         print(e, file=sys.stderr)
         return None
 
 
-def project_measure_verso_main(project_directory: Path, main_file: Path) -> tuple[float, bytes] | None:
+def project_measure_verso_main(
+    project_directory: Path, main_file: Path
+) -> tuple[float, bytes] | None:
     try:
         start: float = time.time()
         result = subprocess.run(
-            ["lake", "run", "--no-ansi", "--keep-toolchain", "versoMain", str(main_file)] + cmdargs,
+            [
+                "lake",
+                "run",
+                "--no-ansi",
+                "--keep-toolchain",
+                "versoMain",
+                str(main_file),
+            ]
+            + cmdargs,
             cwd=project_directory,
+            check=False,
             capture_output=True,
         )
         end: float = time.time()
@@ -311,28 +363,40 @@ def project_measure_verso_main(project_directory: Path, main_file: Path) -> tupl
             print(result.stderr.decode("utf-8"), file=sys.stderr)
         result.check_returncode()
         return (end - start, result.stderr)
-    except Exception as e:
+    except (OSError, subprocess.SubprocessError, UnicodeDecodeError) as e:
         print(e, file=sys.stderr)
         return None
 
 
-def project_measure_reelab(project_directory: Path, file_name: Path, edit_pos: tuple[int, int]) -> float | None:
+def project_measure_reelab(
+    project_directory: Path, file_name: Path, edit_pos: tuple[int, int]
+) -> float | None:
     try:
         result = subprocess.run(
-            ["lean", "--run", str(INTERACTIVE_BENCH_PATH), str(file_name), DUMMY_COMMAND, str(edit_pos[0]), str(edit_pos[1])],
+            [
+                "lean",
+                "--run",
+                str(INTERACTIVE_BENCH_PATH),
+                str(file_name),
+                DUMMY_COMMAND,
+                str(edit_pos[0]),
+                str(edit_pos[1]),
+            ],
             # Use the project's Lean toolchain
             cwd=project_directory,
             stdout=subprocess.PIPE,
             text=True,
             check=True,
         )
-        timings = dict(re.findall(
-            r"^([a-z- ]+)=([0-9]+)$",
-            result.stdout,
-            re.MULTILINE,
-        ))
+        timings = dict(
+            re.findall(
+                r"^([a-z- ]+)=([0-9]+)$",
+                result.stdout,
+                re.MULTILINE,
+            )
+        )
         return int(timings["re-elab time"]) / 1000
-    except Exception as e:
+    except (OSError, subprocess.SubprocessError, KeyError, ValueError) as e:
         print(e, file=sys.stderr)
         return None
 
@@ -347,7 +411,7 @@ def header_end_pos(project_directory: Path, file: Path) -> tuple[int, int]:
         text=True,
         check=True,
     )
-    [line, col] = result.stdout.strip().split(':')
+    [line, col] = result.stdout.strip().split(":")
     return (int(line) - 1, int(col))
 
 
@@ -359,7 +423,7 @@ def parse_time(time: str):
     match_val = re.match(r"([0-9.]+)s$", time)
     if match_val:
         return float(match_val[1])
-    raise Exception(f"Cannot parse time: {time}")
+    raise ValueError(f"Cannot parse time: {time}")
 
 
 total_key_time: dict[str, float] = {}
@@ -367,9 +431,6 @@ subtotals_key_time: dict[str, dict[str, float]] = {}
 
 
 def process_output(prefix: str, output: str):
-    global total_key_time
-    global subtotals_key_time
-
     totals: dict[str, float] = {}
 
     for line in output.split("\n"):
@@ -422,13 +483,11 @@ def process_output(prefix: str, output: str):
 def main() -> None:
     global output_path
     global root
-    global total_key_time
-    global subtotals_key_time
     global cmdargs
 
     parser = argparse.ArgumentParser(
         description="Collect timing and output size data from building a Verso project and generating its artifacts. "
-          "Output in Radar format.",
+        "Output in Radar format.",
         allow_abbrev=False,
     )
 
@@ -437,20 +496,64 @@ def main() -> None:
         type=Path,
         help="file the measurements should be appended to (created if missing)",
     )
-    parser.add_argument("-r", "--metrics-root", type=str, help="first component of reported Radar metric names", required=True)
-    parser.add_argument("-m", "--main-file", type=Path, help="path to the Lean file containing the document's main function, relative to the project directory", required=True)
-    parser.add_argument("-f", "--edit-file", type=Path, help="measure CLI re-build and LSP re-elab times after editing this file", required=True)
-    parser.add_argument("--exe-arg", action="append", help="additional argument to pass to the doc generator (use --exe-arg=--foo syntax)", default=[])
-    parser.add_argument("--project-url", type=str, help="Git URL of the project to benchmark")
-    parser.add_argument("--project-branch", type=str, help=f"branch/tag of the project to clone; the special value {VERSO_LEAN_TOOLCHAIN_MAGIC} uses Verso's toolchain (e.g. v4.33.0) as the tag")
-    parser.add_argument("--project-dir", type=Path, help="directory to clone the project into (or to read the project from with --skip-checkout)", default="project")
-    parser.add_argument("--skip-checkout", action="store_true", help="do not clone the project, assuming it is already in --project-dir")
+    parser.add_argument(
+        "-r",
+        "--metrics-root",
+        type=str,
+        help="first component of reported Radar metric names",
+        required=True,
+    )
+    parser.add_argument(
+        "-m",
+        "--main-file",
+        type=Path,
+        help="path to the Lean file containing the document's main function, relative to the project directory",
+        required=True,
+    )
+    parser.add_argument(
+        "-f",
+        "--edit-file",
+        type=Path,
+        help="measure CLI re-build and LSP re-elab times after editing this file",
+        required=True,
+    )
+    parser.add_argument(
+        "--exe-arg",
+        action="append",
+        help="additional argument to pass to the doc generator (use --exe-arg=--foo syntax)",
+        default=[],
+    )
+    parser.add_argument(
+        "--project-url", type=str, help="Git URL of the project to benchmark"
+    )
+    parser.add_argument(
+        "--project-branch",
+        type=str,
+        help=f"branch/tag of the project to clone; the special value {VERSO_LEAN_TOOLCHAIN_MAGIC} uses Verso's toolchain (e.g. v4.33.0) as the tag",
+    )
+    parser.add_argument(
+        "--project-dir",
+        type=Path,
+        help="directory to clone the project into (or to read the project from with --skip-checkout)",
+        default="project",
+    )
+    parser.add_argument(
+        "--skip-checkout",
+        action="store_true",
+        help="do not clone the project, assuming it is already in --project-dir",
+    )
     parser.add_argument("--verso-dir", type=Path, help="Verso checkout directory")
-    parser.add_argument("--pre-build-cmd", type=str, help="additional command to run in the project directory after `lake update`, before `lake build`; its time is not measured")
+    parser.add_argument(
+        "--pre-build-cmd",
+        type=str,
+        help="additional command to run in the project directory after `lake update`, before `lake build`; its time is not measured",
+    )
 
     args, unknown_args = parser.parse_known_args()
     if unknown_args:
-        print(f"warning: ignoring unrecognized arguments: {unknown_args}", file=sys.stderr)
+        print(
+            f"warning: ignoring unrecognized arguments: {unknown_args}", file=sys.stderr
+        )
 
     output_path = args.output_path
     # (Only non-globals can be type-annotated here)
@@ -463,25 +566,33 @@ def main() -> None:
     else:
         verso_directory: Path = Path(__file__).resolve().parent
 
-    if not str(main_file).endswith('.lean'):
+    if not str(main_file).endswith(".lean"):
         print(f"--main-file must end with .lean (got '{main_file}')", file=sys.stderr)
         sys.exit(1)
 
-    if not str(args.edit_file).endswith('.lean'):
-        print(f"--edit-file must end with .lean (got '{args.edit_file}')", file=sys.stderr)
+    if not str(args.edit_file).endswith(".lean"):
+        print(
+            f"--edit-file must end with .lean (got '{args.edit_file}')", file=sys.stderr
+        )
         sys.exit(1)
     else:
         # Hack: compute Lean module name assuming project_directory is the Lake srcDir
-        edit_mod_name = str(args.edit_file)[:-5].replace('/', '.')
+        edit_mod_name = str(args.edit_file)[:-5].replace("/", ".")
         # Relativize to project directory
         args.edit_file = directory / args.edit_file
 
     if not args.skip_checkout:
         if args.project_url is None:
-            print(f"--project-url must be provided when not using --skip-checkout", file=sys.stderr)
+            print(
+                "--project-url must be provided when not using --skip-checkout",
+                file=sys.stderr,
+            )
             sys.exit(1)
         if args.project_branch is None:
-            print(f"--project-branch must be provided when not using --skip-checkout", file=sys.stderr)
+            print(
+                "--project-branch must be provided when not using --skip-checkout",
+                file=sys.stderr,
+            )
             sys.exit(1)
 
         [did_checkout, needs_mathlib_cache_get] = checkout_project(
@@ -550,7 +661,7 @@ def main() -> None:
 
     (line, col) = header_end_pos(directory, args.edit_file)
 
-    with open(args.edit_file, 'r', encoding="utf-8") as f:
+    with open(args.edit_file, "r", encoding="utf-8") as f:
         lines = f.read().split("\n")
     if col == 0:
         lines.insert(line, DUMMY_COMMAND)
@@ -559,11 +670,11 @@ def main() -> None:
         # split the remainder out into its own line
         l = lines[line]
         lines[line] = l[:col]
-        lines.insert(line+1, l[col:])
-        lines.insert(line+1, DUMMY_COMMAND)
+        lines.insert(line + 1, l[col:])
+        lines.insert(line + 1, DUMMY_COMMAND)
 
-    with open(args.edit_file, 'w', encoding="utf-8") as f:
-        f.write('\n'.join(lines))
+    with open(args.edit_file, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
 
     run_res = project_measure_verso_main(directory, main_file)
     if run_res is None:
@@ -585,6 +696,7 @@ def main() -> None:
     else:
         append_result(f"lsp-elab/{edit_mod_name}", "wall clock time", reelab_dt, "s")
         append_result(f"lsp-elab/{edit_mod_name}", "success", 1, more_is_better=True)
+
 
 if __name__ == "__main__":
     main()
