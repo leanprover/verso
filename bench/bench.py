@@ -564,7 +564,7 @@ def main() -> None:
     if args.verso_dir is not None:
         verso_directory: Path = args.verso_dir
     else:
-        verso_directory: Path = Path(__file__).resolve().parent
+        verso_directory: Path = Path(__file__).resolve().parent.parent
 
     if not str(main_file).endswith(".lean"):
         print(f"--main-file must end with .lean (got '{main_file}')", file=sys.stderr)
