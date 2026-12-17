@@ -7,7 +7,6 @@ Author: David Thrane Christiansen
 module
 public import Lean.Data.Json.FromToJson
 public import Std.Data.HashMap
-public import Std.Data.HashSet
 public import VersoManual.Html.CssFile
 public import VersoManual.Html.DataFile
 public import VersoManual.Html.JsFile
