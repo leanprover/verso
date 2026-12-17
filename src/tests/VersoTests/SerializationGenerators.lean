@@ -110,6 +110,10 @@ instance : Shrinkable (HashSet LicenseInfo) where
   shrink xs :=
     shrink xs.toArray |>.map (.ofArray ·)
 
+instance [Shrinkable α] [AssetFile α] : Shrinkable (AssetFiles α) where
+  shrink xs :=
+    shrink xs.toArray |>.map (.ofArray ·)
+
 instance : Shrinkable TraverseState where
   shrink st :=
     (shrink st.tags.toArray |>.map ({ st with tags := ({} : HashMap _ _).insertMany ·})) ++
@@ -147,6 +151,14 @@ instance : Arbitrary Link where
     return { path := ← arbitrary, htmlId := ← arbitrary}
 
 instance [Arbitrary α] [BEq α] [Hashable α] : Arbitrary (HashSet α) where
+  arbitrary := do
+    let count ← chooseNat
+    let mut v := {}
+    for _ in 0...count do
+      v := v.insert (← arbitrary.resize (· / count))
+    return v
+
+instance [Arbitrary α] [AssetFile α] : Arbitrary (AssetFiles α) where
   arbitrary := do
     let count ← chooseNat
     let mut v := {}
