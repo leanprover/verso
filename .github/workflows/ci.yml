@@ -479,7 +479,7 @@ jobs:
                   always() && hashFiles('errata-report.xml') != '' && (github.event_name !=
                   'pull_request' || github.event.pull_request.head.repo.full_name ==
                   github.repository)
-              uses: dorny/test-reporter@v3.2.0
+              uses: dorny/test-reporter@v3.3.1
               with:
                   name: Errata tests
                   path: errata-report.xml
