@@ -15,7 +15,7 @@ release_note
   version := ⟨4, 38, 0⟩
   breaking := true
   tag := "asset-files-by-name"
-  prs := []
+  prs := [1184]
 
 #doc (Manual) "Deterministic Retention of Clashing HTML Assets" =>
 
