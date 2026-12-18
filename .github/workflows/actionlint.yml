@@ -13,7 +13,7 @@ jobs:
             - uses: actions/checkout@v7.0.1
 
             - name: Run actionlint
-              uses: reviewdog/action-actionlint@v1.84.1
+              uses: reviewdog/action-actionlint@v1.85.0
               with:
                   fail_level: any
                   actionlint_flags: ""
