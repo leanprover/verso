@@ -255,11 +255,21 @@ public structure HighlightHtmlM.Options where
   definitionsAsTargets : Bool := true
   identifierWordBreaks : Bool := false
 
-public structure HighlightHtmlM.Context (g : Verso.Doc.Genre) where
-  linkTargets : LinkTargets g.TraverseContext
-  traverseContext : g.TraverseContext
+/--
+The context for rendering highlighted code to HTML.
+
+Genres that share their traversal context type have the same context here, so highlighting code
+written for one of them also works with the others.
+-/
+public structure HighlightHtmlContext (TraverseContext : Type) where
+  linkTargets : LinkTargets TraverseContext
+  traverseContext : TraverseContext
   definitionIds : Lean.NameMap String
   options : HighlightHtmlM.Options
+
+/-- The context for rendering highlighted code to HTML in the genre {name}`g`. -/
+public abbrev HighlightHtmlM.Context (g : Verso.Doc.Genre) : Type :=
+  HighlightHtmlContext g.TraverseContext
 
 /--
 Monad used to render highlighted Verso code to HTML.

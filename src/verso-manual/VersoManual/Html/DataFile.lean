@@ -16,6 +16,7 @@ open Lean
 public structure DataFile where
   filename : String
   contents : ByteArray
+deriving Ord
 
 open Verso.BEq in
 public instance : BEq DataFile where

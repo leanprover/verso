@@ -15,10 +15,16 @@ namespace Verso.Doc.TeX
 open Verso (Severity SourceSpan MonadBuildLog Logger reportError reportWarning)
 open Verso.Output TeX
 
-public structure Options (g : Genre) where
+/--
+Options for TeX generation.
+-/
+public structure TeXOptions where
   headerLevels : Array String := #["chapter", "section", "subsection", "subsubsection", "paragraph"]
   /-- The level of the top-level headers -/
   headerLevel : Option (Fin headerLevels.size)
+
+@[inherit_doc TeXOptions]
+public abbrev Options (_g : Genre) : Type := TeXOptions
 
 public structure TeXContext where
   /--
@@ -205,7 +211,7 @@ public def escapeForVerbatim (s : String) (lineBreaks : Bool := false) : String 
 Wraps some TeX (which is already assumed to be appropriately escaped in the appropriate
 verbatim-like environment depending on whether we're in a fragile environment.
 -/
-public def verbatimInline [Monad m] [GenreTeX g m] (t : TeX) : TeXT g m Verso.Output.TeX := do
+public def verbatimInline [Monad m] (t : TeX) : TeXT g m Verso.Output.TeX := do
   if (← texContext).inFragile then
     pure (.seq #[.raw "\\texttt{", t, .raw "}"])
   else

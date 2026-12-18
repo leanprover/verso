@@ -685,6 +685,9 @@ Runs Lake in a fixture workspace after deleting its manifest and packages direct
 The fixture requires Verso by path and shares its clones of dependencies. If Verso were updated,
 then these could get out of date, leading to spurious rebuilds. Deleting them ensures that it always
 uses the copies in Verso.
+
+The fixture has no toolchain file of its own, so elan uses the repository's root toolchain. Lake
+runs with {lit}`--keep-toolchain` to keep it from writing an unwanted toolchain file to the fixture.
 -/
 private def lakeInFixture (fixture : System.FilePath) (args : Array String) :
     IO IO.Process.Output := do
@@ -692,7 +695,7 @@ private def lakeInFixture (fixture : System.FilePath) (args : Array String) :
   if ← manifest.pathExists then IO.FS.removeFile manifest
   let packages := fixture / ".lake" / "packages"
   if ← packages.isDir then IO.FS.removeDirAll packages
-  IO.Process.output { cmd := "lake", args, cwd := fixture }
+  IO.Process.output { cmd := "lake", args := #["--keep-toolchain"] ++ args, cwd := fixture }
 
 /--
 The driver tells users how it should be invoked, and works that out from the workspace it runs in.

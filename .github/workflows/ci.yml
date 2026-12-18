@@ -74,7 +74,7 @@ jobs:
                   key: playwright-${{ runner.os }}-${{ hashFiles('browser-tests/uv.lock') }}
               background: true
 
-            - uses: actions/setup-node@v7.1.0
+            - uses: actions/setup-node@v7.2.0
               id: node
               with:
                   node-version: "lts/*"
@@ -479,7 +479,7 @@ jobs:
                   always() && hashFiles('errata-report.xml') != '' && (github.event_name !=
                   'pull_request' || github.event.pull_request.head.repo.full_name ==
                   github.repository)
-              uses: dorny/test-reporter@v3.2.0
+              uses: dorny/test-reporter@v3.3.1
               with:
                   name: Errata tests
                   path: errata-report.xml

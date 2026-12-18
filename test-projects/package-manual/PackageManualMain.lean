@@ -72,12 +72,12 @@ def config (localhost : Host) (port : Option Port) : Config where
     -- terminator outside of string literals.
     ⟨"window.packageManualNonAscii = \"line\u2028separator, café, 🦒\";"⟩
   }
-  extraJsFiles := {
+  extraJsFiles := .ofArray #[
     -- A script file added through `extraJsFiles`, which loads from the site's own origin.
     { filename := "package-manual-extra.js"
       contents := ⟨"window.packageManualExtraJsFile = true;\n"⟩
       sourceMap? := none }
-  }
+  ]
   extraHead := #[
     -- An ordinary inline script added through `extraHead`.
     html%{<script>{"window.packageManualExtraHead = true;"}</script>},
@@ -100,7 +100,7 @@ def config (localhost : Host) (port : Option Port) : Config where
     -- the escaped text, as in `extraHead`.
     html%{<svg width="0" height="0"><foreignObject><script>{"window.packageManualForeignObjectText = \"a && b\";"}</script></foreignObject></svg>}
   ]
-  extraDataFiles := {externalScript}
+  extraDataFiles := .ofArray #[externalScript]
   contentSecurityPolicy :=
     { extraScriptSources := (port.map (externalScriptSource localhost)).toArray }
 

@@ -7,6 +7,7 @@ module
 public import Lean.Data.Json
 import Std.Data.HashSet
 import Verso.BEq
+public import VersoManual.Html.AssetFiles
 public import VersoManual.Html.DataFile
 public import VersoManual.Html.JsFile
 public import VersoManual.Html.CssFile
@@ -311,11 +312,11 @@ public structure HtmlAssets where
   /-- Extra JS to be included inline into every `<head>` via `<script>` tags -/
   extraJs : HashSet JS := {}
   /-- Extra JS to be written to the filesystem in the Verso data directory and loaded by each `<head>` -/
-  extraJsFiles : HashSet JsFile := {}
+  extraJsFiles : AssetFiles JsFile := {}
   /-- Extra CSS to be written to the filesystem in the Verso data directory and loaded by each `<head>` -/
-  extraCssFiles : HashSet CssFile := {}
+  extraCssFiles : AssetFiles CssFile := {}
   /-- Extra files to be placed in the Verso data directory -/
-  extraDataFiles : HashSet DataFile := {}
+  extraDataFiles : AssetFiles DataFile := {}
   /--
   Open-source licenses, to be collected for display in the final document. The licenses of the
   enabled {name (full := HtmlAssets.features)}`features` are added automatically, so they don't need
@@ -334,22 +335,67 @@ public def HtmlAssets.allLicenseInfo (assets : HtmlAssets) : HashSet LicenseInfo
   return licenses
 
 /--
-Returns all the files that should be written in the {lit}`-verso-data` directory.
+Describes the filenames that are used by files that differ, with the definitions of those files.
+
+There is one message for each such filename, in the order of the filenames. Scripts, source maps,
+stylesheets and data files share the filenames of the {lit}`-verso-data` directory, so files of
+different kinds with the same filename always conflict.
 -/
-public def HtmlAssets.files (assets : HtmlAssets) : Array (String × (String ⊕ ByteArray)) := Id.run do
-  let mut out := #[]
-  for js in assets.extraJsFiles do
-    out := out.push (js.filename, .inl js.contents.js)
+public def HtmlAssets.conflicts (assets : HtmlAssets) : Array String := Id.run do
+  let mut maps : HashMap String (Array (JsSourceMap × TreeSet String)) := {}
+  for (js, provenance) in assets.extraJsFiles.entries do
     if let some m := js.sourceMap? then
-      out := out.push (m.filename, .inl m.contents)
-  for css in assets.extraCssFiles do
-    out := out.push (css.filename, .inl css.contents.css)
-  for data in assets.extraDataFiles do
-    out := out.push (data.filename, .inr data.contents)
-  return out
+      maps := maps.alter m.filename fun vs => some <|
+        let vs := vs.getD #[]
+        match vs.findIdx? (·.1 == m) with
+        | some i => vs.modify i fun (m, decls) => (m, decls.insertMany provenance)
+        | none => vs.push (m, provenance)
+  let mut byName : TreeMap String (Array (String × TreeSet String)) := {}
+  for (name, vs) in assets.extraJsFiles.versions do
+    byName := add byName name "script" vs.values.toArray
+  for (name, vs) in maps do
+    byName := add byName name "source map" (vs.map (·.2))
+  for (name, vs) in assets.extraCssFiles.versions do
+    byName := add byName name "stylesheet" vs.values.toArray
+  for (name, vs) in assets.extraDataFiles.versions do
+    byName := add byName name "data file" vs.values.toArray
+  let mut messages := #[]
+  for (name, vs) in byName do
+    if vs.size > 1 then
+      let lines := vs.toList.map fun (kind, decls) => s!"\n * a {kind} from {describe decls}"
+      messages := messages.push (s!"Different files have the filename `{name}`:" ++ String.join lines)
+  return messages
+where
+  add (byName : TreeMap String (Array (String × TreeSet String compare)) compare) (name kind : String)
+      (versions : Array (TreeSet String compare)) :=
+    byName.alter name fun vs => some <| vs.getD #[] ++ versions.map (kind, ·)
+  describe (decls : TreeSet String compare) : String :=
+    ", ".intercalate <| decls.toList.map fun s =>
+      if s.isEmpty then "unknown provenance" else s!"`{s}`"
 
 /--
-Emits the extra CSS, JS, and data files to the specified destination directory, ensuring that it exists.
+Returns all the files that should be written in the {lit}`-verso-data` directory, in the order of
+their filenames.
+
+When files conflict, the result has one of them for each filename. {name}`HtmlAssets.conflicts`
+describes the conflicts.
+-/
+public def HtmlAssets.files (assets : HtmlAssets) : Array (String × (String ⊕ ByteArray)) := Id.run do
+  let mut out : HashMap String (String ⊕ ByteArray) := {}
+  for data in assets.extraDataFiles do
+    out := out.insert data.filename (.inr data.contents)
+  for css in assets.extraCssFiles do
+    out := out.insert css.filename (.inl css.contents.css)
+  for js in assets.extraJsFiles do
+    if let some m := js.sourceMap? then
+      out := out.insert m.filename (.inl m.contents)
+  for js in assets.extraJsFiles do
+    out := out.insert js.filename (.inl js.contents.js)
+  return out.toArray.qsort (·.1 < ·.1)
+
+/--
+Emits the extra CSS, JS, and data files to the specified destination directory, ensuring that it
+exists.
 -/
 public def HtmlAssets.writeFiles (assets : HtmlAssets) (destination : System.FilePath) : IO Unit := do
   for (name, content) in assets.files do
@@ -368,9 +414,9 @@ public instance : BEq HtmlAssets where
       features1 == features2 &&
       css1.size == css2.size && css1.all css2.contains &&
       js1.size == js2.size && js1.all js2.contains &&
-      jsFiles1.size == jsFiles2.size && jsFiles1.all jsFiles2.contains &&
-      cssFiles1.size == cssFiles2.size && cssFiles1.all cssFiles2.contains &&
-      data1.size == data2.size && data1.all data2.contains &&
+      jsFiles1 == jsFiles2 &&
+      cssFiles1 == cssFiles2 &&
+      data1 == data2 &&
       license1.size == license2.size && license1.all license2.contains
 
 public instance : ToJson HtmlAssets where
@@ -380,9 +426,9 @@ public instance : ToJson HtmlAssets where
         "features": $features,
         "extraCss": $extraCss.toArray,
         "extraJs": $extraJs.toArray,
-        "extraJsFiles": $extraJsFiles.toArray,
-        "extraCssFiles": $extraCssFiles.toArray,
-        "extraDataFiles": $extraDataFiles.toArray,
+        "extraJsFiles": $extraJsFiles,
+        "extraCssFiles": $extraCssFiles,
+        "extraDataFiles": $extraDataFiles,
         "licenseInfo": $licenseInfo.toArray
       }
 
@@ -391,28 +437,25 @@ public instance : FromJson HtmlAssets where
     let features ← v.getObjValAs? _ "features"
     let extraCss ← HashSet.ofArray <$> v.getObjValAs? (Array CSS) "extraCss"
     let extraJs ← HashSet.ofArray <$> v.getObjValAs? (Array JS) "extraJs"
-    let extraJsFiles ← HashSet.ofArray <$> v.getObjValAs? (Array JsFile) "extraJsFiles"
-    let extraCssFiles ← HashSet.ofArray <$> v.getObjValAs? (Array CssFile) "extraCssFiles"
-    let extraDataFiles ← HashSet.ofArray <$> v.getObjValAs? (Array DataFile) "extraDataFiles"
+    let extraJsFiles ← v.getObjValAs? (AssetFiles JsFile) "extraJsFiles"
+    let extraCssFiles ← v.getObjValAs? (AssetFiles CssFile) "extraCssFiles"
+    let extraDataFiles ← v.getObjValAs? (AssetFiles DataFile) "extraDataFiles"
     let licenseInfo ← HashSet.ofArray <$> v.getObjValAs? (Array LicenseInfo) "licenseInfo"
     return { features, extraCss, extraJs, extraJsFiles, extraCssFiles, extraDataFiles, licenseInfo }
 
 /--
 Combines two sets of HTML assets.
 
-If {name}`moreAssets` contains named file assets whose names conflict with those in {name}`assets`,
-then the version in {name}`assets` is used.
+The result keeps every file of both, including files that conflict, so it doesn't depend on the
+order of the arguments.
 -/
 public def HtmlAssets.combine (assets moreAssets : HtmlAssets) : HtmlAssets := {
     features := assets.features ∪ moreAssets.features,
     extraCss := assets.extraCss.insertMany moreAssets.extraCss,
     extraJs := assets.extraJs.insertMany moreAssets.extraJs,
-    extraJsFiles := moreAssets.extraJsFiles.fold (init := assets.extraJsFiles) fun extraJsFiles jsFile =>
-      if extraJsFiles.all (·.filename ≠ jsFile.filename) then extraJsFiles.insert jsFile else extraJsFiles
-    extraCssFiles := moreAssets.extraCssFiles.fold (init := assets.extraCssFiles) fun extraCssFiles cssFile =>
-      if extraCssFiles.all (·.filename ≠ cssFile.filename) then extraCssFiles.insert cssFile else extraCssFiles
-    extraDataFiles := moreAssets.extraDataFiles.fold (init := assets.extraDataFiles) fun extraDataFiles dataFile =>
-      if extraDataFiles.all (·.filename ≠ dataFile.filename) then extraDataFiles.insert dataFile else extraDataFiles
+    extraJsFiles := assets.extraJsFiles ∪ moreAssets.extraJsFiles
+    extraCssFiles := assets.extraCssFiles ∪ moreAssets.extraCssFiles
+    extraDataFiles := assets.extraDataFiles ∪ moreAssets.extraDataFiles
     licenseInfo := assets.licenseInfo.insertMany moreAssets.licenseInfo
   }
 
