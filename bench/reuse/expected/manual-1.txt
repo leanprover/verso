@@ -1,9 +1,9 @@
 base: total 34 errors 0
 edit 1 reparent typing
-  reused 1 (2.9%) reusable 9 (26.5%) total 34 boundary reuse stopped errors 0
-edit 2 insertSibling typo
+  reused 1 (2.9%) reusable 7 (20.6%) total 34 boundary reuse stopped errors 0
+edit 2 insertSibling garbage
   reused 12 (35.3%) reusable 12 (35.3%) total 34 boundary reuse stopped errors 0
-edit 3 deparent typing
-  reused 20 (57.1%) reusable 20 (57.1%) total 35 boundary reuse stopped errors 0
-edit 4 insertSibling typing
-  reused 29 (85.3%) reusable 29 (85.3%) total 34 boundary reuse stopped errors 0
+edit 3 insertSibling wholeHunks
+  reused 22 (62.9%) reusable 28 (80.0%) total 35 boundary reuse stopped errors 0
+edit 4 deleteSibling typing
+  reused 33 (89.2%) reusable 33 (89.2%) total 37 boundary reuse stopped errors 0

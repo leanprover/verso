@@ -46,33 +46,16 @@
  "profile": "manual",
  "edits":
  [{"steps": 53,
-   "splitSeed": 677001330,
-   "split": "garbage",
+   "splitSeed": 52319016,
+   "split": "typo",
+   "permuteSeed": 577087143,
    "edit":
    {"inlines":
     {"edit":
-     {"wrapInlines":
-      {"wrapper":
-       {"link":
-        {"target": {"ref": {"label": "accumsan-34122"}},
-         "id": 191,
-         "content": []}},
-       "stop": 2,
-       "start": 1}}}}},
-  {"steps": 1,
-   "splitSeed": 676132294,
-   "split": "garbage",
-   "edit":
-   {"inlines":
-    {"edit":
-     {"wrapInlines":
-      {"wrapper": {"emph": {"id": 192, "content": []}},
-       "stop": 2,
-       "start": 1}}}}},
-  {"steps": 5,
-   "splitSeed": 321521015,
-   "split": "typing",
-   "permuteSeed": 742890311,
+     {"editText": {"text": "mauris", "start": 3, "index": 0, "count": 1}}}}},
+  {"steps": 6,
+   "splitSeed": 912698074,
+   "split": "typo",
    "edit":
    {"sibling":
     {"edit":
@@ -80,13 +63,50 @@
       {"node":
        {"block":
         {"block":
-         {"footnoteDef":
-          {"label": "mattis-59799",
-           "id": 193,
-           "content":
-           [{"text":
-             {"str": "Massa nisl libero risus porta accumsan integer congue.",
-              "id": 194}}]}}}},
+         {"linkDef":
+          {"url": "https://example.com/convallis",
+           "label": "suspendisse-92979",
+           "id": 191}}}},
+       "index": 0}}}}},
+  {"steps": 4,
+   "splitSeed": 831763303,
+   "split": "wholeHunks",
+   "permuteSeed": 331266178,
+   "edit":
+   {"sibling":
+    {"edit":
+     {"insert":
+      {"node":
+       {"block":
+        {"block":
+         {"directive":
+          {"name": "draft",
+           "id": 192,
+           "blocks":
+           [{"para":
+             {"id": 193,
+              "content":
+              [{"text":
+                {"str":
+                 "Accumsan integer congue aliquam nisl vitae congue accumsan felis.",
+                 "id": 194}}]}},
+            {"para":
+             {"id": 195,
+              "content":
+              [{"text":
+                {"str":
+                 "Nunc ultrices enim pretium erat habitant ligula sollicitudin.",
+                 "id": 196}},
+               {"text":
+                {"str":
+                 "A felis pretium eget semper libero habitant vitae lectus bibendum volutpat.",
+                 "id": 197}},
+               {"link":
+                {"target": {"url": {"url": "https://example.com/ligula"}},
+                 "id": 198,
+                 "content": [{"text": {"str": "Eget", "id": 199}}]}},
+               {"text": {"str": "erat habitant vitae.", "id": 200}}]}}],
+           "args": ""}}}},
        "index": 0}}}}}],
  "base":
  {"title": "Lorem ipsum dolor sit",

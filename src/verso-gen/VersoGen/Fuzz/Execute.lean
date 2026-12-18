@@ -27,8 +27,11 @@ public inductive InjectedFault where
   | semantic (text : String)
   /--
   A fault for the reuse oracle. After each edit sequence, the fuzzer inserts a character at the
-  start of the top-level block before the last one that starts before the sequence's edit position,
-  and removes it again.
+  start of the last block of {name}`requiredReusedBlocks` and removes it again.
+
+  When the fuzzer waits for the diagnostics between the LSP edits of a sequence
+  ({name}`Delay.waitForDiagnostics`), it also inserts and removes the character after each of them,
+  so twice after the last one.
   -/
   | reuse
   /--
@@ -702,10 +705,8 @@ The LSP edits of the reuse fault for {name}`text`, whose top-level blocks are {n
 are empty when there is no block to edit.
 -/
 def reuseFaultEdits (text : String) (before : Array Verso.Doc.Concrete.BlockOutline)
-    (editPos : String.Pos.Raw) : Array Lsp.TextEdit :=
-  let start := commandStart before editPos
-  let starts := before.filterMap (·.range?) |>.map (·.start) |>.filter (· < start)
-  match starts.max? with
+    (editPos : String.Pos.Raw) (oneEdit : Bool) : Array Lsp.TextEdit :=
+  match (requiredReusedBlocks before editPos oneEdit |>.map (·.startPos)).max? with
   | none => #[]
   | some start =>
     let inserted := "x"
@@ -1010,6 +1011,41 @@ def ExecState.compareWithCold (s : ExecState) (doc : OpenDoc)
   return incObs
 
 /--
+Sends the reuse fault's LSP edits after an edit sequence or an LSP edit and waits for the
+diagnostics.
+-/
+def ExecState.sendReuseFault (s : ExecState) (doc : OpenDoc) (text : String)
+    (prev : Array TextDiagnostic) (editPos : String.Pos.Raw) (oneEdit : Bool) : IO Unit := do
+  let mut current := text
+  for e in reuseFaultEdits text (blockOutlines prev) editPos oneEdit do
+    current := applyTextEdit current e
+    s.inc.seen.changed e current
+    s.guard s.inc (doc.change e)
+  s.guard s.inc (waitForDiagnostics s.inc.seen doc)
+
+/--
+Applies the reuse oracle to LSP edit {name}`edit` of the {name}`count` LSP edits of edit sequence
+{name}`sequence`, once the server has published the edit's diagnostics. The result is the
+interactive diagnostics that the oracle checked, which come after the fault's LSP edits when the
+reuse fault is injected.
+
+{name}`text` is the text after the LSP edit, {name}`prev` are the diagnostics before it, and
+{name}`editPos` is the first position that it changed. The rule is the one for an edit sequence of
+more than one LSP edit, for the reason that {name}`requiredReusedBlocks` gives. With the reuse
+fault, the fuzzer sends the fault's LSP edits before it reads the diagnostics.
+-/
+def ExecState.checkLspEdit (s : ExecState) (doc : OpenDoc) (text : String)
+    (prev : Array TextDiagnostic) (editPos : String.Pos.Raw) (sequence edit count : Nat) :
+    ExceptT Failure IO (Array RenderedDiagnostic) := do
+  if let some .reuse := s.cfg.injectedFault then s.sendReuseFault doc text prev editPos false
+  let state ← s.diagnostics doc
+  let violation? :=
+    reuseViolation? text (blockOutlines prev) editPos false prev (state.map (·.diagnostic))
+  if let some v := violation? then
+    throwThe Failure (.reuse sequence s!"after LSP edit {edit} of {count}: {v}")
+  return state
+
+/--
 Waits for {name}`delay` after LSP edit {name}`edit` of the {name}`count` LSP edits of edit sequence
 {name}`sequence`, which isn't the sequence's last.
 -/
@@ -1091,6 +1127,11 @@ structure SentEdits where
   /-- The first position that the LSP edits changed in any state, or the text's end. -/
   editPos : String.Pos.Raw
   /--
+  The diagnostics before the sequence's last LSP edit and the first position that the edit
+  changed, when the fuzzer waits for diagnostics between the sequence's LSP edits.
+  -/
+  lastEdit? : Option (Array TextDiagnostic × String.Pos.Raw)
+  /--
   The sequence's last LSP edit with the cold elaboration of the text after it, which started when
   the edit was sent. There is none when the sequence has no LSP edits.
   -/
@@ -1153,10 +1194,14 @@ def ExecState.sendTimed (s : ExecState) (doc : OpenDoc) (e : Lsp.TextEdit)
 
 /--
 Sends the LSP edits of an edit sequence, comparing intermediate states as the fuzz run's
-configuration says. {name}`prev` are the diagnostics before the sequence.
+configuration says.
 
 The fuzzer computes what it records for each LSP edit before it sends the first one. Between two
-LSP edits, it does only what the delay and the comparison of the intermediate state need.
+LSP edits, it does only what the delay, the reuse oracle and the comparison of the intermediate
+state need.
+
+When the fuzzer waits for diagnostics between LSP edits, it checks each LSP edit that isn't the
+last with {name}`ExecState.checkLspEdit`. {name}`prev` are the diagnostics before the sequence.
 
 The proof states of an intermediate state are compared at the positions {name}`proofStateSites` of
 {name}`text`, moved by the LSP edits sent before the state. The positions that an LSP edit
@@ -1176,10 +1221,10 @@ def ExecState.sendEdits (s : ExecState) (doc : OpenDoc) (text : String)
   let delay := s.run.delayFor split
   let compares := s.run.comparesStates split
   let burst ← Burst.of text (← s.inc.seen.headerEnd.get) edits
-  -- The last compared state, the number of LSP edits before it, the proof states' sites in it, and
-  -- its diagnostics
-  let mut compared := text
-  let mut comparedAt := 0
+  -- The last state that the fuzzer read, the number of LSP edits before it, the proof states' sites
+  -- in it, and its diagnostics
+  let mut read := text
+  let mut readAt := 0
   let mut sites := proofStateSites.map (FileMap.ofString text).lspPosToUtf8Pos
   let mut before := prev
   let mut last? := none
@@ -1202,8 +1247,7 @@ def ExecState.sendEdits (s : ExecState) (doc : OpenDoc) (text : String)
           | some prepared => pure prepared
           | none =>
             s.record (.reachingCold sequence)
-            let line :=
-              blockLine compared (← findHeaderEnd compared) before (compared.firstDiffPos after)
+            let line := blockLine read (← findHeaderEnd read) before (read.firstDiffPos after)
             pure (← s.startColdAt doc.uri after line, line)
         s.record (.sending sequence j edits.size)
         s.inc.seen.sent headerEnd?
@@ -1216,24 +1260,18 @@ def ExecState.sendEdits (s : ExecState) (doc : OpenDoc) (text : String)
     last? := timed?
     if j < edits.size then
       s.waitBetweenEdits doc delay sequence j edits.size
-      if let some (timed, cold) := timed? then
-        (compared, sites) := applyMovingSites compared sites (edits.extract comparedAt j)
-        comparedAt := j
-        let state ← s.diagnostics doc
-        discard <| s.compareWithCold doc state compared sequence (edits.extract 0 j) false #[]
-          (sites.map (FileMap.ofString compared).utf8PosToLspPos) cold (some timed)
+      if delay matches .waitForDiagnostics then
+        let last := read
+        (read, sites) := applyMovingSites read sites (edits.extract readAt j)
+        readAt := j
+        let state ← s.checkLspEdit doc read before (last.firstDiffPos read) sequence j edits.size
+        if let some (timed, cold) := timed? then
+          discard <| s.compareWithCold doc state read sequence (edits.extract 0 j) false #[]
+            (sites.map (FileMap.ofString read).utf8PosToLspPos) cold (some timed)
         before := state.map (·.diagnostic)
-  return { text := burst.text, editPos := burst.editPos, last? }
-
-/-- Sends the reuse fault's LSP edits after an edit sequence and waits for the diagnostics. -/
-def ExecState.sendReuseFault (s : ExecState) (doc : OpenDoc) (text : String)
-    (prev : Array TextDiagnostic) (editPos : String.Pos.Raw) : IO Unit := do
-  let mut current := text
-  for e in reuseFaultEdits text (blockOutlines prev) editPos do
-    current := applyTextEdit current e
-    s.inc.seen.changed e current
-    s.guard s.inc (doc.change e)
-  s.guard s.inc (waitForDiagnostics s.inc.seen doc)
+  let lastEdit? :=
+    if delay matches .waitForDiagnostics then some (before, read.firstDiffPos burst.text) else none
+  return { text := burst.text, editPos := burst.editPos, lastEdit?, last? }
 
 /--
 Applies the language server oracle after an edit sequence, unless the fuzz run's configuration
@@ -1268,8 +1306,7 @@ def ExecState.applyOracles (s : ExecState) (doc : OpenDoc) (text : String)
     (cold : ColdElaboration) (timed? : Option TimedEdit) (early? : Option (Requests Json)) :
     ExceptT Failure IO Unit := do
   let diags := rendered.map (·.diagnostic)
-  let violation? :=
-    reuseViolation? text (blockOutlines prev) (blockOutlines diags) editPos prev diags
+  let violation? := reuseViolation? text (blockOutlines prev) editPos (edits.size == 1) prev diags
   if let some v := violation? then throwThe Failure (.reuse sequence v)
   s.checkLanguageServer doc text surfaceDoc sequence
   let settled ← s.compareWithCold doc rendered text sequence edits true
@@ -1293,13 +1330,17 @@ def ExecState.applyOracles (s : ExecState) (doc : OpenDoc) (text : String)
 Sends an edit sequence, waits for the diagnostics after it and applies the oracles. The result is
 the text and the diagnostics after the sequence. The surface document before the sequence is
 {name}`before`, and {name}`surfaceDoc` after it.
+
+When the fuzzer waits for the diagnostics between LSP edits, the reuse oracle checks the last LSP
+edit on its own too, as {name}`ExecState.sendEdits` checks the ones before it. A sequence of one LSP
+edit is left to the check of the whole sequence, whose rule for it is stricter.
 -/
 def ExecState.sendSequence (s : ExecState) (doc : OpenDoc) (text : String)
     (prev : Array TextDiagnostic) (edits : Array Lsp.TextEdit) (split : SplitStrategy)
     (before surfaceDoc : Part NodeId) (sequence : Nat) :
     ExceptT Failure IO (String × Array TextDiagnostic) := do
   let proofStateSites := (expectedProofStates s.profile before).map (·.position)
-  let { text := after, editPos, last? } ←
+  let { text := after, editPos, lastEdit?, last? } ←
     s.sendEdits doc text prev edits split sequence proofStateSites
   -- The requests sent right after the last LSP edit, and the responses to them so far
   let early? ← if s.run.sendsEarly sequence && !edits.isEmpty then
@@ -1315,7 +1356,11 @@ def ExecState.sendSequence (s : ExecState) (doc : OpenDoc) (text : String)
   let early? ← early?.mapM fun requests => do
     s.record (.awaitingEarly sequence)
     s.guard s.inc (awaitResponses requests responses)
-  if let some .reuse := s.cfg.injectedFault then s.sendReuseFault doc after prev editPos
+  if let some (lastPrev, lastEditPos) := lastEdit? then
+    if edits.size > 1 then
+      discard <| s.checkLspEdit doc after lastPrev lastEditPos sequence edits.size edits.size
+  if let some .reuse := s.cfg.injectedFault then
+    s.sendReuseFault doc after prev editPos (edits.size == 1)
   let rendered ← s.diagnostics doc
   -- A sequence without LSP edits leaves the text as it was, and its cold elaboration starts now.
   let (timed?, cold) ← match last? with
@@ -1425,7 +1470,8 @@ public structure Executed where
 /--
 Executes a fuzz run in a re-elaborating server and a cold server, giving the first failure if there
 is one and the number of states without a verdict of the stall oracle. After each edit sequence, the
-reuse, language server, semantic and stall oracles are applied in this order.
+reuse, language server, semantic and stall oracles are applied in this order. When the fuzzer waits
+for diagnostics between LSP edits, the reuse oracle is also applied after each LSP edit.
 -/
 public def executeCounted (cfg : Config) (run : Run) : IO Executed := do
   let (profile, base, sequences) ← match prepare run with

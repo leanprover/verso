@@ -6,16 +6,23 @@ Author: David Thrane Christiansen
 import VersoManual
 
 /-!
-Two {lit}`Manual` documents for the tests in `VersoTests.Refs.DocCommand`, each with a
-{lit}`{lean}` role inside a footnote. {lit}`#docs` elaborates the first all at once, and
-{lit}`#doc` elaborates the second block by block.
+Three {lit}`Manual` documents for the tests in `VersoTests.Refs.DocCommand`, each with a
+{lit}`{lean}` role inside a footnote. The {lit}`verso` term elaborates the first all at once.
+{lit}`#docs` elaborates the second block by block, and {lit}`#doc` the third.
 -/
 
-open Verso Genre Manual InlineLean
+open Verso Genre Manual InlineLean Verso.Doc.Concrete
 
 namespace Verso.RefsTest.ManualFootnote
 
-#docs (Manual) allAtOnce "Footnote with Lean code" :=
+def allAtOnce : Verso.Doc.VersoDoc Manual := verso (Manual) "Footnote with Lean code"
+:::::::
+Text.[^note]
+
+[^note]: A note about {lean}`Nat.succ 2`.
+:::::::
+
+#docs (Manual) inDocsCommand "Footnote with Lean code" :=
 :::::::
 Text.[^note]
 

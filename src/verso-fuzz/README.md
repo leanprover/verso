@@ -349,18 +349,21 @@ lake exe verso-internal-fuzz shrink <out>/seed-<n>/shrunk.json
     default), the hover seed chooses among them.
 
 - **Reuse.** The reuse oracle catches a top-level block that is
-  elaborated again although it starts before the oracle's bound. The
+  elaborated again even though it should be reused. For each top-level
+  block that it elaborates, the re-elaborating server reports a
+  message of the trace class `Elab.Verso.blocks` with the block's
+  range and the time of the elaboration. A message that is new after
+  an edit sequence shows that its block was elaborated again. The
   _edit position_ is the first position that the edit sequence
-  changed. The _bound_ is the start of the last top-level block that
-  starts before the edit position, in the text before or after the
-  edit sequence, whichever start is earlier. The edit sequence leaves
-  the blocks before the bound and the whitespace after them unchanged.
-  For each top-level block that it elaborates, the re-elaborating
-  server reports a message of the trace class `Elab.Verso.blocks` with
-  the block's range and the time of the elaboration. A message that is
-  new after an edit sequence shows that its block was elaborated
-  again. The oracle fails when a new message reports a top-level block
-  that starts before the bound.
+  changed. The oracle requires the server to reuse every top-level
+  block that ends before the edit position. When the sequence has more
+  than one LSP edit, the last top-level block that starts before the
+  edit position is left out, since an intermediate state can join that
+  block to the text after it. When the fuzz run waits for diagnostics
+  between LSP edits, the reuse oracle also checks each LSP edit. After
+  an LSP edit, the server must reuse every top-level block that ends
+  before the edit's first changed position, except the last block that
+  starts before that position.
 - **Language server.** The language server oracle catches responses to
   LSP requests that are wrong for the document. It runs the _language
   server checks_ of `VersoGen` against the surface document after each

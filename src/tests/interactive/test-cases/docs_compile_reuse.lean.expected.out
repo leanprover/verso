@@ -1,0 +1,80 @@
+{"version": 1,
+ "uri": "file:///src/tests/interactive/test-cases/docs_compile_reuse.lean",
+ "isIncremental": false,
+ "diagnostics":
+ [{"source": "Lean 4",
+   "severity": 3,
+   "range":
+   {"start": {"line": 36, "character": 13},
+    "end": {"line": 36, "character": 21}},
+   "message": "Compiled while the file says: The moss grew on Tuesday.",
+   "fullRange":
+   {"start": {"line": 36, "character": 13},
+    "end": {"line": 36, "character": 21}}},
+  {"source": "Lean 4",
+   "severity": 3,
+   "range":
+   {"start": {"line": 38, "character": 15},
+    "end": {"line": 38, "character": 23}},
+   "message": "Compiled while the file says: The moss grew on Tuesday.",
+   "fullRange":
+   {"start": {"line": 38, "character": 15},
+    "end": {"line": 38, "character": 23}}},
+  {"source": "Lean 4",
+   "severity": 3,
+   "range":
+   {"start": {"line": 43, "character": 9},
+    "end": {"line": 43, "character": 17}},
+   "message": "Compiled while the file says: The moss grew on Tuesday.",
+   "fullRange":
+   {"start": {"line": 43, "character": 9},
+    "end": {"line": 43, "character": 17}}},
+  {"source": "Lean 4",
+   "severity": 3,
+   "range":
+   {"start": {"line": 46, "character": 11},
+    "end": {"line": 46, "character": 19}},
+   "message": "Compiled while the file says: The moss grew on Tuesday.",
+   "fullRange":
+   {"start": {"line": 46, "character": 11},
+    "end": {"line": 46, "character": 19}}}]}
+{"version": 2,
+ "uri": "file:///src/tests/interactive/test-cases/docs_compile_reuse.lean",
+ "isIncremental": false,
+ "diagnostics":
+ [{"source": "Lean 4",
+   "severity": 3,
+   "range":
+   {"start": {"line": 36, "character": 13},
+    "end": {"line": 36, "character": 21}},
+   "message": "Compiled while the file says: The moss grew on Tuesday.",
+   "fullRange":
+   {"start": {"line": 36, "character": 13},
+    "end": {"line": 36, "character": 21}}},
+  {"source": "Lean 4",
+   "severity": 3,
+   "range":
+   {"start": {"line": 38, "character": 15},
+    "end": {"line": 38, "character": 23}},
+   "message": "Compiled while the file says: The moss grew on Tuesday.",
+   "fullRange":
+   {"start": {"line": 38, "character": 15},
+    "end": {"line": 38, "character": 23}}},
+  {"source": "Lean 4",
+   "severity": 3,
+   "range":
+   {"start": {"line": 43, "character": 9},
+    "end": {"line": 43, "character": 17}},
+   "message": "Compiled while the file says: The moss grew on Thursday.",
+   "fullRange":
+   {"start": {"line": 43, "character": 9},
+    "end": {"line": 43, "character": 17}}},
+  {"source": "Lean 4",
+   "severity": 3,
+   "range":
+   {"start": {"line": 46, "character": 11},
+    "end": {"line": 46, "character": 19}},
+   "message": "Compiled while the file says: The moss grew on Thursday.",
+   "fullRange":
+   {"start": {"line": 46, "character": 11},
+    "end": {"line": 46, "character": 19}}}]}

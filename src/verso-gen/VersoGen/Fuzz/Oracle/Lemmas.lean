@@ -38,13 +38,14 @@ public theorem le_commandStart {blocks : Array BlockOutline} {editPos : String.P
   cases m <;> grind [Array.max?_eq_some_iff, Array.max?_eq_none_iff, Array.filter_eq_empty_iff]
 
 /--
-The reuse oracle finds no violation exactly when the top-level blocks that were elaborated again
-start at or after its bound.
+The reuse oracle finds no violation exactly when no top-level block that was elaborated again has
+the range of a block of {name}`requiredReusedBlocks`.
 -/
-theorem reuseViolation?_eq_none_iff {text : String} {before after : Array BlockOutline}
-    {editPos : String.Pos.Raw} {prev diags : Array Server.TextDiagnostic} :
-    reuseViolation? text before after editPos prev diags = none ↔
-      ∀ b ∈ blocksElaboratedAgain prev diags, ∀ r, b.range? = some r →
-        min (commandStart before editPos) (commandStart after editPos) ≤ r.start := by
+theorem reuseViolation?_eq_none_iff {text : String} {before : Array BlockOutline}
+    {editPos : String.Pos.Raw} {oneEdit : Bool} {prev diags : Array Server.TextDiagnostic} :
+    reuseViolation? text before editPos oneEdit prev diags = none ↔
+      ∀ b ∈ Server.blocksElaboratedAgain prev diags,
+        ∀ r ∈ requiredReusedBlocks before editPos oneEdit,
+          ¬(r.startPos = b.startPos ∧ r.stopPos = b.stopPos) := by
   simp only [reuseViolation?, Array.isEmpty_iff, Array.filter_eq_empty_iff]
-  grind
+  grind [Array.any_eq_true']
