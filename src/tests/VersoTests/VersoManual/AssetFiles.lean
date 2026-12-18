@@ -37,3 +37,24 @@ def other := js "a.js" "abc"
   let a : HtmlAssets := { extraJsFiles := {short, js "b.js" "b"} }
   let b : HtmlAssets := { extraJsFiles := {long} }
   (a.combine b == b.combine a, (a.combine b).extraJsFiles.size)
+
+def withMap (name mapContents : String) : JsFile :=
+  { filename := name, contents := ⟨"x"⟩, sourceMap? := some { filename := "shared.map", contents := mapContents } }
+
+-- When source maps of two scripts have the same filename, the written files don't depend on the
+-- order of combination.
+/-- info: (true, #[("a.js", "x"), ("b.js", "x"), ("shared.map", "map-b")]) -/
+#test_msgs in
+#eval
+  let a : HtmlAssets := { extraJsFiles := {withMap "a.js" "map-a"} }
+  let b : HtmlAssets := { extraJsFiles := {withMap "b.js" "map-b"} }
+  let written (assets : HtmlAssets) := assets.files.map fun
+    | (name, .inl s) => (name, s)
+    | (name, .inr _) => (name, "<bytes>")
+  (written (a.combine b) == written (b.combine a), written (a.combine b))
+
+-- Tippy loads after Popper, which it requires.
+/-- info: #["popper.min.js", "tippy-bundle.umd.min.js"] -/
+#test_msgs in
+#eval
+  (sortJs <| highlightAssets.extraJsFiles.toArray.map (false, ·.toStaticJsFile)).map (·.2.filename)

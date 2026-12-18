@@ -36,6 +36,7 @@ public def popperJs : JsFile where
 
 public def tippyJs : JsFile where
   filename := "tippy-bundle.umd.min.js"
+  after := #[popperJs.filename]
   contents := tippy
   sourceMap? := some {
     filename := "tippy-bundle.umd.min.js.map"

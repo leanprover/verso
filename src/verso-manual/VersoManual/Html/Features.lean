@@ -335,19 +335,32 @@ public def HtmlAssets.allLicenseInfo (assets : HtmlAssets) : HashSet LicenseInfo
   return licenses
 
 /--
-Returns all the files that should be written in the {lit}`-verso-data` directory.
+Returns all the files that should be written in the {lit}`-verso-data` directory, ordered
+deterministically by filename.
 -/
 public def HtmlAssets.files (assets : HtmlAssets) : Array (String × (String ⊕ ByteArray)) := Id.run do
-  let mut out := #[]
+  let mut out : HashMap String (String ⊕ ByteArray) := {}
+  let add (out : HashMap String (String ⊕ ByteArray)) (name : String) (content : String ⊕ ByteArray) :=
+    out.alter name fun
+      | some other => some (if compareContents content other == .gt then content else other)
+      | none => some content
   for js in assets.extraJsFiles do
-    out := out.push (js.filename, .inl js.contents.js)
+    out := add out js.filename (.inl js.contents.js)
     if let some m := js.sourceMap? then
-      out := out.push (m.filename, .inl m.contents)
+      out := add out m.filename (.inl m.contents)
   for css in assets.extraCssFiles do
-    out := out.push (css.filename, .inl css.contents.css)
+    out := add out css.filename (.inl css.contents.css)
   for data in assets.extraDataFiles do
-    out := out.push (data.filename, .inr data.contents)
-  return out
+    out := add out data.filename (.inr data.contents)
+  return out.toArray.qsort (·.1 < ·.1)
+where
+  bytes : String ⊕ ByteArray → ByteArray
+    | .inl s => s.toUTF8
+    | .inr b => b
+  compareContents (x y : String ⊕ ByteArray) : Ordering :=
+    let x := bytes x
+    let y := bytes y
+    compare x.size y.size |>.then (compare x y)
 
 /--
 Emits the extra CSS, JS, and data files to the specified destination directory, ensuring that it exists.

@@ -31,13 +31,6 @@ public class AssetFile (α : Type) where
   -/
   compareFiles : α → α → Ordering
 
-/-- Compares two byte arrays in lexicographic order. -/
-public def ByteArray.compareLex (xs ys : ByteArray) : Ordering := Id.run do
-  for h : i in 0...(min xs.size ys.size) do
-    let c := compare xs[i] ys[i]
-    if c != .eq then return c
-  return compare xs.size ys.size
-
 public instance : AssetFile JsFile where
   filename f := f.filename
   compareFiles f g :=
@@ -56,7 +49,7 @@ public instance : AssetFile DataFile where
   filename f := f.filename
   compareFiles f g :=
     compare f.contents.size g.contents.size
-      |>.then (ByteArray.compareLex f.contents g.contents)
+      |>.then (compare f.contents g.contents)
       |>.then (compare f.filename g.filename)
 
 /--
@@ -86,12 +79,11 @@ variable [AssetFile α]
 Adds a file. If a file with the same filename is present, the greater of the two files according to
 {name}`AssetFile.compareFiles` is kept.
 -/
-public def insert (files : AssetFiles α) (file : α) : AssetFiles α :=
-  let name := AssetFile.filename file
-  match files.byName[name]? with
-  | some other =>
-    if AssetFile.compareFiles file other == .gt then ⟨files.byName.insert name file⟩ else files
-  | none => ⟨files.byName.insert name file⟩
+public def insert (files : AssetFiles α) (file : α) : AssetFiles α where
+  byName :=
+    files.byName.alter (AssetFile.filename file) fun
+      | some other => some (if AssetFile.compareFiles file other == .gt then file else other)
+      | none => some file
 
 public instance : Singleton α (AssetFiles α) := ⟨fun f => empty.insert f⟩
 
