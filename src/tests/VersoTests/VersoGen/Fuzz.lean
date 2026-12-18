@@ -1,0 +1,1387 @@
+/-
+Copyright (c) 2026 Lean FRO LLC. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Author: David Thrane Christiansen
+-/
+module
+
+import Errata
+import VersoGen.Fuzz
+import all VersoGen.Fuzz.Execute
+import all VersoGen.Fuzz.Run
+import all VersoGen.Server.Basic
+import Lean.Server.Test.Runner
+import VersoTests.VersoGen.BlockOutline
+
+set_option doc.verso true
+
+/-!
+Tests of the fuzzer's parts that don't need a language server: fuzz runs from seeds, saved fuzz
+runs, the seed queue, the reuse and semantic oracles, crashes, and failure reports. When a test
+fails, the fuzzer generates, saves, judges or reports a fuzz run wrongly.
+-/
+
+open Lean Lean.Lsp Errata VersoGen.Doc VersoGen.Edit VersoGen.Genre VersoGen.Server
+  VersoGen.TextEdit VersoGen.Fuzz
+
+open Verso.Doc.Concrete (BlockOutline)
+
+open Lean.Server.Test.Runner.Client (Hyp InteractiveGoal MsgEmbed)
+
+open Verso.Tests.VersoGen.BlockOutline (outline traceMessage)
+
+namespace Verso.Tests.VersoGen.Fuzz
+
+/-! # Fuzz Runs from Seeds -/
+
+/-- The small size with fewer top-level blocks, parts and edits. -/
+def smallerEntry : SizeEntry :=
+  { SizeEntry.small with topLevelBlocks := 2...=4, parts := 0...=1, edits := 1...=3 }
+
+/-- Small documents with few edits. -/
+def smallGenConfig : GenConfig := { sizes := [(smallerEntry, 1)] }
+
+/--
+Tests that the fuzz runs of 20 seeds have at least one edit, and that both genre profiles occur
+among the seeds.
+-/
+@[test]
+def runsFromSeeds : Test := do
+  for seed in 0...20 do
+    result s!"seed {seed}" do
+      let (run, _) ← IO.ofExcept (Run.ofSeed smallGenConfig seed)
+      assertTrue (1 ≤ run.script.edits.size) "at least one edit"
+  result "both genre profiles" do
+    let runs ← (List.range 20).mapM fun seed => IO.ofExcept (Run.ofSeed smallGenConfig seed)
+    let profiles := runs.map (·.1.script.profile)
+    assertTrue (profiles.contains "minimal" && profiles.contains "manual") "both profiles occur"
+
+/-- Tests that some of the fuzz runs of 20 seeds have an edit whose replacements are reordered. -/
+@[test]
+def runsReorder : Test := do
+  let runs ← (List.range 20).mapM fun seed => IO.ofExcept (Run.ofSeed smallGenConfig seed)
+  assertTrue (runs.any (·.1.script.edits.any (·.permuteSeed?.isSome))) "some edits are reordered"
+
+/--
+Tests that the seeds' sizes follow the weights of the default mix. Of 2000 seeds, 76 to 84 percent
+are small, 12 to 18 percent medium and 3 to 7 percent very large.
+-/
+@[test]
+def sizesFollowWeights : Test := do
+  let sizes := (List.range 2000).map fun seed => (Choices.ofSeed {} seed).size.name
+  let count (name : String) := (sizes.filter (· == name)).length
+  let bounds := [("small", 1520, 1680), ("medium", 240, 360), ("very-large", 60, 140)]
+  for (name, least, most) in bounds do
+    result name do
+      assertTrue (least ≤ count name && count name ≤ most) s!"{count name} of 2000 seeds"
+
+/--
+Tests that fuzz runs with only the medium size have documents with the numbers of top-level
+blocks and parts of the medium size's ranges and its numbers of children, and that the fuzz run's
+description names the size and the numbers.
+-/
+@[test]
+def oneSize : Test := do
+  let g : GenConfig := { sizes := [(.medium, 1)] }
+  for seed in 0...10 do
+    result s!"seed {seed}" do
+      let c := Choices.ofSeed g seed
+      assertBEq "medium" c.size.name
+      let s := c.params.sizes
+      assertTrue (6 ≤ s.topLevelBlocks && s.topLevelBlocks ≤ 24 && s.parts ≤ 9)
+        s!"{s.topLevelBlocks} top-level blocks and {s.parts} parts"
+      assertBEq (repr Sizes.medium.topLevel).pretty (repr s.topLevel).pretty
+      let (run, _) ← IO.ofExcept (Run.ofSeed g seed)
+      assertBEq (some "medium") run.size?
+      let described := s!"size medium blocks {s.topLevelBlocks} parts {s.parts} "
+      assertTrue (run.describe.contains described) run.describe
+
+/--
+Tests that a fuzz run saved as a fuzz run loads with the same size and description, and that one
+saved as an edit script keeps the numbers of its document's size.
+-/
+@[test]
+def savedRunKeepsSize : Test := do
+  let (run, _) ← IO.ofExcept (Run.ofSeed { sizes := [(.medium, 1)] } 2)
+  let dir := scratchDir "." "fuzz-saved"
+  result "fuzz run" do
+    saveJson run (dir / "size.json")
+    let loaded ← Run.load (dir / "size.json")
+    assertBEq (some "medium") loaded.size?
+    assertBEq run.describe loaded.describe
+  result "edit script" do
+    run.saveScript (dir / "size-script.json")
+    let loaded ← Run.load (dir / "size-script.json")
+    assertBEq (toJson run.script.provenance).compress (toJson loaded.script.provenance).compress
+
+/--
+Tests that the fuzz runs of very large documents get a fixed delay and one or two edits wanted,
+compare no intermediate states, have a time limit of at least 300 seconds, and say so in their
+description. A size that has no such bounds keeps the configuration.
+-/
+@[test]
+def veryLargeBounds : Test := do
+  let g : GenConfig := { sizes := [(.veryLarge, 1)] }
+  let choices := (List.range 200).map (Choices.ofSeed g)
+  assertTrue (choices.all (·.delay != .waitForDiagnostics)) "no fuzz run waits for diagnostics"
+  assertTrue (choices.all fun c => 1 ≤ c.edits && c.edits ≤ 2) "one or two edits are wanted"
+  let waitOnly : GenConfig := { g with delays := [.waitForDiagnostics], delays_ne_nil := by simp }
+  assertTrue ((Choices.ofSeed waitOnly 0).delay == .waitForDiagnostics)
+    "the delay is a wait when it is the only delay"
+  let config : Run.Config := { timeLimit := 1000 }
+  assertBEq config (config.forSize .medium)
+  let veryLarge := config.forSize .veryLarge
+  assertBEq IntermediateStates.none veryLarge.intermediateStates
+  assertBEq 300000 veryLarge.timeLimit
+  let (run, _) ← IO.ofExcept (Run.ofSeed smallGenConfig 0)
+  let described := { run with config := veryLarge }.describe
+  assertTrue (described.endsWith " no intermediate states time limit 300000 ms") described
+
+/--
+Tests that the summary of fuzz runs has a line for each size that some of them have, with the number
+of runs and of failures, the total time and the median time, in the order of the sizes.
+-/
+@[test]
+def summaryPerSize : Test := do
+  let records : Array RunRecord := #[
+    { size? := some "very-large", failed := false, ms := 9000 },
+    { size? := some "small", failed := false, ms := 30 },
+    { size? := some "small", failed := true, ms := 10 },
+    { size? := some "small", failed := false, ms := 20 },
+    { size? := none, failed := true, ms := 5 },
+    { size? := some "small", failed := false, ms := 40 }]
+  let sizes := ["small", "medium", "very-large"]
+  assertBEq #[
+      "small: 4 fuzz runs, 1 failed, 100 ms in total, median 20 ms",
+      "very-large: 1 fuzz runs, 0 failed, 9000 ms in total, median 9000 ms",
+      "not generated: 1 fuzz runs, 1 failed, 5 ms in total, median 5 ms"]
+    (sizeSummary sizes records)
+  assertBEq #[] (sizeSummary sizes #[])
+
+/--
+Tests that a fuzz run saved as an edit script or as a fuzz run loads with the same edit script,
+delay, hover seed and configuration.
+-/
+@[test]
+def savedRunKeepsConfig : Test := do
+  let config : Run.Config :=
+    { hovers := 3, intermediateStates := .typo, languageServerChecks := false, timeLimit := 9000 }
+  let (run, _) ← IO.ofExcept (Run.ofSeed smallGenConfig 5 config)
+  let run := { run with delay := .ms 20, hoverSeed := 77 }
+  assertTrue (config != {}) "the configuration differs from the default one"
+  result "edit script" do
+    let file := scratchDir "." "fuzz-saved" / "script.json"
+    run.saveScript file
+    let loaded ← Run.load file
+    assertBEq (toJson run.script).compress (toJson loaded.script).compress
+    assertBEq run.delay loaded.delay
+    assertBEq run.hoverSeed loaded.hoverSeed
+    assertBEq config loaded.config
+    assertBEq (toJson run.script).compress (toJson (← EditScript.load file)).compress
+  result "fuzz run" do
+    let file := scratchDir "." "fuzz-saved" / "run.json"
+    saveJson run file
+    assertBEq (toJson run).compress (toJson (← Run.load file)).compress
+
+/--
+Tests that a saved fuzz run without a configuration loads with the default one, and that a
+configuration that doesn't decode is an error that names the file and gives the decoder's message.
+A configuration saved with the field {lit}`intermediateStates` as a Boolean doesn't decode.
+-/
+@[test]
+def savedRunConfigDecoded : Test := do
+  let (run, _) ← IO.ofExcept (Run.ofSeed smallGenConfig 5 { hovers := 3 })
+  let file := scratchDir "." "fuzz-saved" / "config.json"
+  -- The fuzz run as a fuzz run or as an edit script, with the configuration `config?` or none
+  let saved (asRun : Bool) (config? : Option Json) : Json :=
+    let json := if asRun then toJson run else (toJson run.script).mergeObj <|
+      Json.mkObj [("delay", toJson run.delay), ("hoverSeed", run.hoverSeed)]
+    match json, config? with
+    | .obj fields, some config => .obj (fields.insert "config" config)
+    | .obj fields, none => .obj (fields.erase "config")
+    | json, _ => json
+  let badConfigs := [
+    ("a configuration that doesn't decode", Json.mkObj [("hovers", "many")]),
+    ("an older configuration", Json.mkObj [("hovers", 8), ("intermediateStates", true),
+      ("languageServerChecks", true), ("timeLimit", 120000)])]
+  for (form, asRun) in [("edit script", false), ("fuzz run", true)] do
+    result s!"{form} without a configuration" do
+      saveJson (saved asRun none) file
+      assertBEq ({} : Run.Config) (← Run.load file).config
+    for (name, config) in badConfigs do
+      result s!"{form} with {name}" do
+        saveJson (saved asRun (some config)) file
+        let .error decoderMessage := (fromJson? config : Except String Run.Config)
+          | failHere "the configuration doesn't decode"
+        match ← (Run.load file).toBaseIO with
+        | .ok _ => failHere "the file was read as a fuzz run"
+        | .error e =>
+          let e := toString e
+          assertTrue (e.startsWith s!"Failed to deserialize fuzz run from {file}: ") e
+          assertTrue (e.contains decoderMessage) e
+
+/--
+Tests that a configuration saved without the fields {lit}`stallCheck` and {lit}`earlyRequests`
+decodes with the stall oracle and the early requests switched on.
+-/
+@[test]
+def savedConfigWithoutNewerFields : Test := do
+  let config := Json.mkObj [("hovers", 3), ("proofStates", 8), ("intermediateStates", "typo"),
+    ("languageServerChecks", false), ("timeLimit", 9000)]
+  let decoded ← IO.ofExcept (fromJson? config : Except String Run.Config)
+  let expected : Run.Config :=
+    { hovers := 3, intermediateStates := .typo, languageServerChecks := false, timeLimit := 9000 }
+  assertBEq expected decoded
+  assertTrue (decoded.stallCheck && decoded.earlyRequests) "both are on"
+
+/--
+Tests that an edit script without a delay and a hover seed loads with the default ones, and that a
+delay or hover seed that doesn't decode is an error that names it.
+-/
+@[test]
+def savedScriptFieldsDecoded : Test := do
+  let (run, _) ← IO.ofExcept (Run.ofSeed smallGenConfig 5)
+  let file := scratchDir "." "fuzz-saved" / "fields.json"
+  let script (fields : List (String × Json)) : Json :=
+    (toJson run.script).mergeObj (Json.mkObj fields)
+  result "without a delay and a hover seed" do
+    saveJson (script []) file
+    let loaded ← Run.load file
+    assertBEq Delay.waitForDiagnostics loaded.delay
+    assertBEq 0 loaded.hoverSeed
+  let badFields := [("delay", "the delay", Json.str "soon"),
+    ("hoverSeed", "the hover seed", Json.str "many")]
+  for (field, name, value) in badFields do
+    result s!"{name} that doesn't decode" do
+      saveJson (script [(field, value)]) file
+      match ← (Run.load file).toBaseIO with
+      | .ok _ => failHere "the file was read as a fuzz run"
+      | .error e => assertTrue ((toString e).contains name) (toString e)
+
+/--
+Tests that the error for a JSON file that doesn't decode as a fuzz run names the kind of value and
+the file.
+-/
+@[test]
+def loadErrorNamesFile : Test := do
+  let file := scratchDir "." "fuzz-saved" / "not-a-run.json"
+  saveJson (Json.mkObj [("seeds", "autumn leaves")]) file
+  match ← (Run.load file).toBaseIO with
+  | .ok _ => failHere "the file was read as a fuzz run"
+  | .error e =>
+    let prefix_ := s!"Failed to deserialize fuzz run from {file}: "
+    assertTrue ((toString e).startsWith prefix_) s!"the error starts with '{prefix_}': {e}"
+
+/--
+Tests that a delay is read from a number of milliseconds, with or without the suffix {lit}`ms`, or
+from {lit}`wait`, and that other words are rejected.
+-/
+@[test]
+def delaysParse : Test := do
+  assertBEq (some (Delay.ms 20)) (Delay.parse? "20")
+  assertBEq (some (Delay.ms 20)) (Delay.parse? "20ms")
+  assertBEq (some Delay.waitForDiagnostics) (Delay.parse? "wait")
+  assertBEq none (Delay.parse? "soon")
+
+/--
+Tests that the fuzzer waits for diagnostics after the LSP edits of an edit sequence split with
+{name}`SplitStrategy.typo` only when it compares the sequence's intermediate states.
+-/
+@[test]
+def typoDelay : Test := do
+  let (run, _) ← IO.ofExcept (Run.ofSeed smallGenConfig 5)
+  let run := { run with delay := .ms 20 }
+  result "intermediate states compared" do
+    assertBEq Delay.waitForDiagnostics (run.delayFor .typo)
+  result "no intermediate states" do
+    assertBEq (Delay.ms 20) ({ run with config.intermediateStates := .none }.delayFor .typo)
+
+/-- Tests that concurrent tasks that take seeds from one {name}`SeedQueue` take each seed once. -/
+@[test]
+def queueGivesEachSeedOnce : Test := do
+  let queue ← SeedQueue.new 1000 (some 2999)
+  let tasks ← (List.range 4).mapM fun _ => IO.asTask (prio := .dedicated) do
+    let mut taken := #[]
+    repeat
+      let some seed ← queue.take? | break
+      taken := taken.push seed
+    return taken
+  let mut seeds := #[]
+  for task in tasks do
+    seeds := seeds ++ (← IO.ofExcept (← IO.wait task))
+  assertBEq ((Array.range 2000).map (1000 + ·)) (seeds.qsort (· < ·))
+
+/-! # The Reuse Oracle -/
+
+/-- Three paragraphs, the top-level blocks of the reuse oracle's tests. -/
+def threeParagraphs : String := "First paragraph.\n\nSecond paragraph.\n\nThird paragraph.\n"
+
+/-- A message of `Elab.Verso.blocks` for a top-level block, elaborated at {name}`time`. -/
+def blockTrace (block : BlockOutline) (time : String) : TextDiagnostic :=
+  { pos := ⟨0, 0⟩, severity := "info", text := traceMessage #[block] time }
+
+/--
+Tests that the reuse oracle reports the first block when it is elaborated again after an edit at the
+start of the third block. A block joined to the block before it by an edit may be elaborated again.
+-/
+@[test]
+def reuseOracle : Test := do
+  let blocks ← outline threeParagraphs
+  let (first, second, third) := (blocks[0]!, blocks[1]!, blocks[2]!)
+  let before := blocks.map (blockTrace · "10:00")
+  -- An edit inside the third paragraph, after its first character.
+  let inThird := third.startPos + 'T'
+  result "an edit at the start of a block" do
+    let after := #[blockTrace first "10:01", blockTrace second "10:01", blockTrace third "10:01"]
+    let violation? := reuseViolation? threeParagraphs blocks blocks third.startPos before after
+    assertTrue violation?.isSome "a violation"
+  result "changed text that becomes part of the block before" do
+    -- After the edit, the second and third paragraphs are one block that contains the change.
+    let joinedText := "First paragraph.\n\nSecond paragraph.\nThird paragraph.\n"
+    let joined ← outline joinedText
+    let after := #[blockTrace first "10:00", blockTrace joined[1]! "10:01"]
+    assertBEq none (reuseViolation? joinedText blocks joined inThird before after)
+
+/-! # The Semantic Oracle -/
+
+/-- Three paragraphs about a forest, the text of the semantic oracle's tests. -/
+def forestText : String :=
+  "Trees grow slowly.\n\nMycelium links their roots.\n\nLeaves fall in autumn.\n"
+
+/-- The LSP position after {name}`before`, a prefix of {name}`forestText`. -/
+def forestPos (before : String) : Lsp.Position :=
+  (FileMap.ofString forestText).utf8PosToLspPos before.rawEndPos
+
+def myceliumStart : Lsp.Position := forestPos "Trees grow slowly.\n\n"
+
+def myceliumEnd : Lsp.Position := forestPos "Trees grow slowly.\n\nMycelium"
+
+def leavesStart : Lsp.Position := forestPos "Trees grow slowly.\n\nMycelium links their roots.\n\n"
+
+def leavesEnd : Lsp.Position :=
+  forestPos "Trees grow slowly.\n\nMycelium links their roots.\n\nLeaves"
+
+def linksStart : Lsp.Position := forestPos "Trees grow slowly.\n\nMycelium "
+
+def fallStart : Lsp.Position :=
+  forestPos "Trees grow slowly.\n\nMycelium links their roots.\n\nLeaves "
+
+def diagnosticAt (severity : String) (pos endPos : Lsp.Position) (text : String) : TextDiagnostic :=
+  { pos, endPos, severity, text }
+
+def errorAt (pos endPos : Lsp.Position) (text : String) : TextDiagnostic :=
+  diagnosticAt "error" pos endPos text
+
+/--
+A response to {lit}`textDocument/semanticTokens/full` with tokens for the second words of the second
+and third paragraphs. The second token's type is {name}`fallType`, and its modifiers are the bits of
+{name}`fallModifiers`.
+-/
+def tokensJson (fallType : Nat) (fallModifiers : Nat := 0) : Json :=
+  let data := #[linksStart.line, linksStart.character, "links".length, 0, 0,
+    fallStart.line - linksStart.line, fallStart.character, "fall".length, fallType, fallModifiers]
+  Json.mkObj [("data", toJson data)]
+
+def hoverJson (contents : String) : Json :=
+  Json.mkObj [("contents", Json.mkObj [("kind", "markdown"), ("value", contents)])]
+
+/-- A proof state, a response to {lit}`$/lean/plainGoal`, with the goals {name}`goals`. -/
+def proofStateJson (goals : Array String) : Json :=
+  Json.mkObj [("goals", toJson goals), ("rendered", "")]
+
+/-- A proof state with one goal, which has one hypothesis and a target. -/
+def forestProofState (hyp := "h : Leaves") (target := "⊢ fall") : Json :=
+  proofStateJson #[s!"{hyp}\n{target}"]
+
+def symbolJson (name : String) (range : Lsp.Range) : Json :=
+  Json.mkObj [("name", name), ("range", toJson range)]
+
+/-- Document symbols with one symbol, whose range is the first word of the second paragraph. -/
+def symbolsJson (name : String) : Json := .arr #[symbolJson name ⟨myceliumStart, myceliumEnd⟩]
+
+/-- Folding ranges with one range, from the second paragraph to the line {name}`endLine`. -/
+def foldingJson (endLine : Nat) : Json :=
+  .arr #[Json.mkObj [("startLine", toJson myceliumStart.line), ("endLine", toJson endLine)]]
+
+/-- A response to go to definition or highlighting with one range in the document. -/
+def rangesJson (range : Lsp.Range) : Json :=
+  .arr #[Json.mkObj [("uri", "file:///forest.lean"), ("range", toJson range)]]
+
+/-- The responses at a use of a link at the second word of the second paragraph. -/
+def atLinksUse : AtUse := {
+  position := linksStart, definition := rangesJson ⟨leavesStart, leavesStart⟩
+  highlight := rangesJson ⟨linksStart, linksStart⟩
+}
+
+/-- An observation of {name}`forestText`. -/
+def forestObservation : Observation := {
+  diagnostics := #[errorAt myceliumStart myceliumEnd "unknown identifier 'Mycelium'",
+    errorAt leavesStart leavesStart "unexpected token"]
+  symbols := symbolsJson "Mycelium", folding := foldingJson leavesStart.line
+  hovers := #[(myceliumStart, hoverJson "Mycelium links trees")], uses := #[atLinksUse]
+  tokens := tokensJson 0, proofStates := #[(leavesStart, forestProofState)]
+}
+
+/-- {name}`forestObservation` with a change in the LSP feature {name}`feature` only. -/
+def mutated (feature : LspFeature) : Observation :=
+  let o := forestObservation
+  match feature with
+  | .diagnostics =>
+    let d := errorAt myceliumStart myceliumEnd "unknown identifier 'mycelium'"
+    { o with diagnostics := o.diagnostics.set! 0 d }
+  | .published =>
+    let d := errorAt myceliumStart myceliumEnd "unknown identifier 'Mycelium'"
+    { o with rendered := #[{ diagnostic := d, published := #[d.text] }] }
+  | .symbols => { o with symbols := symbolsJson "Leaves" }
+  | .folding => { o with folding := foldingJson (leavesStart.line + 1) }
+  | .hovers => { o with hovers := #[(myceliumStart, hoverJson "Mycelium links leaves")] }
+  | .proofStates => { o with proofStates := #[(leavesStart, forestProofState (target := "⊢ grow"))] }
+  | .definitions => { o with uses := #[{ atLinksUse with definition := .arr #[] }] }
+  | .highlights =>
+    { o with uses := #[{ atLinksUse with highlight := rangesJson ⟨linksStart, fallStart⟩ }] }
+  | .tokens => { o with tokens := tokensJson 1 }
+
+/-- The LSP features in the order in which the semantic oracle compares them. -/
+def allFeatures : Array LspFeature :=
+  #[.diagnostics, .published, .symbols, .folding, .hovers, .proofStates, .definitions,
+    .highlights, .tokens]
+
+/--
+Tests that the semantic oracle finds a change of each LSP feature, and nothing else, with its range
+in the document. Further cases check the differing spans, JSON paths, decoded tokens and the pairing
+of diagnostics.
+-/
+@[test]
+def semanticOracle : Test := do
+  let o := forestObservation
+  let point (p : Lsp.Position) : Lsp.Range := ⟨p, p⟩
+  let fallEnd := { fallStart with character := fallStart.character + "fall".length }
+  let ranges : Array Lsp.Range := #[⟨myceliumStart, myceliumEnd⟩, ⟨myceliumStart, myceliumEnd⟩,
+    point myceliumStart, point ⟨leavesStart.line, 0⟩, point myceliumStart, point leavesStart,
+    point linksStart, point linksStart, ⟨fallStart, fallEnd⟩]
+  for feature in allFeatures, range in ranges do
+    result feature.describe do
+      let changes := o.changes (mutated feature)
+      assertBEq #[feature] (changes.map (·.feature))
+      assertBEq #[some range] (changes.map (·.location?.map (·.1)))
+  result "the differing span of a diagnostic's message" do
+    let start := "unknown identifier '".utf8ByteSize
+    match o.changes (mutated .diagnostics) with
+    | #[.diagnostic _ _ s] =>
+      assertBEq { start, incStop := start + 'M'.utf8Size, coldStop := start + 'm'.utf8Size } s
+    | _ => failHere "one pair of diagnostics"
+  result "the path to a differing symbol's name" do
+    match o.changes (mutated .symbols) with
+    | #[.symbols d] => assertBEq #[.index 0, .key "name"] d.path
+    | _ => failHere "one change in the document symbols"
+  result "the differing span of a hover's contents" do
+    let start := "Mycelium links ".utf8ByteSize
+    match o.changes (mutated .hovers) with
+    | #[.hover _ _ s] =>
+      let incStop := start + "tre".utf8ByteSize
+      assertBEq { start, incStop, coldStop := start + "leav".utf8ByteSize } s
+    | _ => failHere "one change in the hovers"
+  result "the differing span of a goal's hypothesis" do
+    let start := "h : ".utf8ByteSize
+    match o.changes { o with proofStates := #[(leavesStart, forestProofState (hyp := "h : Bark"))] } with
+    | #[.proofState _ _ s] =>
+      let incStop := start + "Leaves".utf8ByteSize
+      assertBEq { start, incStop, coldStop := start + "Bark".utf8ByteSize } s
+    | _ => failHere "one change in the proof states"
+  result "the differing span of a goal's target" do
+    let start := "h : Leaves\n⊢ ".utf8ByteSize
+    match o.changes (mutated .proofStates) with
+    | #[.proofState _ _ s] =>
+      let incStop := start + "fall".utf8ByteSize
+      assertBEq { start, incStop, coldStop := start + "grow".utf8ByteSize } s
+    | _ => failHere "one change in the proof states"
+  result "a proof state only in the re-elaborating server" do
+    match o.changes { o with proofStates := #[(leavesStart, .null)] } with
+    | #[.proofState _ d _] => assertTrue (d.coldResponse == .null) d.coldResponse.compress
+    | _ => failHere "one change in the proof states"
+  result "a differing token's type and modifiers" do
+    match o.changes { o with tokens := tokensJson 1 5 } with
+    | #[.tokens _ index (some inc) (some cold)] =>
+      assertBEq (1, "keyword", #[]) (index, inc.tokenType, inc.modifiers)
+      assertBEq ("variable", #["declaration", "readonly"]) (cold.tokenType, cold.modifiers)
+    | _ => failHere "one change in the semantic tokens"
+  result "a token only in the cold server" do
+    let inStart := forestPos "Trees grow slowly.\n\nMycelium links their roots.\n\nLeaves fall "
+    let inEnd := { inStart with character := inStart.character + "in".length }
+    let extra := #[0, inStart.character - fallStart.character, "in".length, 0, 0]
+    let data := ((tokensJson 0).getObjValAs? (Array Nat) "data").toOption.getD #[]
+    let tokens := Json.mkObj [("data", toJson (data ++ extra))]
+    assertBEq #[some (⟨inStart, inEnd⟩, ServerRole.cold)]
+      ((o.changes { o with tokens }).map (·.location?))
+  let d := o.diagnostics[0]!
+  result "a repeated character" do
+    let start := "unknown identifier 'My".utf8ByteSize
+    let repeated := { d with text := "unknown identifier 'Myycelium'" }
+    match o.changes { o with diagnostics := o.diagnostics.set! 0 repeated } with
+    | #[.diagnostic _ _ s] =>
+      assertBEq { start, incStop := start, coldStop := start + 'y'.utf8Size } s
+    | _ => failHere "one pair of diagnostics"
+  result "a pairing prefers the same severity" do
+    let warning := diagnosticAt "warning" myceliumStart myceliumEnd "unknown leaf"
+    let error := { d with text := "unknown tree" }
+    match o.changes { o with diagnostics := #[warning, error, o.diagnostics[1]!] } with
+    | #[.diagnostic _ c _, .onlyDiagnostic .cold w] =>
+      assertBEq ("error", "warning") (c.severity, w.severity)
+    | _ => failHere "a pair and a diagnostic only in the cold server"
+  result "a diagnostic that is silent in one server" do
+    let silent := { d with silent := true }
+    match o.changes { o with diagnostics := o.diagnostics.set! 0 silent } with
+    | #[.diagnostic inc cold s] =>
+      assertBEq (false, true) (inc.silent, cold.silent)
+      let n := d.text.utf8ByteSize
+      assertBEq { start := n, incStop := n, coldStop := n } s
+    | _ => failHere "one pair of diagnostics"
+  result "a symbol's range ends elsewhere" do
+    let symbols := .arr #[symbolJson "Mycelium" ⟨myceliumStart, leavesStart⟩]
+    let changes := o.changes { o with symbols }
+    assertBEq #[some (point myceliumEnd, ServerRole.reElaborating)] (changes.map (·.location?))
+  result "a symbol only in one server" do
+    let symbols := .arr #[symbolJson "Mycelium" ⟨myceliumStart, myceliumEnd⟩,
+      symbolJson "Leaves" ⟨leavesStart, leavesEnd⟩]
+    match o.changes { o with symbols } with
+    | #[c@(.symbols diff)] =>
+      assertBEq #[.index 1] diff.path
+      assertBEq (some (point leavesStart, ServerRole.cold)) c.location?
+    | _ => failHere "one change in the document symbols"
+  -- Document symbols with one symbol for the second and third paragraphs, with `children`.
+  let parent (children : Array Json) : Json := .arr #[Json.mkObj [("name", "Forest"),
+    ("range", toJson (⟨myceliumStart, leavesEnd⟩ : Lsp.Range)), ("children", .arr children)]]
+  let mycelium := symbolJson "Mycelium" ⟨myceliumStart, myceliumEnd⟩
+  result "a child symbol only in one server" do
+    let leaves := symbolJson "Leaves" ⟨leavesStart, leavesEnd⟩
+    match (JsonDifference.of? (parent #[mycelium]) (parent #[mycelium, leaves])).map Change.symbols
+      with
+    | some c@(.symbols diff) =>
+      assertBEq #[.index 0, .key "children", .index 1] diff.path
+      assertBEq (some (point leavesStart, ServerRole.cold)) c.location?
+    | _ => failHere "one change in the document symbols"
+  result "a child symbol's name in both servers" do
+    let leaves (name : String) := symbolJson name ⟨leavesStart, leavesEnd⟩
+    let change := JsonDifference.of? (parent #[mycelium, leaves "Leaves"])
+      (parent #[mycelium, leaves "Lichen"])
+    assertBEq (some (some (point leavesStart, ServerRole.reElaborating)))
+      (change.map (Change.symbols · |>.location?))
+
+/-- A publication of diagnostics for version {name}`version` of the forest's document. -/
+def publication (version : Nat) (incremental : Bool) (diagnostics : Array Lsp.Diagnostic) :
+    PublishDiagnosticsParams :=
+  { uri := "file:///forest.lean", version? := some version, isIncremental? := some incremental,
+    diagnostics }
+
+/-- An error as the server publishes it. -/
+def publishedError (pos endPos : Lsp.Position) (message : String) : Lsp.Diagnostic :=
+  { range := ⟨pos, endPos⟩, severity? := some .error, message }
+
+/-- A published error as an editor shows it. -/
+def shownText (d : Lsp.Diagnostic) : TextDiagnostic :=
+  { errorAt d.range.start d.range.end d.message with silent := d.isSilent? == some true }
+
+/-- An interactive diagnostic without goals, whose published text is its text. -/
+def plainRendered (d : TextDiagnostic) : RenderedDiagnostic :=
+  { diagnostic := d, published := #[d.text] }
+
+/-- Checks that two arrays of changes are equal, showing them as JSON. -/
+def assertChanges (expected actual : Array Change) : TestM Unit :=
+  assertTrue (expected == actual)
+    s!"expected {(toJson expected).compress}\nactual {(toJson actual).compress}"
+
+/--
+Tests that the diagnostics that an editor shows follow the publications: an incremental publication
+appends, and any other replaces. The shown diagnostics are compared with the interactive ones, so
+that a stale, doubled or missing diagnostic is a change.
+-/
+@[test]
+def shownDiagnostics : Test := do
+  let mycelium := publishedError myceliumStart myceliumEnd "unknown identifier 'Mycelium'"
+  let leaves := publishedError leavesStart leavesStart "unexpected token"
+  -- The changes after the publications `ps` when the interactive diagnostics are `interactive`
+  let changes (ps : List PublishDiagnosticsParams) (interactive : Array Lsp.Diagnostic) :=
+    publishedChanges .reElaborating ((ps.foldl shownAfter #[]).map shownText)
+      (interactive.map (plainRendered ∘ shownText))
+  let only (mismatch : ShownMismatch) (d : Lsp.Diagnostic) :=
+    Change.shown .reElaborating mismatch (shownText d)
+  result "a replacement" do
+    assertChanges #[] (changes [publication 1 false #[mycelium], publication 2 false #[leaves]]
+      #[leaves])
+  result "an incremental publication" do
+    assertChanges #[] (changes [publication 1 false #[mycelium], publication 1 true #[leaves]]
+      #[mycelium, leaves])
+  result "a stale diagnostic that is never cleared" do
+    assertChanges #[only .notInteractive mycelium]
+      (changes [publication 1 false #[mycelium], publication 2 true #[]] #[])
+  result "a doubled diagnostic" do
+    assertChanges #[only .notInteractive mycelium]
+      (changes [publication 1 false #[mycelium], publication 1 true #[mycelium]] #[mycelium])
+  result "a diagnostic that isn't published" do
+    assertChanges #[only .notShown leaves]
+      (changes [publication 1 false #[mycelium]] #[mycelium, leaves])
+  result "a diagnostic that is published as silent" do
+    let silent := { mycelium with isSilent? := some true }
+    assertChanges #[only .notInteractive silent, only .notShown mycelium]
+      (changes [publication 1 false #[silent]] #[mycelium])
+  result "a silent diagnostic" do
+    let silent := { mycelium with isSilent? := some true }
+    assertChanges #[] (changes [publication 1 false #[silent]] #[silent])
+
+/--
+Tests that the published text of an interactive message has its traces as {lit}`(trace)` and is cut
+at its goals, and that any text stands for a goal when a shown message is compared with it.
+-/
+@[test]
+def publishedText : Test := do
+  let g : InteractiveGoal := { hyps := #[], type := .text "True", ctx := ⟨0⟩, userName? := none
+                               goalPrefix := "⊢ ", mvarId := ⟨`m⟩ }
+  let trace : MsgEmbed := .trace 0 `Elab (.text "roots") false (.strict #[])
+  let msg : Widget.TaggedText MsgEmbed := .append #[.text "unsolved goals\n",
+    .tag (.goal g) (.text ""), .text "\n", .tag trace (.text "")]
+  let pieces := publishedPieces msg
+  assertBEq #["unsolved goals\n", "\n(trace)"] pieces
+  let rendered : RenderedDiagnostic :=
+    { diagnostic := errorAt myceliumStart myceliumEnd "unsolved goals\n⊢ True\n[Elab] roots",
+      published := pieces }
+  let shown (text : String) := errorAt myceliumStart myceliumEnd text
+  result "a goal" do
+    assertChanges #[] (publishedChanges .cold #[shown "unsolved goals\nx : Nat\n⊢ True\n(trace)"]
+      #[rendered])
+  result "another text" do
+    let other := shown "unsolved goals\n⊢ True"
+    assertChanges #[.shown .cold .notInteractive other, .shown .cold .notShown rendered.diagnostic]
+      (publishedChanges .cold #[other] #[rendered])
+  result "a goal that fits two texts, in both orders" do
+    let goalOnly : RenderedDiagnostic :=
+      { diagnostic := errorAt myceliumStart myceliumEnd "error: ⊢ True",
+        published := #["error: ", ""] }
+    let details : RenderedDiagnostic :=
+      { diagnostic := errorAt myceliumStart myceliumEnd "error: details ⊢ True",
+        published := #["error: details ", ""] }
+    let texts := #[shown "error: details x : Nat\n⊢ True", shown "error: x : Nat\n⊢ True"]
+    assertChanges #[] (publishedChanges .cold texts #[goalOnly, details])
+    assertChanges #[] (publishedChanges .cold texts.reverse #[goalOnly, details])
+    assertChanges #[] (publishedChanges .cold texts #[details, goalOnly])
+  result "two goals" do
+    assertTrue (matchesPublished #["a", "", "b"] "axyb") "a match"
+    assertTrue (!matchesPublished #["a", "c", "b"] "axyb") "no match"
+
+/-- Tests that a diagnostic that only one server's editor shows is a change. -/
+@[test]
+def shownBetweenServers : Test := do
+  let o := forestObservation
+  let d := errorAt leavesStart leavesStart "unexpected token"
+  let inc := { o with shown := #[d], rendered := #[plainRendered d] }
+  assertChanges #[.shown .reElaborating .otherServer d]
+    ((inc.changes o).filter (·.feature == .published))
+
+/--
+Tests that a position before a replacement stays, that one after it moves by the change in length,
+and that one in it or at its ends is left out.
+-/
+@[test]
+def positionsAfterReplacement : Test := do
+  let after := posAfterReplacement ⟨4⟩ ⟨6⟩ "oak"
+  assertBEq (some ⟨3⟩) (after ⟨3⟩)
+  assertBEq (some ⟨8⟩) (after ⟨7⟩)
+  assertBEq [none, none, none] ([4, 5, 6].map fun i => after ⟨i⟩)
+
+/-- The lines of a document's header before the blocks of {name}`forestText`. -/
+def forestHeader : String := "import VersoManual\n\n#doc (Manual) \"Forest\" =>\n\n"
+
+/--
+Tests that the top-level blocks of a document's outline end before the end of its text, the
+hypothesis of the theorem {name}`blockContext_of_forall_stopPos_lt`.
+-/
+@[test]
+def blockContexts : Test := do
+  let text := forestHeader ++ forestText
+  let blocks := (← outline text forestHeader.rawEndPos).filter (·.range?.isSome)
+  assertTrue (!blocks.isEmpty) "top-level blocks with ranges"
+  for b in blocks, i in 0...blocks.size do
+    assertTrue (b.startPos ≤ b.stopPos && b.stopPos < text.rawEndPos)
+      s!"block {i} ends before the end of the text"
+
+/--
+Tests that the block context of a diagnostic of the re-elaborating server names only blocks that the
+two servers' texts have in common, those that end at or before the first position where the texts
+differ.
+-/
+@[test]
+def contextOfCommonBlocks : Test := do
+  let inc := forestHeader ++ forestText
+  let leaves := (FileMap.ofString inc).utf8PosToLspPos
+    (forestHeader ++ "Trees grow slowly.\n\nMycelium links their roots.\n\n").rawEndPos
+  let change := Change.onlyDiagnostic .reElaborating (errorAt leaves leaves "unexpected token")
+  let cold := forestHeader ++ "Moss covers the stones.\n\n" ++ forestText
+  let blocks ← outline cold forestHeader.rawEndPos
+  let c := (Difference.of inc cold blocks change).context?
+  assertTrue (c matches some (.outside none none)) (toString (toJson c))
+
+/-- Renders a change in the text {name}`text`, whose top-level blocks start at {name}`start`. -/
+def renderIn (text : String) (change : Change) (start : String.Pos.Raw := 0) : IO String := do
+  let blocks ← outline text start
+  return (Difference.of text text blocks change).render text "state-1-2.lean"
+
+/--
+Tests that the rendered form of a difference shows the lines, carets, columns, file name and block
+notes that locate the difference.
+-/
+@[test]
+def renderDifference : Test := do
+  let notes := "  = top-level block: Lean.Doc.Parser.Block.para at 3:0-3:27
+  = block before: Lean.Doc.Parser.Block.para at 1:0-1:18
+  = block after: Lean.Doc.Parser.Block.para at 5:0-5:22"
+  result "a diagnostic's text" do
+    let some change := (forestObservation.changes (mutated .diagnostics))[0]?
+      | failHere "a change in the diagnostics"
+    assertBEq (" --> state-1-2.lean:3:0
+  |
+1 | Trees grow slowly.
+2 |
+3 | Mycelium links their roots.
+  | ^^^^^^^^ the error messages differ: unknown identifier 'Mycelium'
+  |   re-elaborating server: unknown identifier 'Mycelium'
+  |                                              ^
+  |   cold server: unknown identifier 'mycelium'
+  |                                    ^
+4 |
+5 | Leaves fall in autumn.
+  |
+" ++ notes) (← renderIn forestText change)
+  result "a range over several lines" do
+    let change := .onlyDiagnostic .reElaborating (errorAt myceliumStart leavesEnd "no leaves")
+    assertBEq (" --> state-1-2.lean:3:0
+  |
+1 | Trees grow slowly.
+2 |
+3 | Mycelium links their roots.
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+4 |
+5 | Leaves fall in autumn.
+  | ^^^^^^ error only in the re-elaborating server:
+  |   no leaves
+  |
+" ++ notes) (← renderIn forestText change)
+  result "a hover that one server lacks" do
+    let some change := hoverChange? myceliumStart (hoverJson "Mycelium links trees") .null
+      | failHere "a change in the hovers"
+    assertBEq (" --> state-1-2.lean:3:0
+  |
+1 | Trees grow slowly.
+2 |
+3 | Mycelium links their roots.
+  | ^ the hover is only in the re-elaborating server
+  |   re-elaborating server: Mycelium links trees
+  |   cold server: no hover
+4 |
+5 | Leaves fall in autumn.
+  |
+" ++ notes) (← renderIn forestText change)
+  result "proof states with different targets" do
+    let some change :=
+        proofStateChange? leavesStart forestProofState (forestProofState (target := "⊢ grow"))
+      | failHere "a change in the proof states"
+    assertBEq " --> state-1-2.lean:5:0
+  |
+3 | Mycelium links their roots.
+4 |
+5 | Leaves fall in autumn.
+  | ^ the proof states differ
+  |   re-elaborating server: h : Leaves↵⊢ fall
+  |                                       ^^^^
+  |   cold server: h : Leaves↵⊢ grow
+  |                             ^^^^
+  |
+  = top-level block: Lean.Doc.Parser.Block.para at 5:0-5:22
+  = block before: Lean.Doc.Parser.Block.para at 3:0-3:27
+  = block after: none" (← renderIn forestText change)
+  result "outside the blocks" do
+    let text := forestHeader ++ forestText
+    let fileMap := FileMap.ofString text
+    let docStart := fileMap.utf8PosToLspPos "import VersoManual\n\n".rawEndPos
+    let docEnd := fileMap.utf8PosToLspPos "import VersoManual\n\n#doc".rawEndPos
+    let change := .onlyDiagnostic .cold (errorAt docStart docEnd "unknown genre")
+    assertBEq " --> state-1-2.lean:3:0
+  |
+1 | import VersoManual
+2 |
+3 | #doc (Manual) \"Forest\" =>
+  | ^^^^ error only in the cold server:
+  |   unknown genre
+4 |
+5 | Trees grow slowly.
+  |
+  = top-level block: none, the range isn't in a top-level block
+  = block before: none
+  = block after: Lean.Doc.Parser.Block.para at 5:0-5:18"
+      (← renderIn text change forestHeader.rawEndPos)
+  result "columns in code points with tabs expanded, in the first block" do
+    -- Each Fraktur letter is one code point, two UTF-16 code units and four bytes.
+    let text := "𝔄𝔲𝔱𝔲𝔪𝔫:\tleaves fall.\n"
+    let fileMap := FileMap.ofString text
+    let start := fileMap.utf8PosToLspPos "𝔄𝔲𝔱𝔲𝔪𝔫:\t".rawEndPos
+    let stop := fileMap.utf8PosToLspPos "𝔄𝔲𝔱𝔲𝔪𝔫:\tleaves".rawEndPos
+    let change := .onlyDiagnostic .reElaborating (errorAt start stop "unknown leaves")
+    assertBEq " --> state-1-2.lean:1:8
+  |
+1 | 𝔄𝔲𝔱𝔲𝔪𝔫:    leaves fall.
+  |            ^^^^^^ error only in the re-elaborating server:
+  |   unknown leaves
+  |
+  = top-level block: Lean.Doc.Parser.Block.para at 1:0-1:20
+  = block before: none
+  = block after: none" (← renderIn text change)
+  result "a range that ends at the start of a line" do
+    let change := .onlyDiagnostic .reElaborating (errorAt ⟨0, 0⟩ myceliumStart "no roots")
+    assertBEq " --> state-1-2.lean:1:0
+  |
+1 | Trees grow slowly.
+  | ^^^^^^^^^^^^^^^^^^
+2 |
+  | error only in the re-elaborating server:
+  |   no roots
+3 | Mycelium links their roots.
+  |
+  = top-level block: Lean.Doc.Parser.Block.para at 1:0-1:18
+  = block before: none
+  = block after: Lean.Doc.Parser.Block.para at 3:0-3:27" (← renderIn forestText change)
+  result "the two values of a symbol difference" do
+    let some change := (forestObservation.changes (mutated .symbols))[0]?
+      | failHere "a change in the document symbols"
+    assertBEq (" --> state-1-2.lean:3:0
+  |
+1 | Trees grow slowly.
+2 |
+3 | Mycelium links their roots.
+  | ^ the document symbols differ at [0].name
+  |   re-elaborating server: \"Mycelium\"
+  |   cold server: \"Leaves\"
+4 |
+5 | Leaves fall in autumn.
+  |
+" ++ notes) (← renderIn forestText change)
+  result "a difference in the cold server's text" do
+    let coldText := forestText ++ "\nMycelium spreads.\n"
+    let coldMap := FileMap.ofString coldText
+    let spreadsStart := coldMap.utf8PosToLspPos (forestText ++ "\n").rawEndPos
+    let spreadsEnd := coldMap.utf8PosToLspPos (forestText ++ "\nMycelium").rawEndPos
+    let changes : Array Change := #[
+      .onlyDiagnostic .cold (errorAt spreadsStart spreadsEnd "unexpected mycelium"),
+      .onlyDiagnostic .reElaborating (errorAt leavesStart leavesEnd "unknown leaves")]
+    let blocks ← outline coldText
+    let failure := Failure.semantic 1 2 false forestText (some coldText) #[]
+      (changes.map (Difference.of forestText coldText blocks))
+    assertBEq "semantic failure in diagnostics, in an intermediate state, after LSP edit 2 of edit \
+sequence 1
+
+ --> state-1-2-cold.lean:7:0
+  |
+5 | Leaves fall in autumn.
+6 |
+7 | Mycelium spreads.
+  | ^^^^^^^^ error only in the cold server:
+  |   unexpected mycelium
+  |
+  = top-level block: Lean.Doc.Parser.Block.para at 7:0-7:17
+  = block before: Lean.Doc.Parser.Block.para at 5:0-5:22
+  = block after: none
+
+ --> state-1-2.lean:5:0
+  |
+3 | Mycelium links their roots.
+4 |
+5 | Leaves fall in autumn.
+  | ^^^^^^ error only in the re-elaborating server:
+  |   unknown leaves
+  |
+  = top-level block: Lean.Doc.Parser.Block.para at 5:0-5:22
+  = block before: Lean.Doc.Parser.Block.para at 3:0-3:27
+  = block after: none" failure.describe
+
+/--
+Tests that the line that says that two messages differ doesn't end with a colon when the messages
+differ after an empty first line.
+-/
+@[test]
+def emptyFirstLineLabel : Test := do
+  let message (text : String) := errorAt myceliumStart myceliumEnd s!"\n{text}"
+  let change := Change.diagnostic (message "unknown roots") (message "unknown leaves") default
+  let out ← renderIn forestText change
+  assertTrue (out.contains "the error messages differ\n") out
+
+/--
+Tests that the JSON form of a semantic failure, with a change of each kind and the cold server's
+text, decodes to the same failure. A JSON value of {lit}`null` at a path stays distinct from a
+missing value.
+-/
+@[test]
+def failureJson : Test := do
+  let blocks ← outline forestText
+  let changes := allFeatures.flatMap fun f => forestObservation.changes (mutated f)
+  let changes := changes.push (.onlyDiagnostic .cold forestObservation.diagnostics[0]!)
+  let detail := Json.mkObj [("detail", .null)]
+  let changes := changes.push (.symbols {
+    path := #[.key "detail"], inc? := some .null, cold? := none, incResponse := detail,
+    coldResponse := Json.mkObj [] })
+  let edit : Lsp.TextEdit := { range := ⟨myceliumStart, myceliumEnd⟩, newText := "Trees" }
+  let coldText := forestText ++ "Leaves fall.\n"
+  let differences := changes.map (Difference.of forestText coldText blocks)
+  let failure := Failure.semantic 1 2 false forestText (some coldText) #[edit] differences
+  match (fromJson? (toJson failure) : Except String Failure) with
+  | .ok (.semantic sequence state atEnd text coldText? edits ds) =>
+    assertBEq (1, 2, false, forestText, some coldText) (sequence, state, atEnd, text, coldText?)
+    assertBEq (toJson #[edit]).compress (toJson edits).compress
+    assertTrue (ds == differences) "the same differences"
+  | .ok _ => failHere "a semantic failure"
+  | .error e => failHere s!"the JSON form doesn't decode: {e}"
+
+/--
+Tests that the shrinker treats two semantic failures as the same when their first changes have the
+same kind, server, severity and first line of the message, whatever their positions and later
+changes. A failure in an intermediate state isn't the same as one at the end of an edit sequence.
+-/
+@[test]
+def sameSemanticFailure : Test := do
+  let difference (change : Change) : Difference := { change, range? := none, context? := none }
+  let hover := difference (.hover ⟨0, 0⟩ default default)
+  let tokens := difference (.tokens default 0 none none)
+  let only (server : ServerRole) (d : TextDiagnostic) := difference (.onlyDiagnostic server d)
+  let semantic (atEnd : Bool) (differences : Array Difference) : Failure :=
+    .semantic 1 2 atEnd "" none #[] differences
+  let same (f g : Failure) : Bool := (sameFailure (m := Id) f (fun _ => some g) default).isSome
+  let error (pos : Lsp.Position) (text : String) := only .reElaborating (errorAt pos pos text)
+  result "the same first change, and other later changes" do
+    assertTrue (same (semantic true #[hover]) (semantic true #[hover, tokens])) "the same"
+  result "an intermediate state" do
+    assertTrue (!same (semantic true #[hover]) (semantic false #[hover])) "not the same"
+  result "the same message in the other server" do
+    let cold := only .cold (errorAt leavesStart leavesStart "unexpected ']'")
+    assertTrue (!same (semantic true #[error leavesStart "unexpected ']'"]) (semantic true #[cold]))
+      "not the same"
+  result "the same message with another severity" do
+    let info := only .reElaborating (diagnosticAt "info" leavesStart leavesStart "unexpected ']'")
+    assertTrue (!same (semantic true #[error leavesStart "unexpected ']'"]) (semantic true #[info]))
+      "not the same"
+  result "the same kind with other first lines" do
+    assertTrue (!same (semantic true #[error leavesStart "unexpected ']'\nexpected text"])
+      (semantic true #[error leavesStart "unknown identifier 'Leaves'\nexpected text"]))
+      "not the same"
+  result "the same first line at other positions" do
+    assertTrue (same (semantic true #[error leavesStart "unexpected ']'\nexpected text"])
+      (semantic true #[error myceliumStart "unexpected ']'\nexpected a term"])) "the same"
+  result "messages that differ in the cold server's message" do
+    let paired (cold : String) := difference (.diagnostic
+      (errorAt leavesStart leavesStart "unexpected ']'") (errorAt leavesStart leavesStart cold)
+      default)
+    assertTrue (!same (semantic true #[paired "unexpected token"])
+      (semantic true #[paired "unknown identifier 'Leaves'"])) "not the same"
+
+/--
+Tests that the shrinker treats two crashes that each name a server as the same only when they name
+the same server and both file workers exited before the server reported the document's header as
+processed, or both after. A crash that names a server isn't the same as a crash without one.
+-/
+@[test]
+def sameServerCrash : Test := do
+  let crash (headerProcessed : Bool) : Failure :=
+    .crash 1 "" (some { role := .cold, headerProcessed, exit := "exited with code 1" })
+  let same (f g : Failure) : Bool := (sameFailure (m := Id) f (fun _ => some g) default).isSome
+  let other (role : ServerRole) : Failure := .crash 2 "the server's file worker stopped"
+    (some { role, headerProcessed := true, exit := "exited" })
+  result "both after the header" do
+    assertTrue (same (crash true) (other .cold)) "the same"
+  result "crashes of the two servers" do
+    assertTrue (!same (crash true) (other .reElaborating)) "not the same"
+  result "before and after the header" do
+    assertTrue (!same (crash false) (crash true)) "not the same"
+  result "a crash without a server" do
+    assertTrue (!same (crash true) (.crash 1 "" none)) "not the same"
+
+/--
+Tests that the shrinker treats two liveness failures as the same only when the watchdog stopped the
+execution at steps of the same kind, with the same server, whatever their edit sequences and LSP
+edits.
+-/
+@[test]
+def sameLivenessFailure : Test := do
+  let liveness (step : Step) : Failure := .liveness step.sequence step #[] #[]
+  let same (f g : Failure) : Bool := (sameFailure (m := Id) f (fun _ => some g) default).isSome
+  result "waiting after other LSP edits" do
+    assertTrue (same (liveness (.waiting 1 1 3)) (liveness (.waiting 2 2 4))) "the same"
+  result "waiting and observing" do
+    assertTrue (!same (liveness (.waiting 1 1 3)) (liveness (.observing 1 1 .cold))) "not the same"
+  result "observing the two servers" do
+    assertTrue (!same (liveness (.observing 1 1 .reElaborating)) (liveness (.observing 1 1 .cold)))
+      "not the same"
+
+/--
+Tests that the shrinker treats two stall failures as the same when both are at the end of an edit
+sequence or both in an intermediate state, and two early request failures as the same when their
+requests have the same method.
+-/
+@[test]
+def sameStallAndEarlyFailure : Test := do
+  let same (f g : Failure) : Bool := (sameFailure (m := Id) f (fun _ => some g) default).isSome
+  let stall (atEnd : Bool) (incMs : Nat) : Failure := .stall 1 2 atEnd 3 incMs 10 900 #[]
+  let early (method : String) : Failure := .early 1 method ""
+  result "stalls at the ends of edit sequences" do
+    assertTrue (same (stall true 4000) (stall true 9000)) "the same"
+  result "a stall at an end and one in an intermediate state" do
+    assertTrue (!same (stall true 4000) (stall false 4000)) "not the same"
+  result "early responses of the same method" do
+    assertTrue (same (early "textDocument/hover") (early "textDocument/hover")) "the same"
+  result "early responses of other methods" do
+    assertTrue (!same (early "textDocument/hover") (early "$/lean/plainGoal")) "not the same"
+
+/--
+Tests that the processing ranges in a stall failure's report are those of the last progress report
+of the state's version before each sample's time, and that there are no samples before the first
+report.
+-/
+@[test]
+def stallProgressSamples : Test := do
+  let range (line : Nat) : Lsp.Range := ⟨⟨line, 0⟩, ⟨line + 1, 0⟩⟩
+  let ms (n : Nat) : Nat := n * 1000000
+  let timeline : Array ProgressReport := #[
+    { time := ms 100, version := some 2, ranges := #[range 9] },
+    { time := ms 300, version := some 3, ranges := #[range 4] },
+    { time := ms 600, version := some 3, ranges := #[range 7] },
+    { time := ms 2400, version := some 3, ranges := #[] }]
+  let samples := progressSamples timeline 3 0 2500
+  -- The first report of version 3 arrives at 300 ms, after the first sample's time.
+  assertBEq [500, 750, 1000, 1250, 1500, 1750, 2000, 2250, 2500] (samples.toList.map (·.ms))
+  assertBEq [[4], [7], [7]] ((samples.toList.take 3).map (·.ranges.toList.map (·.start.line)))
+  assertBEq [] ((samples.back?.map (·.ranges.toList)).getD [range 0])
+
+/--
+Tests that a cold elaboration's rest starts with a report that has a processing range from the
+edited line on, and that it is unknown when the processing ends before such a report or before the
+cold server's suspension ends. The suspended time within the rest doesn't count.
+-/
+@[test]
+def stallColdRest : Test := do
+  let range (line : Nat) : Lsp.Range := ⟨⟨line, 0⟩, ⟨line + 1, 0⟩⟩
+  let ms (n : Nat) : Nat := n * 1000000
+  let report (t : Nat) (lines : List Nat) : ProgressReport :=
+    { time := ms t, version := some 3, ranges := lines.toArray.map range }
+  -- Line 2 belongs to an earlier block's proof, and lines 5 and 8 are at or after the edited line 5.
+  let timeline := #[report 100 [2, 3], report 200 [2], report 300 [2, 5], report 400 [8],
+    report 1000 []]
+  result "the rest starts with the first report from the edited line on" do
+    assertBEq (some 700) (coldRestMs? timeline 3 5 none)
+  result "the suspension within the rest doesn't count" do
+    assertBEq (some 500) (coldRestMs? timeline 3 5 (some (ms 250, ms 500)))
+  result "the done report doesn't start a rest" do
+    assertBEq none (coldRestMs? #[report 100 [2], report 1000 []] 3 5 none)
+  result "processing that ends before the suspension ends has no rest" do
+    assertBEq none (coldRestMs? timeline 3 5 (some (ms 350, ms 1000)))
+
+/--
+Tests that the fuzzer's servers run with every option of the servers whose reuse is measured except
+{option}`trace.Elab.reuse`, so that the reuse oracle reads the same trace records, and with the
+option of the value digests.
+-/
+@[test]
+def serverOptionsIncludeReuseTraceOptions : Test := do
+  for option in reuseTraceOptions do
+    if option == "-Dtrace.Elab.reuse=true" then
+      assertTrue (!serverOptions.contains option) s!"{option} is left out"
+    else
+      assertTrue (serverOptions.contains option) s!"{option} is among the fuzzer's servers' options"
+  assertTrue (serverOptions.contains "-Dverso.valueDigest=true") "the value digests are on"
+
+/--
+Tests that the line from which a cold elaboration's rest is measured is the line after the
+document's header when no top-level block starts before the edit, so that the rest doesn't include
+the imports. An edit in the header gives line 0.
+-/
+@[test]
+def stallLineAfterHeader : Test := do
+  let header := "-- Roots\nimport Verso\n"
+  let text := header ++ "\n#doc (.none) \"T\" =>\n\nOne.\n"
+  let headerEnd ← findHeaderEnd text
+  let line (before : String) : Nat := blockLine text headerEnd #[] before.rawEndPos
+  result "an edit at the first block's start" do
+    assertBEq 2 (line (header ++ "\n#doc (.none) \"T\" =>\n\n"))
+  result "an edit in the document's title" do
+    assertBEq 2 (line (header ++ "\n#doc (.none) \""))
+  result "an edit in the header" do
+    assertBEq 0 (line "-- Roots\nimport Ver")
+
+/--
+Tests that the stall oracle's rule allows the re-elaborating server the factor of the cold
+elaboration's rest plus the floor, and no more.
+-/
+@[test]
+def stallRule : Test := do
+  let allowed (rest : Nat) : Nat := (stallFactorPercent * rest + stallFloorMs * 100) / 100
+  for rest in [0, 40, 1000, 20000] do
+    assertTrue (!isStall (allowed rest) rest) s!"{allowed rest} ms after a rest of {rest} ms"
+    assertTrue (isStall (allowed rest + 1) rest) s!"{allowed rest + 1} ms after a rest of {rest} ms"
+
+/--
+Tests that a response sent right after an edit sequence agrees with the settled one when it equals
+it or is an error for a modified content or a cancelled request, and for semantic tokens when its
+data is a prefix of the settled data.
+-/
+@[test]
+def earlyResponsesAgree : Test := do
+  let hover (text : String) : Json := Json.mkObj [("contents", text)]
+  let error (code : Int) : Json := Json.mkObj [("error", Json.mkObj [("code", code)])]
+  let tokens (data : List Nat) : Json := Json.mkObj [("data", toJson data)]
+  let obs (h t : Json) : Observation :=
+    { diagnostics := #[], symbols := .arr #[], folding := .arr #[], hovers := #[(⟨1, 2⟩, h)],
+      tokens := t }
+  let settled := obs (hover "oak") (tokens [0, 1, 4, 2, 0, 1, 3, 4, 1, 0])
+  let methods (early : Observation) := (early.earlyDisagreements settled).toList.map (·.1)
+  result "equal responses" do assertBEq [] (methods settled)
+  result "a modified content and a cancelled request" do
+    assertBEq [] (methods (obs (error (-32801)) (error (-32800))))
+  result "the tokens of a prefix" do
+    assertBEq [] (methods (obs (hover "oak") (tokens [0, 1, 4, 2, 0])))
+  result "another error" do
+    assertBEq ["textDocument/hover"] (methods (obs (error (-32603)) settled.tokens))
+  result "another hover and tokens that aren't a prefix" do
+    assertBEq ["textDocument/hover", "textDocument/semanticTokens/full"]
+      (methods (obs (hover "elm") (tokens [0, 2])))
+
+/--
+Tests that an early highlight at a link or footnote agrees with the settled one when its highlights
+are among the settled ones, and that an early go to definition there agrees when it is empty or
+equal to the settled one.
+-/
+@[test]
+def earlyResponsesAtUses : Test := do
+  let highlight (line : Nat) : Json := Json.mkObj [("range", Json.mkObj [("line", line)])]
+  let error : Json := Json.mkObj [("error", Json.mkObj [("code", (-32603 : Int))])]
+  let obs (d h : Json) : Observation :=
+    { diagnostics := #[], symbols := .arr #[], folding := .arr #[], hovers := #[],
+      uses := #[{ position := ⟨3, 4⟩, definition := d, highlight := h }] }
+  let settled := obs (.arr #[highlight 9]) (.arr #[highlight 3, highlight 7])
+  let methods (early : Observation) := (early.earlyDisagreements settled).toList.map (·.1)
+  result "highlights of the finished blocks" do
+    assertBEq [] (methods (obs (.arr #[]) (.arr #[highlight 3])))
+  result "no definition yet" do assertBEq [] (methods (obs .null .null))
+  result "another definition" do
+    assertBEq ["textDocument/definition"] (methods (obs (.arr #[highlight 1]) .null))
+  result "a highlight that the settled response lacks" do
+    assertBEq ["textDocument/documentHighlight"]
+      (methods (obs (.arr #[]) (.arr #[highlight 3, highlight 5])))
+  result "an error" do
+    assertBEq ["textDocument/definition"] (methods (obs error (.arr #[])))
+
+/--
+Tests that the summary and the report of a crash say whether the file worker exited before the
+server reported the document's header as processed.
+-/
+@[test]
+def crashBeforeHeaderReported : Test := do
+  let crash (headerProcessed : Bool) : Failure := .crash 1 "waiting for diagnostics failed"
+    (some { role := .cold, headerProcessed, exit := "exited with code 1" })
+  result "the summary" do
+    let (before, after) := ((crash false).summary, (crash true).summary)
+    assertTrue (before.contains "before" && !after.contains "before") before
+  result "the report" do
+    let (before, after) := ((crash false).describe, (crash true).describe)
+    assertTrue (before.contains "before" && !after.contains "before") before
+
+/--
+Tests that only an error response with one of the two codes for an exited worker and a
+{lit}`$/lean/fileProgress` notification with a fatal error report a file worker's exit.
+-/
+@[test]
+def workerExitOfMessage : Test := do
+  let progress (kind : LeanFileProgressKind) : JsonRpc.Message :=
+    (⟨"$/lean/fileProgress", {
+      textDocument := { uri := "file:///forest.lean", version? := some 1 }
+      processing := #[{ range := ⟨⟨0, 0⟩, ⟨0, 0⟩⟩, kind }] }⟩
+      : JsonRpc.Notification LeanFileProgressParams)
+  let error (code : JsonRpc.ErrorCode) : JsonRpc.Message :=
+    ({ id := .num 7, code, message := "Server process for file:///forest.lean crashed" }
+      : JsonRpc.ResponseError Unit)
+  result "an exit with code 1" do
+    assertTrue (WorkerExit.ofMessage? (error .workerExited) matches some .code1) "code 1"
+  result "an exit with another code" do
+    assertTrue (WorkerExit.ofMessage? (error .workerCrashed) matches some .otherCode) "other code"
+  result "a fatal error" do
+    assertTrue (WorkerExit.ofMessage? (progress .fatalError) matches some .fatalError) "fatal error"
+  result "progress" do
+    assertTrue (WorkerExit.ofMessage? (progress .processing) matches none) "no exit"
+  result "another error" do
+    assertTrue (WorkerExit.ofMessage? (error .contentModified) matches none) "no exit"
+
+/--
+Tests that a {lit}`$/lean/fileProgress` notification shows the document's header as processed when
+it has processing ranges and none of them starts before the header's end.
+-/
+@[test]
+def headerProcessedByProgress : Test := do
+  let text := forestHeader ++ forestText
+  let fileMap := FileMap.ofString text
+  let firstCommand := fileMap.utf8PosToLspPos "import VersoManual\n\n".rawEndPos
+  let docEnd := fileMap.utf8PosToLspPos text.rawEndPos
+  let headerEnd ← findHeaderEnd text
+  let processedBy (headerEnd : Lsp.Position) (ranges : Array Lsp.Range) : Bool :=
+    headerProcessedBy headerEnd {
+      textDocument := { uri := "file:///forest.lean" }
+      processing := ranges.map fun range => { range, kind := .processing } }
+  result "a range from the document's start" do
+    assertTrue (!processedBy headerEnd #[⟨⟨0, 0⟩, docEnd⟩]) "not processed"
+  result "a range from the first command" do
+    assertTrue (processedBy headerEnd #[⟨firstCommand, docEnd⟩]) "processed"
+  result "done" do
+    assertTrue (!processedBy headerEnd #[]) "not processed"
+  result "a document without imports" do
+    assertTrue (processedBy (← findHeaderEnd forestText) #[⟨⟨0, 0⟩, docEnd⟩]) "processed"
+
+/--
+Tests that the document's header counts as processed after the response to the wait for
+diagnostics, or after a {lit}`$/lean/fileProgress` notification about the current version that
+shows it, but not after one about an earlier version. The messages that the server sends when
+{lit}`lake setup-file` fails don't show it. Opening a document makes it count as not processed
+again.
+-/
+@[test]
+def headerProcessedByMessages : Test := do
+  let text := forestHeader ++ forestText
+  let fileMap := FileMap.ofString text
+  let firstCommand := fileMap.utf8PosToLspPos "import VersoManual\n\n".rawEndPos
+  let docEnd := fileMap.utf8PosToLspPos text.rawEndPos
+  let uri := "file:///forest.lean"
+  let id : JsonRpc.RequestID := .num 3
+  let progress (version : Nat) (processing : Array LeanFileProgressProcessingInfo) :
+      JsonRpc.Message :=
+    (⟨"$/lean/fileProgress", { textDocument := { uri, version? := some version }, processing }⟩
+      : JsonRpc.Notification LeanFileProgressParams)
+  let afterHeader (version : Nat) : JsonRpc.Message :=
+    progress version #[{ range := ⟨firstCommand, docEnd⟩, kind := .processing }]
+  let seen ← Seen.new
+  result "progress of an earlier version" do
+    seen.opened text 2
+    seen.record (afterHeader 1)
+    assertTrue (!(← seen.headerProcessed.get)) "not processed"
+  result "progress of the current version" do
+    seen.opened text 2
+    seen.record (afterHeader 2)
+    assertTrue (← seen.headerProcessed.get) "processed"
+  result "progress after an LSP edit" do
+    seen.opened text 1
+    seen.changed { range := ⟨⟨5, 0⟩, ⟨5, 0⟩⟩, newText := "Moss" } (text ++ "Moss")
+    seen.record (afterHeader 2)
+    assertTrue (← seen.headerProcessed.get) "processed"
+  -- The worker reports the header's error, the end of processing and a fatal error.
+  result "lake setup-file fails" do
+    seen.opened text 2
+    seen.record (progress 2 #[])
+    seen.record (progress 2 #[{ range := ⟨⟨0, 0⟩, ⟨0, 0⟩⟩, kind := .fatalError }])
+    assertTrue (!(← seen.headerProcessed.get)) "not processed"
+  result "the response" do
+    seen.opened text 2
+    assertTrue (← seen.waitEnds id (.response id .null)) "the wait ends"
+    assertTrue (← seen.headerProcessed.get) "processed"
+  result "opening a document" do
+    seen.headerProcessed.set true
+    seen.opened text 2
+    assertTrue (!(← seen.headerProcessed.get)) "not processed"
+
+/--
+Tests that an LSP edit at the start of the header, inside it or at its end makes the header count as
+not processed and records the header's new end, and that an edit after the header doesn't.
+-/
+@[test]
+def headerFollowsEdits : Test := do
+  let text := forestHeader ++ forestText
+  let docEnd := (FileMap.ofString text).utf8PosToLspPos text.rawEndPos
+  -- The header is `import VersoManual`.
+  let headerEnd : Lsp.Position := ⟨0, "import VersoManual".length⟩
+  let seen ← Seen.new
+  result "an edit after the header" do
+    seen.opened text 1
+    seen.headerProcessed.set true
+    let added := "Moss grows on the north side.\n"
+    seen.changed { range := ⟨docEnd, docEnd⟩, newText := added } (text ++ added)
+    assertTrue (← seen.headerProcessed.get) "processed"
+  let changesHeader (edit : Lsp.TextEdit) (edited : String) (newEnd : Lsp.Position) :
+      TestM Unit := do
+    seen.opened text 1
+    assertBEq headerEnd (← seen.headerEnd.get)
+    seen.headerProcessed.set true
+    seen.changed edit edited
+    assertTrue (!(← seen.headerProcessed.get)) "not processed"
+    assertBEq newEnd (← seen.headerEnd.get)
+  result "an edit at the header's start" do
+    let added := "import Verso\n"
+    changesHeader { range := ⟨⟨0, 0⟩, ⟨0, 0⟩⟩, newText := added } (added ++ text)
+      (← findHeaderEnd (added ++ text))
+  result "an edit inside the header that keeps its end" do
+    let edited := text.replace "VersoManual" "VersoForest"
+    let range : Lsp.Range := ⟨⟨0, "import ".length⟩, headerEnd⟩
+    changesHeader { range, newText := "VersoForest" } edited headerEnd
+  result "an edit at the header's end that extends it" do
+    let edited := text.replace "VersoManual" "VersoManual.Basic"
+    changesHeader { range := ⟨headerEnd, headerEnd⟩, newText := ".Basic" } edited
+      { headerEnd with character := "import VersoManual.Basic".length }
+
+/--
+Tests that the semantic oracle ignores the times at which blocks were elaborated, but not a change
+in a block's text.
+-/
+@[test]
+def observedTraces : Test := do
+  let blocks ← outline threeParagraphs
+  let at10 := comparableDiagnostics (blocks.map (blockTrace · "10:00"))
+  let at11 := comparableDiagnostics (blocks.map (blockTrace · "11:00"))
+  assertTrue (at10 == at11) "the times are left out"
+  let changed ← outline "First paragraph.\n\nSecond paragraph.\n\nThird sentence.\n"
+  assertTrue (at10 != comparableDiagnostics (changed.map (blockTrace · "10:00"))) "digests differ"
+
+/--
+Tests that the text of a goal in a diagnostic changes with a hypothesis's name, type or value, the
+case name or the target, and stays the same when only the IDs of a session change.
+-/
+@[test]
+def goalsRendered : Test := do
+  let hyp (names : Array String) (type : String) (val? : Option String := none) (fvar := `x) :
+      Hyp :=
+    { names, type := .text type, fvarIds := #[⟨fvar⟩], val? := val?.map .text,
+      isInserted? := none, isRemoved? := none }
+  let goal (hyps : Array Hyp) (target : String) (userName? : Option String := none)
+      (ref : USize := 0) (mvar := `m) : InteractiveGoal :=
+    { hyps, type := .text target, ctx := ⟨ref⟩, userName?, goalPrefix := "⊢ ", mvarId := ⟨mvar⟩ }
+  let trees := hyp #["oak", "elm"] "Tree"
+  let base := goal #[trees, hyp #["h"] "oak = elm"] "oak.height = elm.height"
+  let text := goalText base
+  assertTrue (text.contains "oak elm : Tree" && text.contains "⊢ oak.height = elm.height") text
+  let others := [
+    ("a hypothesis's name", goal #[trees, hyp #["h'"] "oak = elm"] "oak.height = elm.height"),
+    ("a hypothesis's type", goal #[trees, hyp #["h"] "elm = oak"] "oak.height = elm.height"),
+    ("a hypothesis's value",
+      goal #[trees, hyp #["h"] "oak = elm" (some "rfl")] "oak.height = elm.height"),
+    ("the case name", goal #[trees, hyp #["h"] "oak = elm"] "oak.height = elm.height" "roots"),
+    ("the target", goal #[trees, hyp #["h"] "oak = elm"] "oak.age = elm.age")]
+  for (name, other) in others do
+    result name do assertTrue (goalText other != text) (goalText other)
+  result "the IDs of a session" do
+    let other := goal #[hyp #["oak", "elm"] "Tree" (fvar := `y), hyp #["h"] "oak = elm" (fvar := `z)]
+      "oak.height = elm.height" (ref := 7) (mvar := `n)
+    assertBEq text (goalText other)
+
+/--
+Tests that the positions at which hovers are compared are determined by the seed, and that each is
+at the start of a word.
+-/
+@[test]
+def hoverSample : Test := do
+  let text := "Lorem ipsum dolor\nsit amet,\n\n  consectetur adipiscing elit\n"
+  let ps := hoverPositions text 3 20
+  assertBEq ps (hoverPositions text 3 20)
+  assertTrue (ps.size > 1) "several positions"
+  let fileMap := FileMap.ofString text
+  for p in ps do
+    let pos := fileMap.lspPosToUtf8Pos p
+    assertTrue (pos.get text != ' ') s!"{p.line}:{p.character} is in a word"
+    let before := fileMap.lspPosToUtf8Pos ⟨p.line, p.character - 1⟩
+    assertTrue (p.character == 0 || before.get text == ' ') s!"{p.line}:{p.character} starts a word"
+  assertBEq #[] (hoverPositions "" 3 20)

@@ -4,16 +4,16 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Author: David Thrane Christiansen
 -/
 module
-public import Lean.Util.Diff
 public import Lean.Data.Lsp.Basic
 public import Lean.Data.Lsp.Utf16
 public import Lean.Server.Utils
+import VersoUtil.Diff
 
 set_option doc.verso true
 
 /-!
 Replacements of ranges of a text with new text, the replacements that turn one text into another,
-and their conversion to LSP edits. The texts are compared with {name}`Lean.Diff.diff`, first by
+and their conversion to LSP edits. The texts are compared with {name}`Verso.Diff.diff`, first by
 lines and then by characters within the changed lines.
 -/
 
@@ -44,26 +44,12 @@ public def Replacement.apply? (r : Replacement) (s : String) : Option String :=
       s.extract (s.pos r.stop h.2.1) s.endPos)
   else none
 
-/-- Replacements apply exactly when their positions are valid and in order. -/
-public theorem Replacement.apply?_eq_some_iff {r : Replacement} {s t : String} :
-    r.apply? s = some t ↔ ∃ (hstart : r.start.IsValid s) (hstop : r.stop.IsValid s),
-      r.start ≤ r.stop ∧ t = s.extract s.startPos (s.pos r.start hstart) ++ r.text ++
-        s.extract (s.pos r.stop hstop) s.endPos := by
-  rw [apply?]
-  split <;> grind
-
 /--
 Applies replacements in order, each to the text that the ones before it give. The result is
 {name}`none` when one of them doesn't apply.
 -/
 public def applyAll? (text : String) (reps : List Replacement) : Option String :=
   reps.foldlM (fun text r => r.apply? text) text
-
-/-- Applying replacements applies the first one and then the rest to the text that it gives. -/
-public theorem applyAll?_cons {text : String} {r : Replacement} {rs : List Replacement} :
-    applyAll? text (r :: rs) = (r.apply? text).bind (applyAll? · rs) := by
-  simp only [applyAll?, List.foldlM_cons]
-  rfl
 
 /--
 The text that a sequence of replacements gives, starting from {name}`text`, and their LSP edits. The
@@ -100,7 +86,7 @@ The character-level replacements that turn {name}`old` into {name}`new`, with of
 {name}`base`.
 -/
 def charDiff (base : String.Pos.Raw) (old new : String) : Array Replacement := Id.run do
-  let d := Diff.diff (old.foldl Array.push #[]) (new.foldl Array.push #[])
+  let d := Verso.Diff.diff (old.foldl Array.push #[]) (new.foldl Array.push #[])
   let mut out : Array Replacement := #[]
   let mut pos := base
   let mut cur : Option Replacement := none
@@ -127,7 +113,7 @@ by fewer than four unchanged characters are merged.
 -/
 public def textDiff (old new : String) : Array Replacement := Id.run do
   -- The lines of both texts, each with its line terminator
-  let d := Diff.diff (old.splitInclusive '\n').toArray (new.splitInclusive '\n').toArray
+  let d := Verso.Diff.diff (old.splitInclusive '\n').toArray (new.splitInclusive '\n').toArray
   let mut out : Array Replacement := #[]
   let mut pos : String.Pos.Raw := 0
   let mut hunk : Option (String.Pos.Raw × String × String) := none

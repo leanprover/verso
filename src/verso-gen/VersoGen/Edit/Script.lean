@@ -35,7 +35,7 @@ public def profile? (name : String) : Option GenreProfile := profiles.find? (·.
 /--
 A surface document edit in an edit script, with how its textual difference becomes LSP edits.
 -/
-public structure ScriptEdit where
+public structure ScriptEdit (ι : Type) where
   /--
   The number of nodes that the traversal moves forward in document order, one
   {name}`Zipper.next?` at a time, to reach the node where the edit is made. The traversal starts at
@@ -43,7 +43,7 @@ public structure ScriptEdit where
   moves that many nodes forward and then makes the edit.
   -/
   steps : Nat
-  edit : Edit
+  edit : Edit ι
   split : SplitStrategy
   /-- The seed of the splitting strategy's random choices. -/
   splitSeed : Nat
@@ -63,18 +63,23 @@ public inductive Provenance where
   | generated (params : Params) (seed edits : Nat)
   /-- Written as edits at paths. -/
   | byPath
+  /-- Shrunk from a failing fuzz run of an edit script with provenance {name}`original`. -/
+  | shrunk (original : Provenance)
 deriving ToJson, FromJson, Repr, Inhabited
 
-/-- A base surface document with edits to replay on it. -/
-public structure EditScript where
+/--
+A base surface document with edits to replay on it. Saved and generated edit scripts have node
+IDs.
+-/
+public structure EditScript (ι : Type) where
   /-- The name of the genre profile. -/
   profile : String
   provenance : Provenance
-  base : Part
-  edits : Array ScriptEdit
+  base : Part ι
+  edits : Array (ScriptEdit ι)
 deriving ToJson, FromJson, Repr, Inhabited
 
-public def EditScript.recorded (s : EditScript) : List RecordedEdit :=
+public def EditScript.recorded (s : EditScript ι) : List (RecordedEdit ι) :=
   s.edits.toList.map fun e => ⟨e.steps, e.edit⟩
 
 /--
@@ -97,8 +102,8 @@ public def Replayed.texts (r : Replayed) : Array String := #[r.base] ++ r.afterE
 The surface document after each edit of an edit script. The surface document after {lit}`k` edits is
 {name}`replayDoc` of the first {lit}`k` recorded edits.
 -/
-def EditScript.editedDocs (s : EditScript) : Except String (Array Part) := do
-  let mut z : Zipper := .start s.base
+public def EditScript.editedDocs [Repr ι] (s : EditScript ι) : Except String (Array (Part ι)) := do
+  let mut z : Zipper ι := .start s.base
   let mut out := #[]
   for e in s.edits, k in 0...s.edits.size do
     let some z' := z.nextN e.steps >>= e.edit.apply
@@ -107,8 +112,15 @@ def EditScript.editedDocs (s : EditScript) : Except String (Array Part) := do
     out := out.push z.root
   return out
 
+/--
+The surface documents of an edit script: the base surface document, then the surface document after
+each edit.
+-/
+public def EditScript.surfaceDocs [Repr ι] (s : EditScript ι) : Except String (Array (Part ι)) :=
+  return #[s.base] ++ (← s.editedDocs)
+
 /-- Replays an edit script, giving its concretized texts and its LSP edit sequences. -/
-public def EditScript.replay (s : EditScript) : Except String Replayed := do
+public def EditScript.replay [Repr ι] (s : EditScript ι) : Except String Replayed := do
   let some p := profile? s.profile
     | throw s!"unknown genre profile '{s.profile}'"
   let base := concretizeDocument p s.base
@@ -117,20 +129,48 @@ public def EditScript.replay (s : EditScript) : Except String Replayed := do
   let editsWithTexts := s.edits.zip (beforeEdits.zip afterEdits)
   let sequences ← editsWithTexts.zipIdx.mapM fun ((e, before, after), k) => do
     let diff := textDiff before after
-    let reps := runWithSeed (splitReplacements e.split diff) e.splitSeed
+    let reps := runWithSeed (splitReplacements e.split before diff) e.splitSeed
     let reps := match e.permuteSeed? with
       | some seed => permute (runWithSeed (swapsToRandomOrder reps.size) seed) reps
       | none => reps
-    let some (fin, edits) := toLspEdits? before reps
-      | throw s!"the replacements of edit {k} don't apply to the text before it"
-    unless fin == after do
-      throw s!"the replacements of edit {k} don't give the text after it"
+    -- Unreachable: the replacements apply and give the text after the edit
+    -- (ScriptEdit.exists_toLspEdits?_eq_some).
+    let some (_, edits) := toLspEdits? before reps
+      | panic! s!"the replacements of edit {k} don't apply to the text before it"
     return edits
   return { base, afterEdits, sequences }
 
 /-- Chooses a seed for the random choices of a splitting strategy or a reordering. -/
 def chooseSeed : Plausible.Gen Nat :=
   return (← Plausible.Gen.choose Nat 0 (2 ^ 30) (Nat.zero_le _)).val
+
+/--
+For each pass of an edit script's generation, the number of node visits after which it ran out of
+fuel, if it did.
+-/
+public structure OutOfFuel where
+  /-- The construction of the base surface document. -/
+  construction? : Option Nat
+  /-- The edit pass. -/
+  edits? : Option Nat
+deriving Inhabited
+
+/--
+Warnings about the passes that ran out of fuel while the edit script of {name}`seed` was generated.
+-/
+public def OutOfFuel.warnings (o : OutOfFuel) (seed : Nat) : Array String :=
+  (o.construction?.map fun visits =>
+    s!"the construction of the base surface document of seed {seed} reached its limit of \
+      {visits} node visits before the end of the document").toArray ++
+  (o.edits?.map fun visits =>
+    s!"the edit pass of seed {seed} reached its limit of {visits} node visits before the end of \
+      the document").toArray
+
+/-- A generated edit script, with the passes of its generation that ran out of fuel. -/
+public structure GeneratedScript where
+  script : EditScript NodeId
+  outOfFuel : OutOfFuel
+deriving Inhabited
 
 /--
 Generates an edit script: a document of the genre profile and edits of it, each with a random
@@ -143,28 +183,40 @@ chosen after everything else, so the chance doesn't change the base document, th
 splitting strategies.
 -/
 public def generateScript (p : GenreProfile) (params : Params) (seed wanted : Nat)
-    (strategies : List SplitStrategy := [.wholeHunks, .typing, .garbage]) : EditScript :=
+    (strategies : List SplitStrategy := [.wholeHunks, .typing, .garbage, .typo]) :
+    GeneratedScript :=
   LoremGen.runWithSeed (seed := seed) do
-    let base ← genDocument p params
-    let (_, recorded) ← generateEdits p params wanted base
+    let (doc, construction?) ← genDocument p params
+    let base ← LoremGen.withIds doc.assignIds
+    let (_, recorded, edits?) ← generateEdits p params wanted base
     -- The edits with their splitting strategies, before their reordering seeds are chosen
-    let mut splitEdits : Array ScriptEdit := #[]
+    let mut splitEdits : Array (ScriptEdit NodeId) := #[]
     for r in recorded do
       splitEdits := splitEdits.push {
         steps := r.steps, edit := r.edit,
         split := ← Plausible.Gen.oneOfWithDefault (pure .wholeHunks) (strategies.map pure),
         splitSeed := ← chooseSeed
       }
-    let mut edits : Array ScriptEdit := #[]
+    let mut edits : Array (ScriptEdit NodeId) := #[]
     for e in splitEdits do
       let permuteSeed? ← if ← chance params.reorderChance then some <$> chooseSeed else pure none
       edits := edits.push { e with permuteSeed? }
     let provenance := .generated params seed wanted
-    return { profile := p.name, provenance, base, edits }
+    let outOfFuel := { construction? := construction?, edits? := edits? }
+    return { script := { profile := p.name, provenance, base, edits }, outOfFuel }
 
-/-- Makes an edit script from edits at paths, each with a splitting strategy. -/
-public def pathScript (p : GenreProfile) (base : Part) (edits : List (PathEdit × SplitStrategy)) :
-    Except String EditScript := do
+/--
+Makes an edit script from edits at paths, each with a splitting strategy.
+
+Node IDs are assigned to the base surface document first, and then to each edit in order.
+-/
+public def pathScript (p : GenreProfile) (base : Unidentified.Part)
+    (edits : List (Unidentified.PathEdit × SplitStrategy)) : Except String (EditScript NodeId) := do
+  let (base, edits) := Id.run <| StateT.run' (s := 0) do
+    let base ← base.assignIds
+    let edits ← edits.mapM fun (e, split) =>
+      return ((⟨e.path, ← e.edit.assignIds⟩ : PathEdit _), split)
+    return (base, edits)
   let recorded ← recordAtPath p base (edits.map (·.1))
   let edits := (recorded.zip edits).toArray.zipIdx.map fun ((r, (_, split)), i) =>
     { steps := r.steps, edit := r.edit, split, splitSeed := i }
@@ -182,7 +234,7 @@ public structure EditSequences where
 deriving ToJson, FromJson, Inhabited
 
 /-- The name of an edit's kind. -/
-def Edit.kindName : Edit → String
+def Edit.kindName [ToJson ι] : Edit ι → String
   | .part e => constructorName (toJson e)
   | .inlines e => constructorName (toJson e)
   | .directive _ => "changeDirective"
@@ -207,7 +259,7 @@ where
     | _ => "edit"
 
 /-- The edit sequences of an edit script, labeled with each edit's kind and splitting strategy. -/
-public def EditScript.sequences (s : EditScript) : Except String EditSequences := do
+public def EditScript.sequences (s : EditScript NodeId) : Except String EditSequences := do
   let r ← s.replay
   let labels := s.edits.map fun e =>
     let split := match toJson e.split with
@@ -227,16 +279,29 @@ public def EditSequences.checkLabels (seqs : EditSequences) (file : System.FileP
       ({seqs.labels.size}) differ"
 
 /--
+Reads a value from a JSON file with {name}`decode`.
+
+Its errors read {lit}`Failed to deserialize <what> from <file>: <message>`.
+-/
+public def loadJson (what : String) (file : System.FilePath) (decode : Json → Except String α) :
+    IO α := do
+  let failure (message : String) : IO.Error :=
+    .userError s!"Failed to deserialize {what} from {file}: {message}"
+  let text ← try IO.FS.readFile file catch e => throw (failure (toString e))
+  match Json.parse text >>= decode with
+  | .ok x => return x
+  | .error e => throw (failure e)
+
+/--
 Reads edit sequences from a JSON file that contains either an edit script or edit sequences. Edit
 sequences whose number differs from the number of their labels are an error.
 -/
 public def EditSequences.load (file : System.FilePath) : IO EditSequences := do
-  let json ← IO.ofExcept <| Json.parse (← IO.FS.readFile file)
-  if (json.getObjVal? "profile").isOk then
-    let script : EditScript ← IO.ofExcept <| fromJson? json
-    IO.ofExcept script.sequences
-  else
-    let seqs : EditSequences ← IO.ofExcept <| fromJson? json
+  let decode (json : Json) : Except String (EditScript NodeId ⊕ EditSequences) :=
+    if (json.getObjVal? "profile").isOk then .inl <$> fromJson? json else .inr <$> fromJson? json
+  match ← loadJson "edit sequences" file decode with
+  | .inl script => IO.ofExcept script.sequences
+  | .inr seqs =>
     IO.ofExcept <| seqs.checkLabels file
     return seqs
 
@@ -245,11 +310,11 @@ public def saveJson [ToJson α] (x : α) (file : System.FilePath) : IO Unit := d
   if let some dir := file.parent then IO.FS.createDirAll dir
   IO.FS.writeFile file ((toJson x).pretty ++ "\n")
 
-public def EditScript.load (file : System.FilePath) : IO EditScript := do
-  let json ← IO.ofExcept <| Json.parse (← IO.FS.readFile file)
-  IO.ofExcept <| fromJson? json
+public def EditScript.load (file : System.FilePath) : IO (EditScript NodeId) :=
+  loadJson "edit script" file fromJson?
 
-public def EditScript.save (s : EditScript) (file : System.FilePath) : IO Unit := saveJson s file
+public def EditScript.save (s : EditScript NodeId) (file : System.FilePath) : IO Unit :=
+  saveJson s file
 
 /-- The JSON files of a corpus directory, in the order of their names. -/
 public def corpusScripts (dir : System.FilePath) : IO (Array System.FilePath) := do

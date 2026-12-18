@@ -5,6 +5,9 @@ Author: David Thrane Christiansen
 -/
 module
 public import VersoGen.Doc.Basic
+public import VersoGen.Doc.Basic.Lemmas
 public import VersoGen.Doc.Zipper
+public import VersoGen.Doc.Zipper.Lemmas
 public import VersoGen.Doc.Concretize
 public import VersoGen.Doc.Shrink
+public import VersoGen.Doc.Shrink.Lemmas

@@ -47,11 +47,11 @@
  "edits":
  [{"steps": 1,
    "splitSeed": 36938341,
-   "split": "garbage",
+   "split": "typing",
    "edit": {"sibling": {"edit": {"reparent": {"index": 0}}}}},
   {"steps": 3,
    "splitSeed": 744461907,
-   "split": "garbage",
+   "split": "typo",
    "edit":
    {"sibling":
     {"edit":
@@ -61,15 +61,16 @@
         {"block":
          {"linkDef":
           {"url": "https://example.com/volutpat",
-           "label": "tincidunt-23071"}}}},
+           "label": "tincidunt-23071",
+           "id": 82}}}},
        "index": 1}}}}},
   {"steps": 7,
    "splitSeed": 897498823,
-   "split": "wholeHunks",
+   "split": "typing",
    "edit": {"sibling": {"edit": {"deparent": {"index": 0}}}}},
   {"steps": 9,
    "splitSeed": 283311561,
-   "split": "garbage",
+   "split": "typing",
    "edit":
    {"sibling":
     {"edit":
@@ -79,18 +80,27 @@
         {"block":
          {"ul":
           {"items":
-           [[{"code":
-              {"name": "lean",
-               "lines": ["example : 2 < 32 := by decide"],
-               "args": ""}}],
-            [{"para":
-              {"content":
-               [{"text":
-                 {"str":
-                  "Imperdiet porta donec quam leo hendrerit etiam suspendisse vestibulum."}},
-                {"text":
-                 {"str":
-                  "Ultricies massa luctus vestibulum habitant consequat hendrerit eleifend integer laoreet."}}]}}]]}}}},
+           [{"id": 84,
+             "blocks":
+             [{"code":
+               {"name": "lean",
+                "lines": [{"text": "example : 2 < 32 := by decide", "id": 86}],
+                "id": 85,
+                "args": ""}}]},
+            {"id": 87,
+             "blocks":
+             [{"para":
+               {"id": 88,
+                "content":
+                [{"text":
+                  {"str":
+                   "Imperdiet porta donec quam leo hendrerit etiam suspendisse vestibulum.",
+                   "id": 89}},
+                 {"text":
+                  {"str":
+                   "Ultricies massa luctus vestibulum habitant consequat hendrerit eleifend integer laoreet.",
+                   "id": 90}}]}}]}],
+           "id": 83}}}},
        "index": 1}}}}}],
  "base":
  {"title": "Lorem ipsum dolor sit",
@@ -98,146 +108,208 @@
   [{"title": "At",
     "subParts": [],
     "metadata": [["shortTitle", "\"Tellus maecenas\""]],
+    "id": 39,
     "blocks":
     [{"ol":
       {"items":
-       [[{"para":
-          {"content":
-           [{"text":
-             {"str":
-              "Pellentesque purus integer mi erat congue praesent aenean."}}]}}]]}},
+       [{"id": 41,
+         "blocks":
+         [{"para":
+           {"id": 42,
+            "content":
+            [{"text":
+              {"str":
+               "Pellentesque purus integer mi erat congue praesent aenean.",
+               "id": 43}}]}}]}],
+       "id": 40}},
      {"code":
       {"name": "lean",
        "lines":
-       ["example : 46 < 58 := by decide",
-        "",
-        "example : 50 < 81 := by decide",
-        "",
-        "def egestas_4b8d231d : Nat := 33"],
+       [{"text": "example : 46 < 58 := by decide", "id": 45},
+        {"text": "", "id": 46},
+        {"text": "example : 50 < 81 := by decide", "id": 47},
+        {"text": "", "id": 48},
+        {"text": "def egestas_4b8d231d : Nat := 33", "id": 49}],
+       "id": 44,
        "args": "-show"}},
      {"blockquote":
-      {"blocks":
+      {"id": 50,
+       "blocks":
        [{"para":
-         {"content":
-          [{"text": {"str": "Pellentesque leo suspendisse libero laoreet."}},
+         {"id": 51,
+          "content":
+          [{"text":
+            {"str": "Pellentesque leo suspendisse libero laoreet.", "id": 52}},
            {"text":
-            {"str":
-             "Vestibulum integer posuere nunc augue phasellus quisque."}}]}}]}},
+            {"str": "Vestibulum integer posuere nunc augue phasellus quisque.",
+             "id": 53}}]}}]}},
      {"ul":
       {"items":
-       [[{"directive":
-          {"name": "paragraph",
-           "blocks":
-           [{"para":
-             {"content":
-              [{"text":
-                {"str": "Tristique congue pretium ultricies urna leo."}},
-               {"text":
-                {"str":
-                 "Orci rutrum proin etiam lectus porttitor suscipit praesent convallis."}}]}},
-            {"para":
-             {"content":
-              [{"text":
-                {"str":
-                 "Proin sollicitudin feugiat maecenas accumsan consequat felis hendrerit."}},
-               {"text":
-                {"str":
-                 "Ante ac phasellus pellentesque arcu lectus erat vel nam nunc nibh."}}]}},
-            {"para":
-             {"content":
-              [{"text":
-                {"str":
-                 "Est maecenas tincidunt metus iaculis fringilla faucibus etiam porttitor."}},
-               {"text":
-                {"str":
-                 "Suspendisse bibendum imperdiet luctus at nibh scelerisque."}}]}},
-            {"para":
-             {"content":
-              [{"text":
-                {"str":
-                 "Nibh aenean neque ultrices fusce felis finibus quisque ullamcorper phasellus faucibus."}},
-               {"text":
-                {"str":
-                 "Eget maecenas lacus consequat placerat hendrerit."}}]}}],
-           "args": ""}}]]}},
+       [{"id": 55,
+         "blocks":
+         [{"directive":
+           {"name": "paragraph",
+            "id": 56,
+            "blocks":
+            [{"para":
+              {"id": 57,
+               "content":
+               [{"text":
+                 {"str": "Tristique congue pretium ultricies urna leo.",
+                  "id": 58}},
+                {"text":
+                 {"str":
+                  "Orci rutrum proin etiam lectus porttitor suscipit praesent convallis.",
+                  "id": 59}}]}},
+             {"para":
+              {"id": 60,
+               "content":
+               [{"text":
+                 {"str":
+                  "Proin sollicitudin feugiat maecenas accumsan consequat felis hendrerit.",
+                  "id": 61}},
+                {"text":
+                 {"str":
+                  "Ante ac phasellus pellentesque arcu lectus erat vel nam nunc nibh.",
+                  "id": 62}}]}},
+             {"para":
+              {"id": 63,
+               "content":
+               [{"text":
+                 {"str":
+                  "Est maecenas tincidunt metus iaculis fringilla faucibus etiam porttitor.",
+                  "id": 64}},
+                {"text":
+                 {"str":
+                  "Suspendisse bibendum imperdiet luctus at nibh scelerisque.",
+                  "id": 65}}]}},
+             {"para":
+              {"id": 66,
+               "content":
+               [{"text":
+                 {"str":
+                  "Nibh aenean neque ultrices fusce felis finibus quisque ullamcorper phasellus faucibus.",
+                  "id": 67}},
+                {"text":
+                 {"str": "Eget maecenas lacus consequat placerat hendrerit.",
+                  "id": 68}}]}}],
+            "args": ""}}]}],
+       "id": 54}},
      {"para":
-      {"content":
+      {"id": 69,
+       "content":
        [{"text":
          {"str":
-          "Eleifend eget quisque pulvinar congue blandit dictum enim accumsan purus."}}]}},
+          "Eleifend eget quisque pulvinar congue blandit dictum enim accumsan purus.",
+          "id": 70}}]}},
      {"para":
-      {"content":
-       [{"text": {"str": "Metus a vestibulum"}},
+      {"id": 71,
+       "content":
+       [{"text": {"str": "Metus a vestibulum", "id": 72}},
         {"role":
-         {"name": "name", "content": [{"code": {"str": "Nat"}}], "args": ""}},
-        {"text": {"str": "mauris"}},
-        {"text": {"str": "justo arcu massa ornare."}},
-        {"text": {"str": "Lacinia finibus eleifend ullamcorper ac."}}]}},
+         {"name": "name",
+          "id": 73,
+          "content": [{"code": {"str": "Nat", "id": 74}}],
+          "args": ""}},
+        {"text": {"str": "mauris", "id": 75}},
+        {"text": {"str": "justo arcu massa ornare.", "id": 76}},
+        {"text":
+         {"str": "Lacinia finibus eleifend ullamcorper ac.", "id": 77}}]}},
      {"para":
-      {"content": [{"text": {"str": "Laoreet sollicitudin at tristique."}}]}}]},
+      {"id": 78,
+       "content":
+       [{"text": {"str": "Laoreet sollicitudin at tristique.", "id": 79}}]}}]},
    {"title": "Proin lobortis bibendum praesent",
     "subParts": [],
     "metadata": [],
+    "id": 80,
     "blocks": []},
    {"title": "Sodales donec",
     "subParts": [],
     "metadata": [["draft", "false"], ["shortTitle", "\"Eget\""]],
+    "id": 81,
     "blocks": []}],
   "metadata": [["draft", "false"]],
+  "id": 0,
   "blocks":
   [{"ol":
     {"items":
-     [[{"code":
-        {"name": "lean",
-         "lines":
-         ["theorem amet_d86a26bf : 20 + 22 = 42 := by",
-          "  decide",
-          "",
-          "def consectetur_feeeb206 : Nat := 29",
-          "",
-          "example : 14 < 60 := by decide"],
-         "args": "-show"}}],
-      [{"code":
-        {"name": "lean",
-         "lines": ["def adipiscing_9e00ab84 : Nat := 18"],
-         "args": ""}},
-       {"ul":
-        {"items":
-         [[{"para":
-            {"content":
-             [{"text":
-               {"str": "Elit, sed do eiusmod tempor incididunt ut labore."}},
-              {"text": {"str": "Et"}},
-              {"role":
-               {"name": "draft",
-                "content": [{"text": {"str": "dolore magna"}}],
-                "args": ""}},
-              {"text": {"str": "aliqua. Ut."}},
-              {"text": {"str": "Ad minim veniam,"}},
-              {"link":
-               {"target": {"url": {"url": "https://example.com/ullamco"}},
-                "content":
-                [{"text": {"str": "quis nostrud exercitation."}}]}}]}}]]}}]]}},
+     [{"id": 2,
+       "blocks":
+       [{"code":
+         {"name": "lean",
+          "lines":
+          [{"text": "theorem amet_d86a26bf : 20 + 22 = 42 := by", "id": 4},
+           {"text": "  decide", "id": 5},
+           {"text": "", "id": 6},
+           {"text": "def consectetur_feeeb206 : Nat := 29", "id": 7},
+           {"text": "", "id": 8},
+           {"text": "example : 14 < 60 := by decide", "id": 9}],
+          "id": 3,
+          "args": "-show"}}]},
+      {"id": 10,
+       "blocks":
+       [{"code":
+         {"name": "lean",
+          "lines": [{"text": "def adipiscing_9e00ab84 : Nat := 18", "id": 12}],
+          "id": 11,
+          "args": ""}},
+        {"ul":
+         {"items":
+          [{"id": 14,
+            "blocks":
+            [{"para":
+              {"id": 15,
+               "content":
+               [{"text":
+                 {"str": "Elit, sed do eiusmod tempor incididunt ut labore.",
+                  "id": 16}},
+                {"text": {"str": "Et", "id": 17}},
+                {"role":
+                 {"name": "draft",
+                  "id": 18,
+                  "content": [{"text": {"str": "dolore magna", "id": 19}}],
+                  "args": ""}},
+                {"text": {"str": "aliqua. Ut.", "id": 20}},
+                {"text": {"str": "Ad minim veniam,", "id": 21}},
+                {"link":
+                 {"target": {"url": {"url": "https://example.com/ullamco"}},
+                  "id": 22,
+                  "content":
+                  [{"text":
+                    {"str": "quis nostrud exercitation.", "id": 23}}]}}]}}]}],
+          "id": 13}}]}],
+     "id": 1}},
    {"code":
-    {"name": "lean", "lines": ["example : 22 < 34 := by decide"], "args": ""}},
+    {"name": "lean",
+     "lines": [{"text": "example : 22 < 34 := by decide", "id": 25}],
+     "id": 24,
+     "args": ""}},
    {"para":
-    {"content":
-     [{"bold": {"content": [{"text": {"str": "Laboris"}}]}},
-      {"text": {"str": "nisi ut aliquip ex ea."}},
+    {"id": 26,
+     "content":
+     [{"bold": {"id": 27, "content": [{"text": {"str": "Laboris", "id": 28}}]}},
+      {"text": {"str": "nisi ut aliquip ex ea.", "id": 29}},
       {"role":
        {"name": "draft",
-        "content": [{"text": {"str": "Consequat. Duis aute"}}],
+        "id": 30,
+        "content": [{"text": {"str": "Consequat. Duis aute", "id": 31}}],
         "args": ""}},
-      {"text": {"str": "irure dolor."}}]}},
+      {"text": {"str": "irure dolor.", "id": 32}}]}},
    {"para":
-    {"content":
+    {"id": 33,
+     "content":
      [{"text":
        {"str":
-        "Reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla."}},
-      {"text": {"str": "Pariatur. Excepteur sint occaecat cupidatat non."}},
-      {"text": {"str": "Proident, sunt in culpa qui."}}]}},
+        "Reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla.",
+        "id": 34}},
+      {"text":
+       {"str": "Pariatur. Excepteur sint occaecat cupidatat non.", "id": 35}},
+      {"text": {"str": "Proident, sunt in culpa qui.", "id": 36}}]}},
    {"para":
-    {"content":
+    {"id": 37,
+     "content":
      [{"text":
        {"str":
-        "Officia deserunt mollit anim id est laborum. aliquam tincidunt imperdiet."}}]}}]}}
+        "Officia deserunt mollit anim id est laborum. aliquam tincidunt imperdiet.",
+        "id": 38}}]}}]}}
