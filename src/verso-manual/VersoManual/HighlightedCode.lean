@@ -55,8 +55,8 @@ public def highlightAssets : HtmlAssets where
   features := {.KaTeX}
   extraCss := { CSS.mk highlightingStyle }
   extraJs := { JS.mk highlightingJs }
-  extraJsFiles := { popperJs, tippyJs }
-  extraCssFiles := { tippyCss }
+  extraJsFiles := .ofArray #[popperJs, tippyJs]
+  extraCssFiles := .ofArray #[tippyCss]
   licenseInfo := { tippy.js, popper.js }
 
 public instance : CanHighlightCode BlockDescr where

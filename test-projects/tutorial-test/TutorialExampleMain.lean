@@ -85,13 +85,13 @@ def siteConfig (localhost : Host) (port : Option Port) : Config where
     -- An ordinary inline script added through `extraJs`.
     ({⟨"window.tutorialExtraJs = true;"⟩} : Std.HashSet JS).insertMany
       (port.map externalScriptLoader).toArray
-  extraJsFiles := {
+  extraJsFiles := .ofArray #[
     -- A script file added through `extraJsFiles`, which loads from the site's own origin.
     { filename := "tutorial-extra.js"
       contents := ⟨"window.tutorialExtraJsFile = true;\n"⟩
       sourceMap? := none }
-  }
-  extraDataFiles := {externalScript}
+  ]
+  extraDataFiles := .ofArray #[externalScript]
   contentSecurityPolicy :=
     { extraScriptSources := (port.map (externalScriptSource localhost)).toArray }
 

@@ -378,11 +378,12 @@ def traverse (text : Part Manual) (config : Config) : EmitM (Part Manual × Trav
     let endTime ← IO.monoMsNow
     if config.verbose then
       IO.println s!"  ... pass {i} completed in {endTime - startTime} ms"
-    if text' == text && state' == state then
-      return (text', state')
-    else
-      state := state'
-      text := text'
+    let done := text' == text && state' == state
+    state := state'
+    text := text'
+    if done then break
+  for message in state.toHtmlAssets.conflicts do
+    reportError message
   return (text, state)
 
 

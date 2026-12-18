@@ -26,6 +26,13 @@ public instance : BEq DataFile where
 public instance : Hashable DataFile where
   hash f := private mixHash f.filename.hash f.contents.hash
 
+/-- Orders files by filename, then by the size of their contents, and then by their bytes. -/
+public instance : Ord DataFile where
+  compare f g := private
+    compare f.filename g.filename
+      |>.then (compare f.contents.size g.contents.size)
+      |>.then (compare f.contents.data.toList g.contents.data.toList)
+
 open Std Format in
 public instance : Repr DataFile where
   reprPrec v _ := private

@@ -6,7 +6,9 @@ Author: David Thrane Christiansen
 
 module
 public import Lean.Data.Json.FromToJson
-public import Std.Data.HashMap
+public import Std.Data.TreeMap
+public import Std.Data.TreeSet
+public import VersoManual.Html.AssetProvenance
 public import VersoManual.Html.CssFile
 public import VersoManual.Html.DataFile
 public import VersoManual.Html.JsFile
@@ -16,55 +18,31 @@ set_option doc.verso true
 namespace Verso.Genre.Manual
 open Lean Std
 
-/--
-A type of named file used in HTML assets.
-
-When two asset files have the same filename, the page uses the greater one according to
-{name}`AssetFile.compareFiles`.
--/
+/-- A type of file that has a filename in the output. -/
 public class AssetFile (α : Type) where
   /-- The file's name in the output. -/
   filename : α → String
-  /--
-  Compares two files by the size of their contents, then by their contents in lexicographic order,
-  then by their other fields.
-  -/
-  compareFiles : α → α → Ordering
 
-public instance : AssetFile JsFile where
-  filename f := f.filename
-  compareFiles f g :=
-    compare f.contents.js.utf8ByteSize g.contents.js.utf8ByteSize
-      |>.then (compare f.contents.js g.contents.js)
-      |>.then (compare f g)
+public instance : AssetFile JsFile := ⟨(·.filename)⟩
 
-public instance : AssetFile CssFile where
-  filename f := f.filename
-  compareFiles f g :=
-    compare f.contents.css.utf8ByteSize g.contents.css.utf8ByteSize
-      |>.then (compare f.contents.css g.contents.css)
-      |>.then (compare f.filename g.filename)
+public instance : AssetFile CssFile := ⟨(·.filename)⟩
 
-public instance : AssetFile DataFile where
-  filename f := f.filename
-  compareFiles f g :=
-    compare f.contents.size g.contents.size
-      |>.then (compare f.contents g.contents)
-      |>.then (compare f.filename g.filename)
+public instance : AssetFile DataFile := ⟨(·.filename)⟩
 
 /--
-Files for a page, with at most one file for each filename.
+Files for a page, indexed by their filenames.
 
-Adding a file whose filename is already present keeps the greater of the two files, according to
-{name}`AssetFile.compareFiles`. Iteration order is unspecified.
+Each file is stored with it's _provenance_: the names of the declarations that added it. If multiple
+user extensions add assets with clashing filenames, they're all tracked along with their provenance
+to enable a good error message.
 -/
-public structure AssetFiles (α : Type) where
+public structure AssetFiles (α : Type) [Ord α] where
   private ofMap ::
-  private byName : HashMap String α
+  private byName : TreeMap String (TreeMap α (TreeSet String))
 
 namespace AssetFiles
 
-variable {α : Type}
+variable {α : Type} [Ord α]
 
 /-- The collection with no files. -/
 public def empty : AssetFiles α := ⟨{}⟩
@@ -75,96 +53,146 @@ public instance : Inhabited (AssetFiles α) := ⟨empty⟩
 
 variable [AssetFile α]
 
-/--
-Adds a file. If a file with the same filename is present, the greater of the two files according to
-{name}`AssetFile.compareFiles` is kept.
--/
-public def insert (files : AssetFiles α) (file : α) : AssetFiles α where
+/-- Adds a file with a set of declarations as its provenance. -/
+private def insertWith (files : AssetFiles α) (file : α) (provenance : TreeSet String) :
+    AssetFiles α where
   byName :=
-    files.byName.alter (AssetFile.filename file) fun
-      | some other => some (if AssetFile.compareFiles file other == .gt then file else other)
-      | none => some file
+    files.byName.alter (AssetFile.filename file) fun fs => some <|
+      (fs.getD {}).alter file fun ps => some ((ps.getD {}).insertMany provenance)
 
-public instance : Singleton α (AssetFiles α) := ⟨fun f => empty.insert f⟩
+/--
+Adds a file. Its provenance is the declaration that calls this function, unless one is provided.
+-/
+public def insert (files : AssetFiles α) (file : α)
+    (provenance : String := by exact asset_provenance%) : AssetFiles α :=
+  files.insertWith file {provenance}
 
-public instance : Insert α (AssetFiles α) := ⟨fun f fs => fs.insert f⟩
+/--
+Adds all elements of a collection of files. Their provenance is the declaration that calls this
+function, unless one is provided.
+-/
+public def insertMany {ρ : Type} [ForIn Id ρ α] (files : AssetFiles α) (more : ρ)
+    (provenance : String := by exact asset_provenance%) : AssetFiles α := Id.run do
+  let provenance : TreeSet String := {provenance}
+  let mut files := files
+  for f in more do
+    files := files.insertWith f provenance
+  return files
 
-/-- Adds all elements of a collection of files. -/
-public def insertMany {ρ : Type} [ForIn Id ρ α] (files : AssetFiles α) (more : ρ) : AssetFiles α :=
-  Id.run do
-    let mut files := files
-    for f in more do
-      files := files.insert f
-    return files
+/--
+The collection of the files in an array. Their provenance is the declaration that calls this
+function, unless one is provided.
+-/
+public def ofArray (files : Array α) (provenance : String := by exact asset_provenance%) :
+    AssetFiles α :=
+  empty.insertMany files provenance
 
-/-- The collection of the files in an array. -/
-public def ofArray (files : Array α) : AssetFiles α := empty.insertMany files
+/--
+The collection of the files in a list. Their provenance is the declaration that calls this function,
+unless one is provided.
+-/
+public def ofList (files : List α) (provenance : String := by exact asset_provenance%) :
+    AssetFiles α :=
+  empty.insertMany files provenance
 
-/-- The collection of the files in a list. -/
-public def ofList (files : List α) : AssetFiles α := empty.insertMany files
+/--
+The distinct files with each filename, each with its provenance.
+-/
+public def versions (files : AssetFiles α) : TreeMap String (TreeMap α (TreeSet String)) :=
+  files.byName
 
-/-- Combines two collections, keeping the greater file for each filename. -/
-public def union (files more : AssetFiles α) : AssetFiles α := files.insertMany more.byName.values
+/--
+Every distinct file in the collection with its provenance, including all files that conflict, in
+the order of their filenames and then of the files.
+-/
+public def entries (files : AssetFiles α) : Array (α × TreeSet String) :=
+  files.byName.foldl (init := #[]) fun acc _ fs => fs.foldl (init := acc) fun acc f ps => acc.push (f, ps)
+
+/-- Combines two collections, keeping the provenance of the files in both. -/
+public def union (files more : AssetFiles α) : AssetFiles α :=
+  more.byName.foldl (init := files) fun acc _ fs =>
+    fs.foldl (init := acc) fun acc f ps => acc.insertWith f ps
 
 public instance : Union (AssetFiles α) := ⟨union⟩
 
-end AssetFiles
+/--
+The filenames that have more than one distinct file, with those files and their provenance.
+-/
+public def conflicts (files : AssetFiles α) : TreeMap String (TreeMap α (TreeSet String)) :=
+  files.byName.filter fun _ fs => fs.size > 1
 
-namespace AssetFiles
+/--
+The files, one for each filename, in the order of their filenames. When files conflict, the first
+one in the files' order is included.
+-/
+public def toArray (files : AssetFiles α) : Array α :=
+  files.byName.foldl (init := #[]) fun acc _ fs =>
+    match fs.minKey? with
+    | some f => acc.push f
+    | none => acc
 
-variable {α : Type}
+/-- The files, one for each filename, in the order of their filenames. -/
+public def toList (files : AssetFiles α) : List α := files.toArray.toList
 
-/-- The file with the given filename, if any. -/
-public def get? (files : AssetFiles α) (filename : String) : Option α := files.byName[filename]?
+/--
+The file with the given filename, if any. When files conflict, it is the first one in the files'
+order.
+-/
+public def get? (files : AssetFiles α) (filename : String) : Option α :=
+  files.byName[filename]?.bind (·.minKey?)
 
-/-- The files, in an unspecified order. -/
-public def toArray (files : AssetFiles α) : Array α := files.byName.valuesArray
-
-/-- The files, in an unspecified order. -/
-public def toList (files : AssetFiles α) : List α := files.byName.values
-
-/-- The number of files. -/
+/-- The number of filenames. -/
 public def size (files : AssetFiles α) : Nat := files.byName.size
 
 /-- Whether there are no files. -/
 public def isEmpty (files : AssetFiles α) : Bool := files.byName.isEmpty
 
-/-- Whether the collection contains exactly this file. -/
-public def contains [BEq α] (files : AssetFiles α) (file : α) [AssetFile α] : Bool :=
-  files.byName[AssetFile.filename file]? == some file
+/-- Whether the collection contains a file that is equal to this one. -/
+public def contains (files : AssetFiles α) (file : α) : Bool :=
+  files.byName[AssetFile.filename file]?.any (·.contains file)
 
-/-- Combines the files, in an unspecified order. -/
+/-- Combines the files, one for each filename, in the order of their filenames. -/
 public def fold {β : Type} (files : AssetFiles α) (f : β → α → β) (init : β) : β :=
-  files.byName.fold (fun acc _ v => f acc v) init
+  files.toArray.foldl f init
 
 /-- Whether every file satisfies a predicate. -/
-public def all (files : AssetFiles α) (p : α → Bool) : Bool := files.byName.all fun _ v => p v
+public def all (files : AssetFiles α) (p : α → Bool) : Bool := files.toArray.all p
 
 /-- Whether some file satisfies a predicate. -/
-public def any (files : AssetFiles α) (p : α → Bool) : Bool := files.byName.any fun _ v => p v
+public def any (files : AssetFiles α) (p : α → Bool) : Bool := files.toArray.any p
 
-/-- Runs a loop over the files, in an unspecified order. -/
+/-- Runs a loop over the files, one for each filename, in the order of their filenames. -/
 @[inline]
 public def forIn {m : Type u → Type v} {β : Type u} [Monad m] (files : AssetFiles α) (init : β)
     (f : α → β → m (ForInStep β)) : m β :=
-  files.byName.forIn (fun _ v acc => f v acc) init
+  ForIn.forIn files.toArray init f
 
 public instance {m : Type u → Type v} [Monad m] : ForIn m (AssetFiles α) α where
   forIn := AssetFiles.forIn
 
-/-- Two collections are equal when they have the same filenames with equal files. -/
-public instance [BEq α] : BEq (AssetFiles α) where
+/-- Two collections are equal when they have the same files with the same provenance. -/
+public instance : BEq (AssetFiles α) where
   beq xs ys := private
-    xs.size == ys.size && xs.byName.all fun name v => ys.byName[name]? == some v
+    let xs := xs.entries
+    let ys := ys.entries
+    xs.size == ys.size && (xs.zip ys).all fun ((f, p), (g, q)) => compare f g == .eq && p.toList == q.toList
 
 public instance [Hashable α] : Hashable (AssetFiles α) where
-  hash files := files.fold (fun h f => h + hash f) 7
+  hash files := private
+    files.entries.foldl (fun h (f, ps) => mixHash h (mixHash (hash f) (hash ps.toList))) 7
 
 public instance [Repr α] : Repr (AssetFiles α) where
-  reprPrec files _ := "Verso.Genre.Manual.AssetFiles.ofList " ++ repr files.toList
+  reprPrec files _ := private
+    "Verso.Genre.Manual.AssetFiles " ++ repr (files.entries.map fun (f, ps) => (f, ps.toList))
 
 public instance [ToJson α] : ToJson (AssetFiles α) where
-  toJson files := toJson files.toArray
+  toJson files := private
+    toJson <| files.entries.map fun (f, ps) => json%{"file": $f, "provenance": $ps.toArray}
 
-public instance [FromJson α] [AssetFile α] : FromJson (AssetFiles α) where
-  fromJson? v := ofArray <$> fromJson? v
+public instance [FromJson α] : FromJson (AssetFiles α) where
+  fromJson? v := private do
+    let entries ← v.getArr?
+    entries.foldlM (init := empty) fun files entry => do
+      let f ← entry.getObjValAs? α "file"
+      let ps ← entry.getObjValAs? (Array String) "provenance"
+      return files.insertWith f (.ofArray ps)

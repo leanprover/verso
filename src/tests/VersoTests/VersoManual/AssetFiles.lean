@@ -6,52 +6,90 @@ Author: David Thrane Christiansen
 import Errata
 import VersoManual
 
-open Verso.Genre.Manual
+open Lean Verso.Genre.Manual
 
-/-! A page's asset files have at most one file per filename, chosen independently of order. -/
+/-!
+A page's asset files record the declarations that added them, and files with the same filename that
+differ are reported with those declarations.
+-/
 
-def js (name contents : String) : JsFile := { filename := name, contents := ⟨contents⟩, sourceMap? := none }
+def js (name contents : String) : JsFile :=
+  { filename := name, contents := ⟨contents⟩, sourceMap? := none }
 
-def short := js "a.js" "x"
-def long := js "a.js" "xyz"
-def other := js "a.js" "abc"
+def addsA : HtmlAssets := { extraJsFiles := .ofArray #[js "a.js" "x"] }
+def alsoAddsA : HtmlAssets := { extraJsFiles := .ofArray #[js "a.js" "x"] }
+def addsDifferentA : HtmlAssets := { extraJsFiles := .ofArray #[js "a.js" "y"] }
+def addsDeferredA : HtmlAssets := { extraJsFiles := .ofArray #[{ js "a.js" "x" with defer := true }] }
 
--- The longer of two files with the same filename is kept, whichever is added first.
-/-- info: (#["xyz"], #["xyz"]) -/
+-- A file that two declarations add identically is one file with both declarations.
+/-- info: (1, [("a.js", [["addsA", "alsoAddsA"]])], 0) -/
 #test_msgs in
 #eval
-  ((({short, long} : AssetFiles JsFile).toArray.map (·.contents.js)),
-   (({long, short} : AssetFiles JsFile).toArray.map (·.contents.js)))
+  let files := (addsA.combine alsoAddsA).extraJsFiles
+  let decls := files.versions.toList.map fun (name, vs) => (name, vs.values.map fun (ps : Std.TreeSet String) => ps.toList)
+  (files.size, decls, files.conflicts.size)
 
--- Between files of the same size, the one with the lexicographically greater contents is kept.
-/-- info: (#["xyz"], #["xyz"]) -/
+-- Files that differ are reported with the declarations that add them, whichever order they are
+-- combined in.
+/--
+info: true
+Different files have the filename `a.js`:
+ * a script from `addsA`, `alsoAddsA`
+ * a script from `addsDifferentA`
+-/
+#test_msgs in
+#eval show IO Unit from do
+  let a := addsA.combine alsoAddsA
+  IO.println ((a.combine addsDifferentA).conflicts == (addsDifferentA.combine a).conflicts)
+  for m in (a.combine addsDifferentA).conflicts do IO.println m
+
+-- Scripts that differ only in how they load are different files.
+/--
+info: Different files have the filename `a.js`:
+ * a script from `addsA`
+ * a script from `addsDeferredA`
+-/
+#test_msgs in
+#eval show IO Unit from do
+  for m in (addsA.combine addsDeferredA).conflicts do IO.println m
+
+def addsScriptAndStyle : HtmlAssets where
+  extraJsFiles := .ofArray #[js "app.css" "x"]
+  extraCssFiles := .ofArray #[{ filename := "app.css", contents := ⟨"x"⟩ }]
+
+-- Files of different kinds with the same filename conflict.
+/--
+info: Different files have the filename `app.css`:
+ * a script from `addsScriptAndStyle`
+ * a stylesheet from `addsScriptAndStyle`
+-/
+#test_msgs in
+#eval show IO Unit from do
+  for m in addsScriptAndStyle.conflicts do IO.println m
+
+def addsMapA : HtmlAssets :=
+  { extraJsFiles := .ofArray #[{ js "a.js" "x" with sourceMap? := some { filename := "shared.map", contents := "a" } }] }
+def addsMapB : HtmlAssets :=
+  { extraJsFiles := .ofArray #[{ js "b.js" "x" with sourceMap? := some { filename := "shared.map", contents := "b" } }] }
+
+-- Source maps of different scripts conflict when they have the same filename and differ.
+/--
+info: Different files have the filename `shared.map`:
+ * a source map from `addsMapA`
+ * a source map from `addsMapB`
+-/
+#test_msgs in
+#eval show IO Unit from do
+  for m in (addsMapA.combine addsMapB).conflicts do IO.println m
+
+-- Saving and loading assets keeps their files, provenance and conflicts.
+/-- info: true -/
 #test_msgs in
 #eval
-  ((({other, long} : AssetFiles JsFile).toArray.map (·.contents.js)),
-   (({long, other} : AssetFiles JsFile).toArray.map (·.contents.js)))
-
--- Combining assets doesn't depend on the order of the arguments.
-/-- info: (true, 2) -/
-#test_msgs in
-#eval
-  let a : HtmlAssets := { extraJsFiles := {short, js "b.js" "b"} }
-  let b : HtmlAssets := { extraJsFiles := {long} }
-  (a.combine b == b.combine a, (a.combine b).extraJsFiles.size)
-
-def withMap (name mapContents : String) : JsFile :=
-  { filename := name, contents := ⟨"x"⟩, sourceMap? := some { filename := "shared.map", contents := mapContents } }
-
--- When source maps of two scripts have the same filename, the written files don't depend on the
--- order of combination.
-/-- info: (true, #[("a.js", "x"), ("b.js", "x"), ("shared.map", "map-b")]) -/
-#test_msgs in
-#eval
-  let a : HtmlAssets := { extraJsFiles := {withMap "a.js" "map-a"} }
-  let b : HtmlAssets := { extraJsFiles := {withMap "b.js" "map-b"} }
-  let written (assets : HtmlAssets) := assets.files.map fun
-    | (name, .inl s) => (name, s)
-    | (name, .inr _) => (name, "<bytes>")
-  (written (a.combine b) == written (b.combine a), written (a.combine b))
+  let assets := (addsA.combine alsoAddsA).combine addsDifferentA
+  match fromJson? (toJson assets) with
+  | .ok (loaded : HtmlAssets) => loaded == assets && loaded.conflicts == assets.conflicts
+  | .error _ => false
 
 -- Tippy loads after Popper, which it requires.
 /-- info: #["popper.min.js", "tippy-bundle.umd.min.js"] -/

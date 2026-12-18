@@ -335,35 +335,67 @@ public def HtmlAssets.allLicenseInfo (assets : HtmlAssets) : HashSet LicenseInfo
   return licenses
 
 /--
-Returns all the files that should be written in the {lit}`-verso-data` directory, ordered
-deterministically by filename.
+Describes the filenames that are used by files that differ, with the definitions of those files.
+
+There is one message for each such filename, in the order of the filenames. Scripts, source maps,
+stylesheets and data files share the filenames of the {lit}`-verso-data` directory, so files of
+different kinds with the same filename always conflict.
+-/
+public def HtmlAssets.conflicts (assets : HtmlAssets) : Array String := Id.run do
+  let mut maps : HashMap String (Array (JsSourceMap × TreeSet String)) := {}
+  for (js, provenance) in assets.extraJsFiles.entries do
+    if let some m := js.sourceMap? then
+      maps := maps.alter m.filename fun vs => some <|
+        let vs := vs.getD #[]
+        match vs.findIdx? (·.1 == m) with
+        | some i => vs.modify i fun (m, decls) => (m, decls.insertMany provenance)
+        | none => vs.push (m, provenance)
+  let mut byName : TreeMap String (Array (String × TreeSet String)) := {}
+  for (name, vs) in assets.extraJsFiles.versions do
+    byName := add byName name "script" vs.values.toArray
+  for (name, vs) in maps do
+    byName := add byName name "source map" (vs.map (·.2))
+  for (name, vs) in assets.extraCssFiles.versions do
+    byName := add byName name "stylesheet" vs.values.toArray
+  for (name, vs) in assets.extraDataFiles.versions do
+    byName := add byName name "data file" vs.values.toArray
+  let mut messages := #[]
+  for (name, vs) in byName do
+    if vs.size > 1 then
+      let lines := vs.toList.map fun (kind, decls) => s!"\n * a {kind} from {describe decls}"
+      messages := messages.push (s!"Different files have the filename `{name}`:" ++ String.join lines)
+  return messages
+where
+  add (byName : TreeMap String (Array (String × TreeSet String compare)) compare) (name kind : String)
+      (versions : Array (TreeSet String compare)) :=
+    byName.alter name fun vs => some <| vs.getD #[] ++ versions.map (kind, ·)
+  describe (decls : TreeSet String compare) : String :=
+    ", ".intercalate <| decls.toList.map fun s =>
+      if s.isEmpty then "unknown provenance" else s!"`{s}`"
+
+/--
+Returns all the files that should be written in the {lit}`-verso-data` directory, in the order of
+their filenames.
+
+When files conflict, the result has one of them for each filename. {name}`HtmlAssets.conflicts`
+describes the conflicts.
 -/
 public def HtmlAssets.files (assets : HtmlAssets) : Array (String × (String ⊕ ByteArray)) := Id.run do
   let mut out : HashMap String (String ⊕ ByteArray) := {}
-  let add (out : HashMap String (String ⊕ ByteArray)) (name : String) (content : String ⊕ ByteArray) :=
-    out.alter name fun
-      | some other => some (if compareContents content other == .gt then content else other)
-      | none => some content
-  for js in assets.extraJsFiles do
-    out := add out js.filename (.inl js.contents.js)
-    if let some m := js.sourceMap? then
-      out := add out m.filename (.inl m.contents)
-  for css in assets.extraCssFiles do
-    out := add out css.filename (.inl css.contents.css)
   for data in assets.extraDataFiles do
-    out := add out data.filename (.inr data.contents)
+    out := out.insert data.filename (.inr data.contents)
+  for css in assets.extraCssFiles do
+    out := out.insert css.filename (.inl css.contents.css)
+  for js in assets.extraJsFiles do
+    if let some m := js.sourceMap? then
+      out := out.insert m.filename (.inl m.contents)
+  for js in assets.extraJsFiles do
+    out := out.insert js.filename (.inl js.contents.js)
   return out.toArray.qsort (·.1 < ·.1)
-where
-  bytes : String ⊕ ByteArray → ByteArray
-    | .inl s => s.toUTF8
-    | .inr b => b
-  compareContents (x y : String ⊕ ByteArray) : Ordering :=
-    let x := bytes x
-    let y := bytes y
-    compare x.size y.size |>.then (compare x y)
 
 /--
-Emits the extra CSS, JS, and data files to the specified destination directory, ensuring that it exists.
+Emits the extra CSS, JS, and data files to the specified destination directory, ensuring that it
+exists.
 -/
 public def HtmlAssets.writeFiles (assets : HtmlAssets) (destination : System.FilePath) : IO Unit := do
   for (name, content) in assets.files do
@@ -394,9 +426,9 @@ public instance : ToJson HtmlAssets where
         "features": $features,
         "extraCss": $extraCss.toArray,
         "extraJs": $extraJs.toArray,
-        "extraJsFiles": $extraJsFiles.toArray,
-        "extraCssFiles": $extraCssFiles.toArray,
-        "extraDataFiles": $extraDataFiles.toArray,
+        "extraJsFiles": $extraJsFiles,
+        "extraCssFiles": $extraCssFiles,
+        "extraDataFiles": $extraDataFiles,
         "licenseInfo": $licenseInfo.toArray
       }
 
@@ -414,8 +446,8 @@ public instance : FromJson HtmlAssets where
 /--
 Combines two sets of HTML assets.
 
-When both contain a file with the same filename, the result has the greater of the two, according to
-{name}`AssetFile.compareFiles`. The result doesn't depend on the order of the arguments.
+The result keeps every file of both, including files that conflict, so it doesn't depend on the
+order of the arguments.
 -/
 public def HtmlAssets.combine (assets moreAssets : HtmlAssets) : HtmlAssets := {
     features := assets.features ∪ moreAssets.features,
