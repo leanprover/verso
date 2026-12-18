@@ -3,9 +3,9 @@ open Lake DSL
 
 require subverso from git "https://github.com/leanprover/subverso"@"main"
 require MD4Lean from git "https://github.com/acmepjz/md4lean"@"main"
-require plausible from git "https://github.com/leanprover-community/plausible"@"main"
+require plausible from git "https://github.com/leanprover-community/plausible"@"nightly/v4.38.0"
 require illuminate from git "https://github.com/leanprover/illuminate"@"main"
-require Cli from git "https://github.com/leanprover/lean4-cli"@"main"
+require Cli from git "https://github.com/leanprover/lean4-cli"@"nightly-for/v4.38.0"
 
 package verso where
 
