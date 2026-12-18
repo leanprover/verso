@@ -17,6 +17,9 @@ release_note
   tag := "asset-files-by-name"
   prs := [1184]
 
-#doc (Manual) "Deterministic Retention of Clashing HTML Assets" =>
+#doc (Manual) "Detection of HTML Asset Conflicts" =>
 
-Named HTML assets are now tracked by their names, with duplicate filenames resolved deterministically.
+When HTML assets such as CSS and JavaScript files are saved in a document build, Verso now checks that the same filename isn't used for different contents.
+If this happens, an error is logged during HTML production.
+In order to provide actionable error messages, asset provenance is now tracked; this required a change in the representation of file assets.
+Instead of set notation, use {name}`AssetFiles.ofArray`.
