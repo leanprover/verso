@@ -36,6 +36,7 @@ public def popperJs : JsFile where
 
 public def tippyJs : JsFile where
   filename := "tippy-bundle.umd.min.js"
+  after := #[popperJs.filename]
   contents := tippy
   sourceMap? := some {
     filename := "tippy-bundle.umd.min.js.map"
@@ -54,8 +55,8 @@ public def highlightAssets : HtmlAssets where
   features := {.KaTeX}
   extraCss := { CSS.mk highlightingStyle }
   extraJs := { JS.mk highlightingJs }
-  extraJsFiles := { popperJs, tippyJs }
-  extraCssFiles := { tippyCss }
+  extraJsFiles := .ofArray #[popperJs, tippyJs]
+  extraCssFiles := .ofArray #[tippyCss]
   licenseInfo := { tippy.js, popper.js }
 
 public instance : CanHighlightCode BlockDescr where

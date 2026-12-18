@@ -500,7 +500,8 @@ def liftGenerate (act : Blog.GenerateM α) (site : Blog.Site) (state : Blog.Trav
       scripts := state.scripts.insertMany (mSt.extraJs |>.toArray |>.map (·.js)),
       stylesheets := state.stylesheets.insertMany (mSt.extraCss |>.toArray |>.map (·.css)),
       cssFiles := state.cssFiles ++ (mSt.extraCssFiles |>.toArray |>.map fun css => (css.filename, css.contents.css)),
-      jsFiles := state.jsFiles ++ (mSt.extraJsFiles |>.toArray |>.map fun js => (js.filename, js.contents.js, js.sourceMap?.map (fun m => (m.filename, m.contents)))),
+      jsFiles := state.jsFiles ++ (sortJs (mSt.extraJsFiles.toArray.map (false, ·.toStaticJsFile)) |>.filterMap fun (_, f) =>
+        mSt.extraJsFiles.get? f.filename |>.map fun js => (js.filename, js.contents.js, js.sourceMap?.map (fun m => (m.filename, m.contents)))),
       remoteContent := remoteContent
     },
     linkTargets,
