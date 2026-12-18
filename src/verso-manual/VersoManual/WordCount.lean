@@ -92,7 +92,7 @@ def separatedNumber (n : Nat) : String :=
   if n > 999 then
     let before := n / 1000
     let after := n % 1000 |> toString
-    let padding := (3 - after.length).repeat ("0" ++ ·) ""
+    let padding := Nat.iterate ("0" ++ ·) (3 - after.length) ""
     s!"{separatedNumber before},{padding}{after}"
   else
     s!"{n}"
@@ -107,7 +107,7 @@ partial def wordCountReport (skip : Name → Bool) (indent : String) (depth : Na
     for (_, txt) in subReports do
       if depth > 0 then
         out := out ++ txt
-    let spaced := indent.length.repeat (·.push ' ') ""
+    let spaced := Nat.iterate (·.push ' ') indent.length ""
     if depth > 0 then
       out := out ++ s!"{spaced}----------------\n"
       let total := if indent.isEmpty then "Total" else "Subtotal"

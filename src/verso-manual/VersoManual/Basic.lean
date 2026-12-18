@@ -375,9 +375,9 @@ instance : ToJson TraverseState where
       "features": $features,
       "extraCss": $extraCss.toArray,
       "extraJs": $extraJs.toArray,
-      "extraJsFiles": $extraJsFiles.toArray,
-      "extraDataFiles": $extraDataFiles.toArray,
-      "extraCssFiles": $extraCssFiles.toArray,
+      "extraJsFiles": $extraJsFiles,
+      "extraDataFiles": $extraDataFiles,
+      "extraCssFiles": $extraCssFiles,
       "quickJump": $quickJump.toArray,
       "licenseInfo": $licenseInfo.toArray,
       "texPackages": $texPackages.toArray,
@@ -397,9 +397,9 @@ public instance : FromJson TraverseState where
     let extraCss := .ofArray extraCss
     let extraJs <- v.getObjValAs? (Array JS) "extraJs"
     let extraJs := .ofArray extraJs
-    let extraJsFiles <- HashSet.ofArray <$> v.getObjValAs? (Array _) "extraJsFiles"
-    let extraCssFiles <- HashSet.ofArray <$> v.getObjValAs? (Array _) "extraCssFiles"
-    let extraDataFiles ← HashSet.ofArray <$> v.getObjValAs? (Array _) "extraDataFiles"
+    let extraJsFiles <- v.getObjValAs? (AssetFiles JsFile) "extraJsFiles"
+    let extraCssFiles <- v.getObjValAs? (AssetFiles CssFile) "extraCssFiles"
+    let extraDataFiles ← v.getObjValAs? (AssetFiles DataFile) "extraDataFiles"
     let quickJump <- v.getObjValAs? (Array (String × Search.DomainMapper)) "quickJump"
     let quickJump := HashMap.insertMany {} quickJump
     let licenseInfo <- v.getObjValAs? (Array LicenseInfo) "licenseInfo"

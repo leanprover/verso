@@ -378,11 +378,12 @@ def traverse (text : Part Manual) (config : Config) : EmitM (Part Manual × Trav
     let endTime ← IO.monoMsNow
     if config.verbose then
       IO.println s!"  ... pass {i} completed in {endTime - startTime} ms"
-    if text' == text && state' == state then
-      return (text', state')
-    else
-      state := state'
-      text := text'
+    let done := text' == text && state' == state
+    state := state'
+    text := text'
+    if done then break
+  for message in state.toHtmlAssets.conflicts do
+    reportError message
   return (text, state)
 
 
@@ -501,6 +502,12 @@ partial def toc [Monad m] [Html.ToHtml Manual m (Doc.Inline Manual)] [MonadLiftT
       children := children.toList
     }
 
+/--
+Orders scripts so that each one comes after the files listed in its {name (full := StaticJsFile.after)}`after`
+field.
+
+Other scripts keep their relative order. Scripts with dependencies that can't be satisfied come last.
+-/
 partial def sortJs (extraJs : Array (Bool × StaticJsFile)) : Array (Bool × StaticJsFile) :=
   helper #[] extraJs
 where
@@ -813,12 +820,6 @@ where
       copyRecursively src (dir.join dest)
     for (src, dest) in config.extraFilesHtml do
       copyRecursively src (dir.join dest)
-    for f in state.extraJsFiles do
-      ensureDir (dir.join "-verso-data")
-      (dir / "-verso-data" / f.filename).parent |>.forM fun d => ensureDir d
-      IO.FS.writeFile (dir / "-verso-data" / f.filename) f.contents.js
-      if let some m := f.sourceMap? then
-        IO.FS.writeFile (dir / "-verso-data" / m.filename) m.contents
     state.writeFiles (dir / "-verso-data")
 
     let rendered ← renderPage config.toConfig <|

@@ -293,9 +293,10 @@ def traverse (logger : Verso.Logger IO) (tutorials : Tutorials) (config : Manual
     let endTime ← IO.monoMsNow
     if config.verbose then
       IO.println s!"  ... pass {i} completed in {endTime - startTime} ms"
-    if tutorials' == tutorials && state' == state then
-      return (tutorials', state')
-    else
-      state := state'
-      tutorials := tutorials'
+    let done := tutorials' == tutorials && state' == state
+    state := state'
+    tutorials := tutorials'
+    if done then break
+  for message in state.toHtmlAssets.conflicts do
+    logger.reportError message
   return (tutorials, state)

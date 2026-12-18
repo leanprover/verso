@@ -110,6 +110,10 @@ instance : Shrinkable (HashSet LicenseInfo) where
   shrink xs :=
     shrink xs.toArray |>.map (.ofArray ·)
 
+instance [Shrinkable α] [Ord α] [AssetFile α] : Shrinkable (AssetFiles α) where
+  shrink xs :=
+    shrink xs.toArray |>.map (.ofArray · (provenance := "shrunk"))
+
 instance : Shrinkable TraverseState where
   shrink st :=
     (shrink st.tags.toArray |>.map ({ st with tags := ({} : HashMap _ _).insertMany ·})) ++
@@ -152,6 +156,15 @@ instance [Arbitrary α] [BEq α] [Hashable α] : Arbitrary (HashSet α) where
     let mut v := {}
     for _ in 0...count do
       v := v.insert (← arbitrary.resize (· / count))
+    return v
+
+instance [Arbitrary α] [Ord α] [AssetFile α] : Arbitrary (AssetFiles α) where
+  arbitrary := do
+    let count ← chooseNat
+    let mut v := {}
+    for _ in 0...count do
+      let provenance := #["", "a", "b"][(← chooseNat) % 3]!
+      v := v.insert (← arbitrary.resize (· / count)) provenance
     return v
 
 instance : Arbitrary JsSourceMap where

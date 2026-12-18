@@ -17,7 +17,7 @@ workflows:
         - 'actions/setup-node@v7.2.0'
         - 'actions/upload-artifact@v7.0.2'
         - 'astral-sh/setup-uv@v10.4.2'
-        - 'dorny/test-reporter@v3.2.0'
+        - 'dorny/test-reporter@v3.3.1'
         - 'nwtgck/actions-netlify@v4.0.0'
         - 'zauguin/install-texlive@f5e7d0b117035fff797d4392ea94131747e03d60'
     '.github/workflows/commit-convention.yml':
@@ -115,9 +115,9 @@ dependencies:
         commit: 'sha1-36300bab3f61b84e19f32b6bd26b7897f3c7e951'
         owner_id: 115962839
         repo_id: 846733598
-    'dorny/test-reporter@v3.2.0':
-        ref: 'v3.2.0'
-        commit: 'sha1-d1b5dff021aa968b288b02285a8bf47471c5928a'
+    'dorny/test-reporter@v3.3.1':
+        ref: 'v3.3.1'
+        commit: 'sha1-cfe4f467e06cc05e761e95598cef167f4cdde525'
         owner_id: 1588572
         repo_id: 300422142
     'nwtgck/actions-netlify@v4.0.0':

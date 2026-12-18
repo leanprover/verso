@@ -455,8 +455,8 @@ public def page
         <script src="toc-resize.js" defer="defer"></script>
         {extraJsFiles.map fun f => (html%{<script src={s!"{f.1}"} {...if f.2 then defer else #[]}></script>})}
         {extraStylesheets.map (fun url => html%{<link rel="stylesheet" href={url}/>})}
-        {extraCss.toArray.map (html%{<style>{Html.raw ·.css}</style>})}
-        {extraJs.toArray.map (html%{<script>{Html.raw ·.js}</script>})}
+        {extraCss.toArray.qsort (·.css < ·.css) |>.map (html%{<style>{Html.raw ·.css}</style>})}
+        {extraJs.toArray.qsort (·.js < ·.js) |>.map (html%{<script>{Html.raw ·.js}</script>})}
         {extraHead}
       </head>
       <body>
