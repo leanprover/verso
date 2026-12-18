@@ -1,0 +1,35 @@
+base: total 153 errors 0
+edit 1 insertSibling typing
+  reused 0 (0.0%) reusable 0 (0.0%) total 153 boundary reuse stopped errors 0
+edit 2 changeLines typing
+  reused 10 (6.5%) reusable 11 (7.1%) total 154 boundary reuse stopped errors 0
+edit 3 insertInline wholeHunks
+  reused 29 (18.8%) reusable 29 (18.8%) total 154 boundary reuse stopped errors 0
+edit 4 insertSibling garbage
+  reused 35 (22.7%) reusable 35 (22.7%) total 154 boundary reuse stopped errors 0
+edit 5 wrapInlines garbage
+  reused 36 (23.2%) reusable 36 (23.2%) total 155 boundary reuse stopped errors 0
+edit 6 wrapInlines typing
+  reused 39 (25.2%) reusable 39 (25.2%) total 155 boundary reuse stopped errors 0
+edit 7 deleteSibling garbage
+  reused 39 (25.2%) reusable 51 (32.9%) total 155 boundary reuse stopped errors 0
+edit 8 wrap garbage
+  reused 60 (39.2%) reusable 67 (43.8%) total 153 boundary reuse stopped errors 0
+edit 9 insertSibling garbage
+  reused 60 (38.7%) reusable 72 (46.5%) total 155 boundary reuse stopped errors 0
+edit 10 changeLinkDef typing
+  reused 76 (48.7%) reusable 76 (48.7%) total 156 boundary reuse stopped errors 0
+edit 11 insertInline wholeHunks
+  reused 81 (51.9%) reusable 81 (51.9%) total 156 boundary reuse stopped errors 0
+edit 12 changeLines wholeHunks
+  reused 81 (51.9%) reusable 83 (53.2%) total 156 boundary reuse stopped errors 0
+edit 13 editText wholeHunks
+  reused 86 (55.1%) reusable 86 (55.1%) total 156 boundary reuse stopped errors 0
+edit 14 editText wholeHunks
+  reused 97 (62.2%) reusable 97 (62.2%) total 156 boundary reuse stopped errors 0
+edit 15 wrapInlines typing
+  reused 110 (70.5%) reusable 115 (73.7%) total 156 boundary reuse stopped errors 0
+edit 16 reparent wholeHunks
+  reused 123 (78.8%) reusable 129 (82.7%) total 156 boundary reuse stopped errors 0
+edit 17 wrap garbage
+  reused 141 (90.4%) reusable 141 (90.4%) total 156 boundary reuse stopped errors 0
