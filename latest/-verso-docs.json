@@ -79,312 +79,316 @@
  "<code>Verso.ArgParse (m : Type → Type) : Type → Type 1</code><span class=\"sep\"></span><div class=\"docstring\"><p>A parser for arguments in some underlying monad.</p></div>",
  "56":
  "<code>ArgParse m α</code><span class=\"sep\"></span><div class=\"docstring\"><p>Converts a sequence of arguments into a value.</p></div>",
- "556":
+ "558":
  "<code>Verso.Genre.Manual.PartMetadata.searchPriority (self : PartMetadata) : Fin 100</code>",
- "555":
+ "557":
  "<code>Verso.reportWarning {m : Type → Type} [Verso.MonadBuildLog m] (text : String) (loc : Option Verso.SourceLoc := none) :\n  m Unit</code>",
- "554":
+ "556":
  "<code>Verso.reportError {m : Type → Type} [Verso.MonadBuildLog m] (text : String) (loc : Option Verso.SourceLoc := none) :\n  m Unit</code>",
- "553": "<code>Verso.Severity.warning : Verso.Severity</code>",
- "552": "<code>Verso.Severity.error : Verso.Severity</code>",
- "551": "<code>Verso.Severity : Type</code>",
- "550": "<code>Verso.MonadBuildLog (m : Type → Type) : Type</code>",
+ "555": "<code>Verso.Severity.warning : Verso.Severity</code>",
+ "554": "<code>Verso.Severity.error : Verso.Severity</code>",
+ "553": "<code>Verso.Severity : Type</code>",
+ "552": "<code>Verso.MonadBuildLog (m : Type → Type) : Type</code>",
+ "551": "<code>Verso.Genre.Manual.ExtraStep : Type</code>",
+ "550":
+ "<code>Verso.Doc.Elab.DocElabM.addFootnoteRef (labelStx : Lean.Doc.VersoRefName) : Verso.Doc.Elab.DocElabM (Lean.TSyntax `term)</code>",
  "55":
  "<code>Verso.ArgParse.FromArgs.mk {α : Type} {m : Type → Type} (fromArgs : ArgParse m α) : ArgParse.FromArgs α m</code>",
- "549": "<code>Verso.Genre.Manual.ExtraStep : Type</code>",
- "548":
- "<code>Verso.Doc.Elab.DocElabM.addFootnoteRef (labelStx : Lean.Doc.VersoRefName) : Verso.Doc.Elab.DocElabM (Lean.TSyntax `term)</code>",
- "547":
+ "549":
  "<code>Verso.Doc.Elab.PartElabM.addFootnoteDef (labelStx : Lean.Doc.VersoRefName) (content : Array (Lean.TSyntax `term))\n  (contentUses : Array (String × Lean.Syntax) := #[]) : Verso.Doc.Elab.PartElabM Unit</code>",
- "546":
+ "548":
  "<code>Verso.Doc.Elab.DocElabM.addLinkRef (labelStx : Lean.Doc.VersoRefName) : Verso.Doc.Elab.DocElabM (Lean.TSyntax `term)</code>",
- "545":
+ "547":
  "<code>Verso.Doc.Elab.PartElabM.addLinkDef (labelStx : Lean.Doc.VersoRefName) (url : String) : Verso.Doc.Elab.PartElabM Unit</code>",
- "544": "<code>Verso.Doc.Elab.DocDef (α : Type) : Type</code>",
- "543": "<code>Verso.Doc.Elab.DocRefInfo : Type</code>",
- "542":
+ "546": "<code>Verso.Doc.Elab.DocDef (α : Type) : Type</code>",
+ "545": "<code>Verso.Doc.Elab.DocRefInfo : Type</code>",
+ "544":
  "<code>Verso.Code.External.anchorInfo : Verso.Doc.Elab.CodeBlockExpander</code>",
- "541":
+ "543":
  "<code>Verso.Code.External.anchorName : Verso.Doc.Elab.RoleExpander</code>",
- "540":
+ "542":
  "<code>Verso.Code.External.anchorTerm : Verso.Doc.Elab.RoleExpander</code>",
+ "541":
+ "<code>Verso.Code.External.anchor : Verso.Doc.Elab.CodeBlockExpander</code>",
+ "540":
+ "<code>verso.exampleModule</code><span class=\"sep\"></span><div class=\"docstring\"><p>The default module to load examples from</p></div>",
  "54": "<code>Type → Type</code>",
  "539":
- "<code>Verso.Code.External.anchor : Verso.Doc.Elab.CodeBlockExpander</code>",
- "538":
- "<code>verso.exampleModule</code><span class=\"sep\"></span><div class=\"docstring\"><p>The default module to load examples from</p></div>",
- "537":
  "<code>verso.exampleProject</code><span class=\"sep\"></span><div class=\"docstring\"><p>The directory in which to search for example code</p></div>",
- "536":
+ "538":
  "<code>Verso.Doc.DocReconstruction (genre : Verso.Doc.Genre) : Type</code>",
- "535":
+ "537":
  "<code>Verso.Doc.onlyName {m : Type → Type} [Monad m] [Lean.MonadError m] (inlines : Array VersoInline) : m Lean.Ident</code>",
- "534":
+ "536":
  "<code>Verso.Doc.onlyCode? {m : Type → Type} [Monad m] [Lean.MonadError m] [Lean.MonadLog m] [Lean.AddMessageContext m]\n  [Lean.MonadOptions m] (inlines : Array VersoInline) : m (Option Lean.Doc.VersoCode)</code>",
- "533":
+ "535":
  "<code>Lean.Doc.onlyCode {m : Type → Type} [Monad m] [Lean.MonadError m] (xs : Lean.TSyntaxArray `Lean.Doc.Parser.inline) :\n  m Lean.Doc.VersoCode</code>",
- "532":
+ "534":
  "<code>Verso.Literal.encode {k : Lean.SyntaxNodeKinds} [self : Literal k] (src : Syntax) (value : String) : Lean.TSyntax k</code>",
- "531":
+ "533":
  "<code>Verso.Literal.decode {k : Lean.SyntaxNodeKinds} [self : Literal k] (stx : Lean.TSyntax k) : String</code>",
- "530": "<code>Verso.Literal (k : Lean.SyntaxNodeKinds) : Type</code>",
+ "532": "<code>Verso.Literal (k : Lean.SyntaxNodeKinds) : Type</code>",
+ "531": "<code>Lean.Syntax.StrLit : Type</code>",
+ "530": "<code>Lean.Doc.VersoText : Type</code>",
  "53": "<code>Type</code>",
- "529": "<code>Lean.Syntax.StrLit : Type</code>",
- "528": "<code>Lean.Doc.VersoText : Type</code>",
- "527": "<code>Lean.Doc.VersoCodeBlock : Type</code>",
- "526": "<code>Verso.Doc.Elab.CodeBlockExpander : Type</code>",
- "525":
+ "529": "<code>Lean.Doc.VersoCodeBlock : Type</code>",
+ "528": "<code>Verso.Doc.Elab.CodeBlockExpander : Type</code>",
+ "527":
  "<code>Lean.Doc.BlockView.of (stx : Lean.TSyntax `Lean.Doc.Parser.block) : Option BlockView</code>",
- "524":
+ "526":
  "<code>Lean.Doc.InlineView.of (stx : Lean.TSyntax `Lean.Doc.Parser.inline) : Option InlineView</code>",
- "523": "<code>Lean.Doc.VersoBlock : Type</code>",
- "522": "<code>Verso.Doc.Elab.DirectiveExpander : Type</code>",
- "521": "<code>Lean.Doc.VersoInline : Type</code>",
- "520": "<code>Array.{u} (α : Type u) : Type u</code>",
+ "525": "<code>Lean.Doc.VersoBlock : Type</code>",
+ "524": "<code>Verso.Doc.Elab.DirectiveExpander : Type</code>",
+ "523": "<code>Lean.Doc.VersoInline : Type</code>",
+ "522": "<code>Array.{u} (α : Type u) : Type u</code>",
+ "521": "<code>Verso.Doc.Elab.RoleExpander : Type</code>",
+ "520": "<code>Lean.Doc.BlockView : Type</code>",
  "52":
  "<code>Verso.ArgParse.FromArgs (α : Type) (m : Type → Type) : Type 1</code><span class=\"sep\"></span><div class=\"docstring\"><p>A canonical way to convert a sequence of Verso arguments into a given type.</p></div>",
- "519": "<code>Verso.Doc.Elab.RoleExpander : Type</code>",
- "518": "<code>Lean.Doc.BlockView : Type</code>",
- "517": "<code>Verso.Doc.Elab.BlockExpander : Type</code>",
- "516": "<code>Lean.Doc.InlineView : Type</code>",
- "515": "<code>Verso.Doc.Elab.InlineExpander : Type</code>",
- "514": "<code>Lean.Syntax : Type</code>",
- "513":
+ "519": "<code>Verso.Doc.Elab.BlockExpander : Type</code>",
+ "518": "<code>Lean.Doc.InlineView : Type</code>",
+ "517": "<code>Verso.Doc.Elab.InlineExpander : Type</code>",
+ "516": "<code>Lean.Syntax : Type</code>",
+ "515":
  "<code>Verso.Doc.TeX.withBlocksAsParagraphs {m : Type → Type} {g : Verso.Doc.Genre} {α : Type}\n  (act : Verso.Doc.TeX.TeXT g m α) : Verso.Doc.TeX.TeXT g m α</code>",
- "512":
+ "514":
  "<code>Verso.Doc.TeX.withBlocksNotAsParagraphs {m : Type → Type} {g : Verso.Doc.Genre} {α : Type}\n  (act : Verso.Doc.TeX.TeXT g m α) : Verso.Doc.TeX.TeXT g m α</code>",
- "511":
+ "513":
  "<code>Verso.Genre.Manual.partHeading (state : TraverseState) (ctxt : TraverseContext) (id : Option InternalId) (level : Nat)\n  (title : Lean.Html) (showNumber showPermalink : Bool := true) : Heading</code>",
- "510": "<code>Verso.Genre.Manual.Heading : Type</code>",
+ "512": "<code>Verso.Genre.Manual.Heading : Type</code>",
+ "511":
+ "<code>Verso.Genre.Manual.Html.titlePage (heading : Heading) (authors : List String) (authorshipNote : Option String)\n  (intro : Lean.Html) : Lean.Html</code>",
+ "510":
+ "<code>Verso.Doc.TeX.TeXContext.blocksAreParagraphs (self : Verso.Doc.TeX.TeXContext) : Bool</code>",
  "51": "<code>Lean.Elab.Term.TermElabM (α : Type) : Type</code>",
  "509":
- "<code>Verso.Genre.Manual.Html.titlePage (heading : Heading) (authors : List String) (authorshipNote : Option String)\n  (intro : Lean.Html) : Lean.Html</code>",
- "508":
- "<code>Verso.Doc.TeX.TeXContext.blocksAreParagraphs (self : Verso.Doc.TeX.TeXContext) : Bool</code>",
- "507":
  "<code>Verso.Genre.Manual.InlineLean.withInlineLeanInfoTree {m : Type → Type} {α : Type} [Monad m] [Lean.Elab.MonadInfoTree m]\n  [MonadFinally m] [Lean.MonadEnv m] [Lean.MonadFileMap m] [Lean.MonadMCtx m] [Lean.MonadResolveName m]\n  [Lean.MonadOptions m] [Lean.MonadNameGenerator m] (elaborator : Lean.Name) (stx : Lean.Syntax) (act : m α) :\n  m (α × Lean.Elab.InfoTree)</code>",
- "506":
+ "508":
  "<code>Verso.Genre.Manual.InlineLean.elabInlineLean {α : Type} (elaborator : Lean.Name) (stx : Lean.Syntax)\n  (act : Array Lean.Expr → Lean.Elab.TermElabM α) : Lean.Elab.TermElabM (α × Lean.Elab.InfoTree)</code>",
- "505": "<code>Verso.Genre.Manual : Verso.Doc.Genre</code>",
- "504":
+ "507": "<code>Verso.Genre.Manual : Verso.Doc.Genre</code>",
+ "506":
  "<code>Verso.Genre.Manual.InlineLean.highlightOutputs (messages : Lean.MessageLog)\n  (binderIds : SubVerso.Highlighting.BinderIds) (trees : Array (Option Lean.Elab.InfoTree)) :\n  Verso.Doc.Elab.DocElabM (List SubVerso.Highlighting.Highlighted.Message)</code>",
- "503":
+ "505":
  "<code>Verso.Genre.Manual.InlineLean.saveAndReportMessages (name? : Option Lean.Name) (errorExpected : Bool)\n  (blame : Lean.Syntax) (messages : Lean.MessageLog) (outputs : List SubVerso.Highlighting.Highlighted.Message) :\n  Verso.Doc.Elab.DocElabM Unit</code>",
- "502":
+ "504":
  "<code>Verso.Code.highlightCodeWithInfos (scope : Lean.Name) (ctx : SubVerso.Highlighting.Context)\n  (code : Lean.Widget.CodeWithInfos) : Lean.MetaM SubVerso.Highlighting.Highlighted</code>",
- "501":
+ "503":
  "<code>Verso.Output.Html.relativize (path : Verso.Multi.Path) (html : Lean.Html) : Lean.Html</code>",
- "500":
+ "502":
  "<code>Verso.Doc.EmbeddedLeanSyntax.collect {m : Type → Type} {α : Type} [Monad m] [Lean.Elab.MonadInfoTree m]\n  [Lean.MonadEnv m] [MonadFinally m] (act : m α) : m α</code>",
+ "501":
+ "<code>Verso.Doc.EmbeddedLeanSyntax.save {m : Type → Type} [Monad m] [Lean.Elab.MonadInfoTree m] (stx : Lean.Syntax) : m Unit</code>",
+ "500":
+ "<code>Verso.Genre.Manual.InlineLean.lean : Elab.CodeBlockExpanderOf LeanBlockConfig</code>",
  "50":
  "<code>Verso.Doc.Elab.DocElabM (α : Type) : Type</code><span class=\"sep\"></span><div class=\"docstring\"><p>Text elaboration monad.</p><p>This monad can produce content, but it can't modify the structure of the surrounding document. It\ncan observe this structure, however.</p><p>This means it can modify the <code>DocElabM.State</code>, but it can only read from the\n<code>PartElabM.State</code>.</p></div>",
  "5":
  "<code>Type</code><span class=\"sep\"></span><div class=\"docstring\"><p>Additional block-level values for documents written in the genre.</p></div>",
  "499":
- "<code>Verso.Doc.EmbeddedLeanSyntax.save {m : Type → Type} [Monad m] [Lean.Elab.MonadInfoTree m] (stx : Lean.Syntax) : m Unit</code>",
- "498":
- "<code>Verso.Genre.Manual.InlineLean.lean : Elab.CodeBlockExpanderOf LeanBlockConfig</code>",
- "497":
  "<code>Verso.Genre.Manual.HtmlConfig.extraHead (self : HtmlConfig) : Array Lean.Html</code>",
- "496":
- "<code>Verso.Genre.Manual.HtmlAssets.extraJsFiles (self : HtmlAssets) : Std.HashSet JsFile</code>",
- "495":
+ "498":
+ "<code>Verso.Genre.Manual.HtmlAssets.extraJsFiles (self : HtmlAssets) : AssetFiles JsFile</code>",
+ "497":
  "<code>Verso.Genre.Manual.HtmlAssets.extraJs (self : HtmlAssets) : Std.HashSet JS</code>",
- "494":
+ "496":
  "<code>verso.docstring.allowMissing</code><span class=\"sep\"></span><div class=\"docstring\"><p>Whether to accept missing documentation. If false, missing docstrings are errors rather than warnings.</p></div>",
- "493":
+ "495":
  "<code>Verso.Output.Html.finalizePage (contentSecurityPolicy : Option Verso.Output.Html.ContentSecurityPolicy.Config)\n  (html : Lean.Html) (relativizeLinks : Option Verso.Multi.Path := none) (hoist repairNesting : Bool := true) :\n  Except String Lean.Html</code>",
- "492":
+ "494":
  "<code>Verso.Output.Html.writeKaTeX (dir : System.FilePath) : IO Unit</code>",
- "491": "<code>Verso.dataDir : IO System.FilePath</code>",
- "490":
+ "493": "<code>Verso.dataDir : IO System.FilePath</code>",
+ "492":
  "<code>Verso.Doc.TeX.GenreTeX (genre : Verso.Doc.Genre) (m : outParam (Type → Type)) : Type</code>",
+ "491": "<code>Verso.Doc.TeX.TeXOptions : Type</code>",
+ "490": "<code>Verso.Doc.TeX.Options (_g : Verso.Doc.Genre) : Type</code>",
  "49":
  "<code>Bool.true : Bool</code><span class=\"sep\"></span><div class=\"docstring\"><p>The Boolean value <code>true</code>, not to be confused with the proposition <code>True</code>.</p></div>",
- "489": "<code>Verso.Doc.TeX.TeXOptions : Type</code>",
- "488": "<code>Verso.Doc.TeX.Options (_g : Verso.Doc.Genre) : Type</code>",
- "487":
+ "489":
  "<code>Verso.Code.HighlightHtmlContext (TraverseContext : Type) : Type</code>",
- "486":
+ "488":
  "<code>Verso.Code.HighlightHtmlM.Context (g : Verso.Doc.Genre) : Type</code>",
- "485":
+ "487":
  "<code>Verso.Doc.Html.HtmlContext (TraverseContext TraverseState : Type) : Type</code>",
- "484":
+ "486":
  "<code>Verso.Doc.Html.HtmlT.Context (genre : Verso.Doc.Genre) : Type</code>",
- "483":
+ "485":
+ "<code>Verso.Genre.Manual.AssetFiles.ofArray {α : Type} [Ord α] [AssetFile α] (files : Array α)\n  (provenance : String := by exact asset_provenance%) : AssetFiles α</code>",
+ "484":
  "<code>Verso.Genre.Manual.diagram : Elab.CodeBlockExpanderOf DiagramConfig</code><span class=\"sep\"></span><div class=\"docstring\"><p>Renders an Illuminate diagram as a block of SVG, with an InfoView widget for interactive\npreview.</p><p>The source of the code block is elaborated and evaluated as a term of type\n<code>Illuminate.Diagram Illuminate.SVG</code>; the result is rendered to an SVG string and embedded in\nthe output. HTML output inlines the SVG; LaTeX output writes the SVG next to <code>main.tex</code> and\nincludes it via <code>\\includesvg{...}</code>.</p><pre><code>```diagram (cssWidth := \"20em\") (texWidth := \"20em\")\nIlluminate.Diagram.rect 30 20\n```\n</code></pre><p>The available arguments are:</p><ul><li><code>cssWidth := \"&lt;length&gt;\"</code> — a CSS length used in HTML output.</li><li><code>cssScale := &lt;number&gt;</code> — instead of <code>cssWidth</code>, a scale factor multiplied by the diagram's\nnatural viewBox width and emitted as an <code>em</code> value. Useful for keeping line widths\nconsistent across multiple diagrams. Mutually exclusive with <code>cssWidth</code>.</li><li><code>texWidth := \"&lt;length&gt;\"</code> — a valid LaTeX length used in PDF output.</li><li><code>+inline</code> — layout hint that omits standalone framing when the diagram is being composed\ninto a larger layout (e.g. inside the <code>row</code> directive).</li></ul><p>If neither <code>cssWidth</code> nor <code>cssScale</code> is supplied, HTML output uses <code>100%</code>. If <code>texWidth</code> is\nomitted, LaTeX output uses <code>\\textwidth</code>.</p><p><strong>LaTeX build requirements.</strong> The <code>\\includesvg</code> macro needs the <code>svg</code> LaTeX package (added\nautomatically to the preamble), the <code>inkscape</code> binary, and <code>lualatex -shell-escape</code>. Without\nthose, the document compiles to HTML but the PDF build will fail when it reaches a diagram.</p></div>",
- "482":
+ "483":
  "<code>Verso.Doc.Elab.BlockCommandOf.{u_1} (α : Sort u_1) : Sort (max 1 u_1)</code>",
- "481":
+ "482":
  "<code>Verso.Genre.Manual.licenseInfo : Elab.BlockCommandOf Unit</code><span class=\"sep\"></span><div class=\"docstring\"><p>Displays the open-source licenses of components used to build the document.</p></div>",
- "480":
+ "481":
  "<code>Verso.Genre.Manual.LicenseInfo.Section : Type</code><span class=\"sep\"></span><div class=\"docstring\"><p>A titled part of a license or notice.</p></div>",
+ "480":
+ "<code>Array LicenseInfo.Section</code><span class=\"sep\"></span><div class=\"docstring\"><p>The license or notice text in plain text, divided into sections with optional headers.</p></div>",
  "48":
  "<code>Bool.false : Bool</code><span class=\"sep\"></span><div class=\"docstring\"><p>The Boolean value <code>false</code>, not to be confused with the proposition <code>False</code>.</p></div>",
  "479":
- "<code>Array LicenseInfo.Section</code><span class=\"sep\"></span><div class=\"docstring\"><p>The license or notice text in plain text, divided into sections with optional headers.</p></div>",
- "478":
  "<code>Option String</code><span class=\"sep\"></span><div class=\"docstring\"><p>A link target used to credit the dependency's author</p></div>",
- "477":
+ "478":
  "<code>Option String</code><span class=\"sep\"></span><div class=\"docstring\"><p>How is the dependency used? This can give better credit.</p><p>Examples:</p><ul><li>\"The display of mathematical formulae is powered by KaTeX.\"</li><li>\"The graphs are rendered using Chart.js.\"</li></ul></div>",
- "476":
+ "477":
  "<code>String</code><span class=\"sep\"></span><div class=\"docstring\"><p>Dependency name. This is used in a header, and for alphabetical sorting.</p></div>",
- "475":
+ "476":
  "<code>String</code><span class=\"sep\"></span><div class=\"docstring\"><p>SPDX license identifier</p></div>",
- "474":
+ "475":
  "<code>Verso.Genre.Manual.LicenseInfo.mk (identifier dependency : String) (howUsed link : Option String)\n  (text : Array LicenseInfo.Section) : LicenseInfo</code>",
- "473":
+ "474":
  "<code>Verso.Genre.Manual.HtmlAssets.licenseInfo (self : HtmlAssets) : Std.HashSet LicenseInfo</code><span class=\"sep\"></span><div class=\"docstring\"><p>Open-source licenses, to be collected for display in the final document. The licenses of the\nenabled <code>features</code> are added automatically, so they don't need\nto be listed here.</p></div>",
- "472": "<code>Verso.Genre.Manual.TechArgs : Type</code>",
- "471":
+ "473": "<code>Verso.Genre.Manual.TechArgs : Type</code>",
+ "472":
  "<code>Verso.Genre.Manual.tech : Elab.RoleExpanderOf TechArgs</code><span class=\"sep\"></span><div class=\"docstring\"><p>Emits a reference to a technical term defined with <code>deftech.</code></p><p>Internally, these terms are found according to a key that is derived by stripping formatting\ninformation from the arguments in <code>args</code>, and then normalizing the resulting string by:</p><ol><li>lowercasing it</li><li>replacing trailing <code>\"ies\"</code> with <code>\"y\"</code></li><li>replacing consecutive runs of whitespace and/or hyphens with a single space</li></ol><p>Call with <code>(normalize := false)</code> to disable normalization, and <code>(key := some k)</code> to use <code>k</code> instead\nof the automatically-derived key.</p></div>",
- "470": "<code><span class=\"literal string\">\"y\"</span> : String</code>",
+ "471": "<code><span class=\"literal string\">\"y\"</span> : String</code>",
+ "470": "<code><span class=\"literal string\">\"ies\"</span> : String</code>",
  "47":
  "<code>Doc.Block g → g.TraverseContext → g.TraverseContext</code><span class=\"sep\"></span><div class=\"docstring\"><p>How to modify the context while traversing a given block.</p><p>It is also used during HTML generation.</p></div>",
- "469": "<code><span class=\"literal string\">\"ies\"</span> : String</code>",
- "468": "<code>Verso.Genre.Manual.DefTechArgs : Type</code>",
- "467":
+ "469": "<code>Verso.Genre.Manual.DefTechArgs : Type</code>",
+ "468":
  "<code>Verso.Doc.Elab.RoleExpanderOf.{u_1} (α : Sort u_1) : Sort (max u_1 1)</code>",
- "466":
+ "467":
  "<code>Verso.Genre.Manual.deftech : Elab.RoleExpanderOf DefTechArgs</code><span class=\"sep\"></span><div class=\"docstring\"><p>Defines a technical term.</p><p>Internally, these definitions are saved according to a key that is derived by stripping formatting\ninformation from the arguments in <code>args</code>, and then normalizing the resulting string by:</p><ol><li>lowercasing it</li><li>replacing trailing <code>\"ies\"</code> with <code>\"y\"</code></li><li>replacing consecutive runs of whitespace and/or hyphens with a single space</li></ol><p>Call with <code>(normalize := false)</code> to disable normalization, and <code>(key := some k)</code> to use <code>k</code> instead\nof the automatically-derived key.</p><p>Uses of <code>tech</code> use the same process to derive a key, and the key is matched against the <code>deftech</code> table.</p></div>",
- "465":
+ "466":
  "<code>pp.deepTerms</code><span class=\"sep\"></span><div class=\"docstring\"><p>(pretty printer) display deeply nested terms, replacing them with <code>⋯</code> if set to false</p></div>",
- "464": "<code>?m.27</code>",
- "463": "<code>sorry → sorry</code>",
- "462":
+ "465": "<code>?m.27</code>",
+ "464": "<code>sorry → sorry</code>",
+ "463":
  "<div class=\"docstring\"><p>Assuming <code>x</code> is a variable in the local context with an inductive type,\n<code>induction x</code> applies induction on <code>x</code> to the main goal,\nproducing one goal for each constructor of the inductive type,\nin which the target is replaced by a general instance of that constructor\nand an inductive hypothesis is added for each recursive argument to the constructor.\nIf the type of an element in the local context depends on <code>x</code>,\nthat element is reverted and reintroduced afterward,\nso that the inductive hypothesis incorporates that hypothesis as well.</p><p>For example, given <code>n : Nat</code> and a goal with a hypothesis <code>h : P n</code> and target <code>Q n</code>,\n<code>induction n</code> produces one goal with hypothesis <code>h : P 0</code> and target <code>Q 0</code>,\nand one goal with hypotheses <code>h : P (Nat.succ a)</code> and <code>ih₁ : P a → Q a</code> and target <code>Q (Nat.succ a)</code>.\nHere the names <code>a</code> and <code>ih₁</code> are chosen automatically and are not accessible.\nYou can use <code>with</code> to provide the variables names for each constructor.</p><ul><li><code>induction e</code>, where <code>e</code> is an expression instead of a variable,\ngeneralizes <code>e</code> in the goal, and then performs induction on the resulting variable.</li><li><code>induction e using r</code> allows the user to specify the principle of induction that should be used.\nHere <code>r</code> should be a term whose result type must be of the form <code>C t</code>,\nwhere <code>C</code> is a bound variable and <code>t</code> is a (possibly empty) sequence of bound variables</li><li><code>induction e generalizing z₁ ... zₙ</code>, where <code>z₁ ... zₙ</code> are variables in the local context,\ngeneralizes over <code>z₁ ... zₙ</code> before applying the induction but then introduces them in each goal.\nIn other words, the net effect is that each inductive hypothesis is generalized.</li><li>Given <code>x : Nat</code>, <code>induction x with | zero =&gt; tac₁ | succ x' ih =&gt; tac₂</code>\nuses tactic <code>tac₁</code> for the <code>zero</code> case, and <code>tac₂</code> for the <code>succ</code> case.</li></ul></div>",
- "461":
+ "462":
  "<code>Verso.Genre.Manual.optionDocs : Elab.BlockCommandOf optionDocs.Args</code>",
- "460":
+ "461":
  "<code>Verso.Genre.Manual.tactic : Elab.DirectiveExpanderOf TacticDocsOptions</code>",
+ "460":
+ "<code>Verso.Genre.Manual.docstring : Elab.BlockCommandOf DocstringConfig</code>",
  "46":
  "<code>Verso.Doc.TraverseBlock.mk {g : Doc.Genre} (inBlock : Doc.Block g → g.TraverseContext → g.TraverseContext) :\n  Doc.TraverseBlock g</code>",
  "459":
- "<code>Verso.Genre.Manual.docstring : Elab.BlockCommandOf DocstringConfig</code>",
- "458":
  "<code>List.forA.{u, v, w} {m : Type u → Type v} [Applicative m] {α : Type w} («as» : List α) (f : α → m PUnit) : m PUnit</code><span class=\"sep\"></span><div class=\"docstring\"><p>Applies the applicative action <code>f</code> to every element in the list, in order.</p><p>If <code>m</code> is also a <code>Monad</code>, then using <code>List.forM</code> can be more efficient.</p><p><code>List.mapA</code> is a variant that collects results.</p></div>",
- "457":
+ "458":
  "<code>List.mapM.{u, v, w} {m : Type u → Type v} [Monad m] {α : Type w} {β : Type u} (f : α → m β) («as» : List α) : m (List β)</code><span class=\"sep\"></span><div class=\"docstring\"><p>Applies the monadic action <code>f</code> to every element in the list, left-to-right, and returns the list of\nresults.</p><p>This implementation is tail recursive. <code>List.mapM'</code> is a non-tail-recursive variant that may be\nmore convenient to reason about. <code>List.forM</code> is the variant that discards the results and\n<code>List.mapA</code> is the variant that works with <code>Applicative</code>.</p></div>",
- "456":
+ "457":
  "<code>PUnit.{u} : Sort u</code><span class=\"sep\"></span><div class=\"docstring\"><p>The canonical universe-polymorphic type with just one element.</p><p>It should be used in contexts that require a type to be universe polymorphic, thus disallowing\n<code>Unit</code>.</p></div>",
- "455": "<code>α → m PUnit</code>",
- "454": "<code>List α</code>",
- "453": "<code>Type w</code>",
- "452": "<code>Type u → Type v</code>",
- "451":
+ "456": "<code>α → m PUnit</code>",
+ "455": "<code>List α</code>",
+ "454": "<code>Type w</code>",
+ "453": "<code>Type u → Type v</code>",
+ "452":
  "<code>List.forM.{u, v, w} {m : Type u → Type v} [Monad m] {α : Type w} («as» : List α) (f : α → m PUnit) : m PUnit</code><span class=\"sep\"></span><div class=\"docstring\"><p>Applies the monadic action <code>f</code> to every element in the list, in order.</p><p><code>List.mapM</code> is a variant that collects results. <code>List.forA</code> is a variant that works on any\n<code>Applicative</code>.</p></div>",
- "450":
+ "451":
  "<code>Verso.Genre.Manual.TableConfig.Alignment.right : TableConfig.Alignment</code>",
+ "450":
+ "<code>Verso.Genre.Manual.TableConfig.Alignment.center : TableConfig.Alignment</code>",
  "45":
  "<code>Doc.Part g → g.TraverseContext → g.TraverseContext</code><span class=\"sep\"></span><div class=\"docstring\"><p>How to modify the context while traversing the contents of a given part. This is applied after\n<code>part</code> and <code>genrePart</code> have rewritten the text, if applicable.</p><p>It is also used during HTML generation.</p></div>",
  "449":
- "<code>Verso.Genre.Manual.TableConfig.Alignment.center : TableConfig.Alignment</code>",
- "448":
  "<code>Verso.Genre.Manual.TableConfig.Alignment.left : TableConfig.Alignment</code>",
- "447":
+ "448":
  "<code>Verso.Genre.Manual.table : Elab.DirectiveExpanderOf TableConfig</code>",
- "446":
+ "447":
  "<code>Verso.Genre.Manual.paragraph : Elab.DirectiveExpanderOf Unit</code><span class=\"sep\"></span><div class=\"docstring\"><p>Indicates that all the block-level elements contained within the directive are a single logical\nparagraph. In HTML output, they are rendered with less space between them, and LaTeX renders them as\na single paragraph (e.g. without extraneous indentation).</p></div>",
- "445":
+ "446":
  "<code>Verso.Genre.Manual.ref : Elab.RoleExpanderOf RoleArgs</code><span class=\"sep\"></span><div class=\"docstring\"><p>Inserts a reference to the provided tag.</p></div>",
- "444":
+ "445":
  "<code>Verso.Genre.Manual.HtmlConfig.extraHead (self : HtmlConfig) : Array Lean.Html</code><span class=\"sep\"></span><div class=\"docstring\"><p>Extra elements to add to every page's <code>head</code> tag</p></div>",
+ "444":
+ "<code>Verso.Genre.Manual.HtmlAssets.extraJsFiles (self : HtmlAssets) : AssetFiles JsFile</code><span class=\"sep\"></span><div class=\"docstring\"><p>Extra JS to be written to the filesystem in the Verso data directory and loaded by each <code>&lt;head&gt;</code></p></div>",
  "443":
- "<code>Verso.Genre.Manual.HtmlAssets.extraJsFiles (self : HtmlAssets) : Std.HashSet JsFile</code><span class=\"sep\"></span><div class=\"docstring\"><p>Extra JS to be written to the filesystem in the Verso data directory and loaded by each <code>&lt;head&gt;</code></p></div>",
- "442":
  "<code>Verso.Genre.Manual.HtmlAssets.extraJs (self : HtmlAssets) : Std.HashSet JS</code><span class=\"sep\"></span><div class=\"docstring\"><p>Extra JS to be included inline into every <code>&lt;head&gt;</code> via <code>&lt;script&gt;</code> tags</p></div>",
- "441":
+ "442":
  "<code>Verso.Genre.Manual.HtmlConfig.contentSecurityPolicy (self : HtmlConfig) : Output.Html.ContentSecurityPolicy.Config</code>",
- "440": "<code>HtmlAssets</code>",
+ "441": "<code>HtmlAssets</code>",
+ "440":
+ "<code>Verso.Genre.Manual.HtmlAssets.combine (assets moreAssets : HtmlAssets) : HtmlAssets</code><span class=\"sep\"></span><div class=\"docstring\"><p>Combines two sets of HTML assets.</p><p>The result keeps every file of both, including files that conflict, so it doesn't depend on the\norder of the arguments.</p></div>",
  "44":
  "<code>Verso.Doc.TraversePart.mk {g : Doc.Genre} (inPart : Doc.Part g → g.TraverseContext → g.TraverseContext) :\n  Doc.TraversePart g</code>",
- "439":
- "<code>Verso.Genre.Manual.HtmlAssets.combine (assets moreAssets : HtmlAssets) : HtmlAssets</code><span class=\"sep\"></span><div class=\"docstring\"><p>Combines two sets of HTML assets.</p><p>If <code>moreAssets</code> contains named file assets whose names conflict with those in <code>assets</code>,\nthen the version in <code>assets</code> is used.</p></div>",
- "438": "<code>HtmlFeatures</code>",
- "437":
+ "439": "<code>HtmlFeatures</code>",
+ "438":
  "<code>Std.HashSet LicenseInfo</code><span class=\"sep\"></span><div class=\"docstring\"><p>Open-source licenses, to be collected for display in the final document. The licenses of the\nenabled <code>features</code> are added automatically, so they don't need\nto be listed here.</p></div>",
+ "437":
+ "<code>AssetFiles DataFile</code><span class=\"sep\"></span><div class=\"docstring\"><p>Extra files to be placed in the Verso data directory</p></div>",
  "436":
- "<code>Std.HashSet DataFile</code><span class=\"sep\"></span><div class=\"docstring\"><p>Extra files to be placed in the Verso data directory</p></div>",
+ "<code>AssetFiles CssFile</code><span class=\"sep\"></span><div class=\"docstring\"><p>Extra CSS to be written to the filesystem in the Verso data directory and loaded by each <code>&lt;head&gt;</code></p></div>",
  "435":
- "<code>Std.HashSet CssFile</code><span class=\"sep\"></span><div class=\"docstring\"><p>Extra CSS to be written to the filesystem in the Verso data directory and loaded by each <code>&lt;head&gt;</code></p></div>",
+ "<code>AssetFiles JsFile</code><span class=\"sep\"></span><div class=\"docstring\"><p>Extra JS to be written to the filesystem in the Verso data directory and loaded by each <code>&lt;head&gt;</code></p></div>",
  "434":
- "<code>Std.HashSet JsFile</code><span class=\"sep\"></span><div class=\"docstring\"><p>Extra JS to be written to the filesystem in the Verso data directory and loaded by each <code>&lt;head&gt;</code></p></div>",
- "433":
  "<code>Std.HashSet JS</code><span class=\"sep\"></span><div class=\"docstring\"><p>Extra JS to be included inline into every <code>&lt;head&gt;</code> via <code>&lt;script&gt;</code> tags</p></div>",
- "432":
+ "433":
  "<code>Std.HashSet CSS</code><span class=\"sep\"></span><div class=\"docstring\"><p>Extra CSS to be included inline into every <code>&lt;head&gt;</code> via <code>&lt;style&gt;</code> tags</p></div>",
- "431":
+ "432":
  "<code>HtmlFeatures</code><span class=\"sep\"></span><div class=\"docstring\"><p>Which bundled features should be included?</p></div>",
+ "431":
+ "<code>Verso.Genre.Manual.HtmlAssets.mk (features : HtmlFeatures) (extraCss : Std.HashSet CSS) (extraJs : Std.HashSet JS)\n  (extraJsFiles : AssetFiles JsFile) (extraCssFiles : AssetFiles CssFile) (extraDataFiles : AssetFiles DataFile)\n  (licenseInfo : Std.HashSet LicenseInfo) : HtmlAssets</code>",
  "430":
- "<code>Verso.Genre.Manual.HtmlAssets.mk (features : HtmlFeatures) (extraCss : Std.HashSet CSS) (extraJs : Std.HashSet JS)\n  (extraJsFiles : Std.HashSet JsFile) (extraCssFiles : Std.HashSet CssFile) (extraDataFiles : Std.HashSet DataFile)\n  (licenseInfo : Std.HashSet LicenseInfo) : HtmlAssets</code>",
+ "<code>Verso.Genre.Manual.manualMain (text : Part Manual) (extensionImpls : ExtensionImpls := by exact extension_impls%)\n  (options : List String) (config : RenderConfig := { }) (extraSteps : List ExtraStep := []) : IO UInt32</code>",
  "43":
  "<code>Verso.Doc.Genre.Inline (self : Doc.Genre) : Type</code><span class=\"sep\"></span><div class=\"docstring\"><p>Additional inline-level values for documents written in the genre.</p></div>",
  "429":
- "<code>Verso.Genre.Manual.manualMain (text : Part Manual) (extensionImpls : ExtensionImpls := by exact extension_impls%)\n  (options : List String) (config : RenderConfig := { }) (extraSteps : List ExtraStep := []) : IO UInt32</code>",
- "428":
  "<code>Verso.Genre.Manual.InlineToTeX (genre : Genre) (m : Type → Type) : Type</code>",
- "427":
+ "428":
  "<code>Option (InlineToTeX Manual (ReaderT ExtensionImpls (BuildLogT IO)))</code><span class=\"sep\"></span><div class=\"docstring\"><p>How to generate TeX. If <code>none</code>, generating TeX from a document that contains this inline\nwill fail.</p></div>",
- "426":
+ "427":
  "<code>Verso.Doc.Inline (genre : Genre) : Type</code><span class=\"sep\"></span><div class=\"docstring\"><p>Inline content that is part of the text flow.</p></div>",
- "425":
+ "426":
  "<code>InternalId → Lean.Json → Array (Doc.Inline Manual) → Except String (Array (String × Lean.Html))</code><span class=\"sep\"></span><div class=\"docstring\"><p>Should this inline be an entry in the page-local ToC? If so, how should it be represented?</p><p>Entries should be returned as a preference-ordered array of representations. Each representation\nconsists of a string and some HTML; the string should represent the HTML's content if all\nformatting were stripped. Items are compared for string equality, with later suggestions used in\ncase of overlap, but the HTML is what's displayed.</p><p>The empty array means that the inline should not be included.</p></div>",
- "424":
+ "425":
  "<code>Verso.Genre.Manual.InlineToHtml (genre : Genre) (m : Type → Type) : Type</code>",
- "423":
+ "424":
  "<code>Option (InlineToHtml Manual (ReaderT Multi.AllRemotes (ReaderT ExtensionImpls (BuildLogT IO))))</code><span class=\"sep\"></span><div class=\"docstring\"><p>How to generate HTML. If <code>none</code>, generating HTML from a document that contains this inline will fail.</p></div>",
- "422":
+ "423":
  "<code>Verso.Genre.Manual.InlineTraversal (genre : Genre) : Type</code>",
- "421":
+ "422":
  "<code>InlineTraversal Manual</code><span class=\"sep\"></span><div class=\"docstring\"><p>Given the contents of the <code>data</code> field of the corresponding\n<code>Manual.Inline</code> and the contained inline elements, carry out the traversal pass.</p><p>In addition to updating the cross-reference state through the available monadic effects, a\ntraversal may additionally replace the element with another one. This can be used to e.g. emit a\ncross-reference once the target becomes available in the state. To replace the element, return\n<code>some</code>. To leave it as is, return <code>none</code>.</p></div>",
- "420":
+ "421":
  "<code>Verso.Genre.Manual.InlineDescr.mk (toHtmlAssets : HtmlAssets) (init : TraverseState → TraverseState)\n  (traverse : InlineTraversal Manual)\n  (toHtml : Option (InlineToHtml Manual (ReaderT Multi.AllRemotes (ReaderT ExtensionImpls (BuildLogT IO)))))\n  (localContentItem : InternalId → Lean.Json → Array (Doc.Inline Manual) → Except String (Array (String × Lean.Html)))\n  (toTeX : Option (InlineToTeX Manual (ReaderT ExtensionImpls (BuildLogT IO)))) (usePackages preamble : List String) :\n  InlineDescr</code>",
+ "420":
+ "<code>Verso.Genre.Manual.InlineDescr : Type</code><span class=\"sep\"></span><div class=\"docstring\"><p>Implementations of all the operations needed to use an inline element.</p></div>",
  "42":
  "<code>[MonadReader g.TraverseContext m] →\n  [MonadState g.TraverseState m] → g.Inline → Array (Doc.Inline g) → m (Option (Doc.Inline g))</code><span class=\"sep\"></span><div class=\"docstring\"><p>The traversal of genre-specific inline values. If it returns <code>none</code>, then no rewrite is performed.</p></div>",
  "419":
- "<code>Verso.Genre.Manual.InlineDescr : Type</code><span class=\"sep\"></span><div class=\"docstring\"><p>Implementations of all the operations needed to use an inline element.</p></div>",
- "418":
  "<code>List String</code><span class=\"sep\"></span><div class=\"docstring\"><p>Required items in the TeX preamble</p></div>",
- "417":
+ "418":
  "<code>List String</code><span class=\"sep\"></span><div class=\"docstring\"><p>Required TeX <code>\\usepackage</code> lines</p></div>",
- "416":
+ "417":
  "<code>Verso.Genre.Manual.BlockToTeX (genre : Genre) (m : Type → Type) : Type</code>",
- "415":
+ "416":
  "<code>Option (BlockToTeX Manual (ReaderT ExtensionImpls (BuildLogT IO)))</code><span class=\"sep\"></span><div class=\"docstring\"><p>How to generate TeX. If <code>none</code>, generating TeX from a document that contains this block\nwill fail.</p></div>",
- "414":
+ "415":
  "<code>Verso.Doc.Block (genre : Genre) : Type</code><span class=\"sep\"></span><div class=\"docstring\"><p>Block-level content in a document.</p></div>",
- "413":
+ "414":
  "<code>InternalId → Lean.Json → Array (Doc.Block Manual) → Except String (Array (String × Lean.Html))</code><span class=\"sep\"></span><div class=\"docstring\"><p>Should this block be an entry in the page-local ToC? If so, how should it be represented?</p><p>Entries should be returned as a preference-ordered array of representations. Each representation\nconsists of a string and some HTML; the string should represent the HTML's content if all\nformatting were stripped. Items are compared for string equality, with later suggestions used in\ncase of overlap, but the HTML is what's displayed. Exceptions are logged as errors during HTML\ngeneration.</p><p>The empty array means that the block should not be included.</p></div>",
- "412":
+ "413":
  "<code>Verso.BuildLogT (m : Type → Type) : Type → Type</code><span class=\"sep\"></span><div class=\"docstring\"><p>Equips a monad with a <code>Logger</code>, and thus a <code>MonadBuildLog</code> instance.</p></div>",
- "411": "<code>Verso.Genre.Manual.ExtensionImpls : Type</code>",
- "410":
+ "412": "<code>Verso.Genre.Manual.ExtensionImpls : Type</code>",
+ "411":
  "<code>Verso.Multi.AllRemotes : Type</code><span class=\"sep\"></span><div class=\"docstring\"><p>All remote data that was loaded.</p></div>",
+ "410":
+ "<code>ReaderT.{u, v} (ρ : Type u) (m : Type u → Type v) (α : Type u) : Type (max u v)</code><span class=\"sep\"></span><div class=\"docstring\"><p>Adds the ability to access a read-only value of type <code>ρ</code> to a monad. The value can be locally\noverridden by <code>withReader</code>, but it cannot be mutated.</p><p>Actions in the resulting monad are functions that take the local value as a parameter, returning\nordinary actions in <code>m</code>.</p></div>",
  "41":
  "<code>Array.{u} (α : Type u) : Type u</code><span class=\"sep\"></span><div class=\"docstring\"><p><code>Array α</code> is the type of <a href=\"https://en.wikipedia.org/wiki/Dynamic_array\">dynamic arrays</a> with elements\nfrom <code>α</code>. This type has special support in the runtime.</p><p>Arrays perform best when unshared. As long as there is never more than one reference to an array,\nall updates will be performed <em>destructively</em>. This results in performance comparable to mutable\narrays in imperative programming languages.</p><p>An array has a size and a capacity. The size is the number of elements present in the array, while\nthe capacity is the amount of memory currently allocated for elements. The size is accessible via\n<code>Array.size</code>, but the capacity is not observable from Lean code. <code>Array.emptyWithCapacity n</code> creates\nan array which is equal to <code>#[]</code>, but internally allocates an array of capacity <code>n</code>. When the size\nexceeds the capacity, allocation is required to grow the array.</p><p>From the point of view of proofs, <code>Array α</code> is just a wrapper around <code>List α</code>.</p></div>",
  "409":
- "<code>ReaderT.{u, v} (ρ : Type u) (m : Type u → Type v) (α : Type u) : Type (max u v)</code><span class=\"sep\"></span><div class=\"docstring\"><p>Adds the ability to access a read-only value of type <code>ρ</code> to a monad. The value can be locally\noverridden by <code>withReader</code>, but it cannot be mutated.</p><p>Actions in the resulting monad are functions that take the local value as a parameter, returning\nordinary actions in <code>m</code>.</p></div>",
- "408":
  "<code>Verso.Genre.Manual.BlockToHtml (genre : Genre) (m : Type → Type) : Type</code>",
- "407":
+ "408":
  "<code>Option (BlockToHtml Manual (ReaderT Multi.AllRemotes (ReaderT ExtensionImpls (BuildLogT IO))))</code><span class=\"sep\"></span><div class=\"docstring\"><p>How to generate HTML. If <code>none</code>, generating HTML from a document that contains this block\nwill fail.</p></div>",
- "406": "<code>Verso.Genre.Manual.BlockTraversal (genre : Genre) : Type</code>",
- "405":
+ "407": "<code>Verso.Genre.Manual.BlockTraversal (genre : Genre) : Type</code>",
+ "406":
  "<code>BlockTraversal Manual</code><span class=\"sep\"></span><div class=\"docstring\"><p>How the traversal phase should process this block</p></div>",
- "404": "<code>Verso.Genre.Manual.TraverseState : Type</code>",
- "403":
+ "405": "<code>Verso.Genre.Manual.TraverseState : Type</code>",
+ "404":
  "<code>TraverseState → TraverseState</code><span class=\"sep\"></span><div class=\"docstring\"><p>All registered initializers are called in the state prior to the first traversal.</p></div>",
- "402":
+ "403":
  "<code>Verso.Genre.Manual.LicenseInfo : Type</code><span class=\"sep\"></span><div class=\"docstring\"><p>A description of an open-source license used by a frontend component that's included in\ngenerated HTML. This is used to create an attribution page.</p></div>",
- "401": "<code>Verso.Genre.Manual.DataFile : Type</code>",
- "400":
+ "402": "<code>Verso.Genre.Manual.DataFile : Type</code>",
+ "401":
  "<code>Verso.Genre.Manual.CssFile : Type</code><span class=\"sep\"></span><div class=\"docstring\"><p>An extra CSS file to be emitted and added to the page.</p></div>",
+ "400":
+ "<code>Verso.Genre.Manual.JsFile : Type</code><span class=\"sep\"></span><div class=\"docstring\"><p>An extra JS file to be emitted and added to the page.</p></div>",
  "40":
  "<code>Verso.Doc.Genre.Block (self : Doc.Genre) : Type</code><span class=\"sep\"></span><div class=\"docstring\"><p>Additional block-level values for documents written in the genre.</p></div>",
  "4":
  "<code>Type</code><span class=\"sep\"></span><div class=\"docstring\"><p>The metadata that may be associated with each <code>Part</code> (e.g. author, publication date,\ncross-referencing identifier).</p></div>",
  "399":
- "<code>Verso.Genre.Manual.JsFile : Type</code><span class=\"sep\"></span><div class=\"docstring\"><p>An extra JS file to be emitted and added to the page.</p></div>",
+ "<code>Verso.Genre.Manual.AssetFiles (α : Type) [Ord α] : Type</code><span class=\"sep\"></span><div class=\"docstring\"><p>Files for a page, indexed by their filenames.</p><p>Each file is stored with it's <em>provenance</em>: the names of the declarations that added it. If multiple\nuser extensions add assets with clashing filenames, they're all tracked along with their provenance\nto enable a good error message.</p></div>",
  "398":
  "<code>Verso.Genre.Manual.JS : Type</code><span class=\"sep\"></span><div class=\"docstring\"><p>JavaScript code.</p></div>",
  "397":
@@ -582,7 +586,7 @@
  "300":
  "<code>List Post.Category</code><span class=\"sep\"></span><div class=\"docstring\"><p>The categories in which to include the post</p></div>",
  "30":
- "<code>MonadState.{u, v} (σ : outParam (Type u)) (m : Type u → Type v) : Type (max (u + 1) v)</code><span class=\"sep\"></span><div class=\"docstring\"><p>State monads provide a value of a given type (the <em>state</em>) that can be retrieved or replaced.\nInstances may implement these operations by passing state values around, by using a mutable\nreference cell (e.g. <code>ST.Ref σ</code>), or in other ways.</p><p>In this class, <code>σ</code> is an <code>outParam</code>, which means that it is inferred from <code>m</code>. <code>MonadStateOf σ</code>\nprovides the same operations, but allows <code>σ</code> to influence instance synthesis.</p><p>The mutable state of a state monad is visible between multiple <code>do</code>-blocks or functions, unlike\n<a href=\"https://lean-lang.org/doc/reference/4.38.0-rc1/find/?domain=Verso.Genre.Manual.section&amp;name=do-notation-let-mut\">local mutable state</a> in <code>do</code>-notation.</p></div>",
+ "<code>MonadState.{u, v} (σ : outParam (Type u)) (m : Type u → Type v) : Type (max (u + 1) v)</code><span class=\"sep\"></span><div class=\"docstring\"><p>State monads provide a value of a given type (the <em>state</em>) that can be retrieved or replaced.\nInstances may implement these operations by passing state values around, by using a mutable\nreference cell (e.g. <code>ST.Ref σ</code>), or in other ways.</p><p>In this class, <code>σ</code> is an <code>outParam</code>, which means that it is inferred from <code>m</code>. <code>MonadStateOf σ</code>\nprovides the same operations, but allows <code>σ</code> to influence instance synthesis.</p><p>The mutable state of a state monad is visible between multiple <code>do</code>-blocks or functions, unlike\n<a href=\"https://lean-lang.org/doc/reference/4.38.0-rc2/find/?domain=Verso.Genre.Manual.section&amp;name=do-notation-let-mut\">local mutable state</a> in <code>do</code>-notation.</p></div>",
  "3":
  "<code>Verso.Doc.Genre.mk (PartMetadata Block Inline TraverseContext TraverseState : Type) : Doc.Genre</code>",
  "299":
@@ -905,7 +909,7 @@
  "<code>Lean.Html.render (h : Html) : String</code><span class=\"sep\"></span><div class=\"docstring\"><p>Renders into a string to be consumed by browsers.\nThe input's structure is respected as much as possible:</p><ul><li><p>No whitespace is added or removed.</p></li><li><p>Tag names are not escaped.</p></li></ul><p>The output uses <a href=\"https://html.spec.whatwg.org/dev/syntax.html\">HTML5 syntax</a>.\nIt is not compatible with <a href=\"https://html.spec.whatwg.org/dev/xhtml.html\">XML syntax for HTML</a>.</p><h1>Details of the output syntax</h1><p>We make the following XML-compatible choices:</p><ul><li><p>Void elements with <code>isEmpty</code> children are rendered as self-closing tags.</p><ul><li>Void elements with non-<code>isEmpty</code> children are rendered like normal elements.\nSuch elements are forbidden by the HTML spec.</li></ul></li><li><p>Attribute values are always double-quoted.</p></li></ul><p>And the following incompatible choices:</p><ul><li>Attributes with empty values are <a href=\"https://www.w3.org/TR/xhtml1/#h-4.5\">minimized</a>.</li></ul></div>",
  "135": "<code>Html → m Html</code>",
  "134":
- "<code>Monad.{u, v} (m : Type u → Type v) : Type (max (u + 1) v)</code><span class=\"sep\"></span><div class=\"docstring\"><p><a href=\"https://en.wikipedia.org/wiki/Monad_(functional_programming)\">Monads</a> are an abstraction of\nsequential control flow and side effects used in functional programming. Monads allow both\nsequencing of effects and data-dependent effects: the values that result from an early step may\ninfluence the effects carried out in a later step.</p><p>The <code>Monad</code> API may be used directly. However, it is most commonly accessed through\n<a href=\"https://lean-lang.org/doc/reference/4.38.0-rc1/find/?domain=Verso.Genre.Manual.section&amp;name=do-notation\"><code>do</code>-notation</a>.</p><p>Most <code>Monad</code> instances provide implementations of <code>pure</code> and <code>bind</code>, and use default implementations\nfor the other methods inherited from <code>Applicative</code>. Monads should satisfy certain laws, but\ninstances are not required to prove this. An instance of <code>LawfulMonad</code> expresses that a given\nmonad's operations are lawful.</p></div>",
+ "<code>Monad.{u, v} (m : Type u → Type v) : Type (max (u + 1) v)</code><span class=\"sep\"></span><div class=\"docstring\"><p><a href=\"https://en.wikipedia.org/wiki/Monad_(functional_programming)\">Monads</a> are an abstraction of\nsequential control flow and side effects used in functional programming. Monads allow both\nsequencing of effects and data-dependent effects: the values that result from an early step may\ninfluence the effects carried out in a later step.</p><p>The <code>Monad</code> API may be used directly. However, it is most commonly accessed through\n<a href=\"https://lean-lang.org/doc/reference/4.38.0-rc2/find/?domain=Verso.Genre.Manual.section&amp;name=do-notation\"><code>do</code>-notation</a>.</p><p>Most <code>Monad</code> instances provide implementations of <code>pure</code> and <code>bind</code>, and use default implementations\nfor the other methods inherited from <code>Applicative</code>. Monads should satisfy certain laws, but\ninstances are not required to prove this. An instance of <code>LawfulMonad</code> expresses that a given\nmonad's operations are lawful.</p></div>",
  "133": "<code>Type → Type u_1</code>",
  "132":
  "<code>Lean.Html.rewritePostM.{u_1} {m : Type → Type u_1} [Monad m] (fn : Html → m Html) : Html → m Html</code><span class=\"sep\"></span><div class=\"docstring\"><p>Rewrites the forest by using <code>fn</code> to transform every node.\nTraversal proceeds in post-order:\n<code>fn</code> receives <code>element</code> and <code>seq</code> nodes with already-rewritten children.</p></div>",
@@ -963,7 +967,7 @@
  "106":
  "<code>Functor.{u, v} (f : Type u → Type v) : Type (max (u + 1) v)</code><span class=\"sep\"></span><div class=\"docstring\"><p>A functor in the sense used in functional programming, which means a function <code>f : Type u → Type v</code>\nhas a way of mapping a function over its contents. This <code>map</code> operator is written <code>&lt;$&gt;</code>, and\noverloaded via <code>Functor</code> instances.</p><p>This <code>map</code> function should respect identity and function composition. In other words, for all terms\n<code>v : f α</code>, it should be the case that:</p><ul><li><p><code>id &lt;$&gt; v = v</code></p></li><li><p>For all functions <code>h : β → γ</code> and <code>g : α → β</code>, <code>(h ∘ g) &lt;$&gt; v = h &lt;$&gt; g &lt;$&gt; v</code></p></li></ul><p>While all <code>Functor</code> instances should live up to these requirements, they are not required to <em>prove</em>\nthat they do. Proofs may be required or provided via the <code>LawfulFunctor</code> class.</p><p>Assuming that instances are lawful, this definition corresponds to the category-theoretic notion of\n<a href=\"https://en.wikipedia.org/wiki/Functor\">functor</a> in the special case where the category is the\ncategory of types and functions between them.</p></div>",
  "105":
- "<code>Applicative.{u, v} (f : Type u → Type v) : Type (max (u + 1) v)</code><span class=\"sep\"></span><div class=\"docstring\"><p>An <a href=\"https://lean-lang.org/doc/reference/4.38.0-rc1/find/?domain=Verso.Genre.Manual.section&amp;name=monads-and-do\">applicative functor</a> is more powerful than a <code>Functor</code>, but\nless powerful than a <code>Monad</code>.</p><p>Applicative functors capture sequencing of effects with the <code>&lt;*&gt;</code> operator, overloaded as <code>seq</code>, but\nnot data-dependent effects. The results of earlier computations cannot be used to control later\neffects.</p><p>Applicative functors should satisfy four laws. Instances of <code>Applicative</code> are not required to prove\nthat they satisfy these laws, which are part of the <code>LawfulApplicative</code> class.</p></div>",
+ "<code>Applicative.{u, v} (f : Type u → Type v) : Type (max (u + 1) v)</code><span class=\"sep\"></span><div class=\"docstring\"><p>An <a href=\"https://lean-lang.org/doc/reference/4.38.0-rc2/find/?domain=Verso.Genre.Manual.section&amp;name=monads-and-do\">applicative functor</a> is more powerful than a <code>Functor</code>, but\nless powerful than a <code>Monad</code>.</p><p>Applicative functors capture sequencing of effects with the <code>&lt;*&gt;</code> operator, overloaded as <code>seq</code>, but\nnot data-dependent effects. The results of earlier computations cannot be used to control later\neffects.</p><p>Applicative functors should satisfy four laws. Instances of <code>Applicative</code> are not required to prove\nthat they satisfy these laws, which are part of the <code>LawfulApplicative</code> class.</p></div>",
  "104":
  "<code>ArgParse.ValDesc m α</code><span class=\"sep\"></span><div class=\"docstring\"><p>A canonical way to convert a Verso argument into a given type.</p></div>",
  "103":

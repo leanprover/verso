@@ -3788,4 +3788,20 @@
         "number": null},
        {"title": "Release Notes", "shortTitle": null, "number": null},
        {"title": "Verso 4.35.0", "shortTitle": null, "number": "4"}]},
+     "address": "/releases/"}],
+   "asset-files-by-name":
+   [{"id": "asset-files-by-name",
+     "data":
+     {"version": "4.38.0",
+      "title": "Detection of HTML Asset Conflicts",
+      "searchPriority": 25,
+      "prs": [1184],
+      "context":
+      [{"title": "Writing Documentation in Lean with Verso",
+        "shortTitle": "Documentation with Verso",
+        "number": null},
+       {"title": "Release Notes", "shortTitle": null, "number": null},
+       {"title": "Verso 4.38.0 (in development)",
+        "shortTitle": null,
+        "number": "1"}]},
      "address": "/releases/"}]}}}
