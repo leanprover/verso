@@ -19,6 +19,7 @@ namespace Verso.Genre.Manual.Html
 open Std (HashSet)
 open Verso.Output Html Multi
 open Lean (Html)
+open Verso.Stem
 
 public structure Toc.Meta where
   title : Html

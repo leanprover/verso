@@ -19,6 +19,7 @@ open Lean
 open Verso.Output.Html
 open Verso.Doc.Elab
 open Lean.Doc (CodeBlockView)
+open Verso.Stem
 
 /--
 A progress tracker that shows how many symbols are documented.

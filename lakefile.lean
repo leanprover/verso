@@ -8,6 +8,7 @@ require illuminate from git "https://github.com/leanprover/illuminate"@"main"
 require Cli from git "https://github.com/leanprover/lean4-cli"@"main"
 
 package verso where
+  restoreAllArtifacts := true
 
 @[default_target]
 lean_lib VersoUtil where
@@ -88,6 +89,13 @@ lean_lib VersoBlog where
   srcDir := "src/verso-blog"
   roots := #[`VersoBlog]
   precompileLibrary := true
+
+@[default_target]
+lean_lib VersoStem where
+  srcDir := "src/verso-stem"
+  roots := #[`VersoStem]
+  precompileLibrary := true
+  needs := #[staticWeb]
 
 @[default_target]
 lean_lib VersoManual where

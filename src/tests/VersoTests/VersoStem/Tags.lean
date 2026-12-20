@@ -10,9 +10,10 @@ meta import VersoManual
 
 set_option doc.verso true
 
-namespace Verso.Tests.Tags
+namespace Verso.Tests.VersoStem.Tags
 
 open Verso Genre Manual
+open Verso.Stem hiding PartMetadata
 
 /-! Tests for assigning user-chosen tags with {name}`providedTag`. -/
 
@@ -61,7 +62,7 @@ A tag that another element already holds is refused, and the element that asked 
 without an external tag.
 -/
 /--
-info: Duplicate tag 'my-tag'
+info: Duplicate tag `my-tag`
 An error was encountered!
 ---
 info: (false, some "my-tag", none, true)
@@ -81,7 +82,7 @@ A name that a machine-assigned tag already holds is refused for the same reason:
 draw on one set of names.
 -/
 /--
-info: Duplicate tag 'my-tag'
+info: Duplicate tag `my-tag`
 An error was encountered!
 ---
 info: (false, some "my-tag", none, true)
@@ -113,7 +114,7 @@ Names that share a slug are duplicates, because both need the same HTML id. The 
 slug when it differs from the name as written.
 -/
 /--
-info: Duplicate tag 'some tag': its slug 'some-tag' is already in use
+info: Duplicate tag `some tag`: its slug `some-tag` is already in use
 An error was encountered!
 ---
 info: (false, some "some-tag", none, true)
@@ -129,7 +130,7 @@ info: (false, some "some-tag", none, true)
   pure (tag.isSome, htmlId state first, htmlId state second, failed)
 
 /--
-info: Duplicate tag 'some-tag'
+info: Duplicate tag `some-tag`
 An error was encountered!
 ---
 info: (false, some "some-tag", none, true)
@@ -185,7 +186,7 @@ metadata is untouched.
 Two parts that claim the same name produce a single, readable duplicate error.
 -/
 /--
-info: Duplicate tag 'some tag': its slug 'some-tag' is already in use
+info: Duplicate tag `some tag`: its slug `some-tag` is already in use
 An error was encountered!
 ---
 info: true
@@ -241,14 +242,14 @@ so headings in a non-Latin script collide as soon as they are the same length.
 #guard_msgs in
 #eval suggestRefTargets #["alpha", "beta"] "zzzzzzzzzzzz"
 
-/-- info: "\nDid you mean one of these?\n * 'some tag'\n * 'some-tag'" -/
+/-- info: "\nDid you mean one of these?\n * `some tag`\n * `some-tag`" -/
 #guard_msgs in
 #eval suggestRefTargets #["some-tag", "some tag", "other"] "some tg"
 
 /-
 At most five targets are suggested.
 -/
-/-- info: "\nDid you mean one of these?\n * 'tag1'\n * 'tag2'\n * 'tag3'\n * 'tag4'\n * 'tag5'" -/
+/-- info: "\nDid you mean one of these?\n * `tag1`\n * `tag2`\n * `tag3`\n * `tag4`\n * `tag5`" -/
 #guard_msgs in
 #eval suggestRefTargets #["tag6", "tag5", "tag4", "tag3", "tag2", "tag1"] "tag"
 
@@ -258,7 +259,7 @@ At most five targets are suggested.
 A name that is absent from the domain gets suggestions of nearby names.
 -/
 /--
-info: "No destination found for tag 'some tg' in Verso.Genre.Manual.section\nDid you mean one of these?\n * 'some tag'"
+info: "No destination found for tag `some tg` in `Verso.Genre.Manual.section`\nDid you mean one of these?\n * `some tag`"
 -/
 #guard_msgs in
 #eval show IO _ from do
@@ -295,4 +296,4 @@ info: "No link target registered for some tag in Verso.Genre.Manual.section"
     modify (·.saveDomainObjectData sectionDomain "some tag" .null)
   pure (unresolvedRefMessage state none "some tag")
 
-end Verso.Tests.Tags
+end Verso.Tests.VersoStem.Tags

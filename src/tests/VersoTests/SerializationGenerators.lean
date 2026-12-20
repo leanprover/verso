@@ -10,17 +10,18 @@ import Lean.Data.Json.FromToJson
 import all MultiVerso.InternalId
 public import MultiVerso.NameMap
 public import MultiVerso
-public import VersoManual.Html.JsFile
-public import VersoManual.Html.CssFile
-public import VersoManual.Html.Features
-public import VersoManual.LicenseInfo
+public import VersoStem.Html.JsFile
+public import VersoStem.Html.CssFile
+public import VersoStem.Html.Features
+public import VersoStem.LicenseInfo
 public import VersoSearch
 public import VersoSearch.DomainSearch
 public import Verso.Output.Html
 public import MultiVerso.Manifest
 public import VersoManual.Basic
 import all VersoManual.Basic
-import VersoManual.Html.CssFile
+import all VersoStem.Traverse
+import VersoStem.Html.CssFile
 public import VersoTests.Arbitrary
 
 open Lean
@@ -28,6 +29,7 @@ open Plausible Gen Arbitrary
 open Verso Multi
 open Shrinkable
 open Std
+open Verso.Stem
 
 section
 
@@ -424,10 +426,10 @@ def testRefDomain := testProp <| ∀ (dom : RefDomain), roundTripOk dom
 def testRefObject := testProp <| ∀ (obj : RefObject), roundTripOk obj
 def testRemoteInfo := testProp <| ∀ (info : RemoteInfo), roundTripOk info
 def testAllRemotes := testProp <| ∀ (remotes : AllRemotes), roundTripOk remotes
-def testTraverseState := testProp <| ∀ (st : Verso.Genre.Manual.TraverseState), roundTripOk st
+def testTraverseState := testProp <| ∀ (st : TraverseState), roundTripOk st
 def testHtml := testProp <| ∀ (html : Html), roundTripOk html
-def testDataFile := testProp <| ∀ (f : Verso.Genre.Manual.DataFile), roundTripOk f
-def testNumbering := testProp <| ∀ (n : Verso.Genre.Manual.Numbering), roundTripOk n
+def testDataFile := testProp <| ∀ (f : DataFile), roundTripOk f
+def testNumbering := testProp <| ∀ (n : Numbering), roundTripOk n
 def testXrefSource := testProp <| ∀ (src : XrefSource), isEqOk (XrefSource.fromJson? src.toJson) src
 def testRemote := testProp <| ∀ (r : Remote), isEqOk (Remote.fromJson? "" r.toJson) r
 def testSearchPriorities := testProp <| ∀ (semantic fullText : Fin 100) (domains : Verso.NameMap (Fin 100)),

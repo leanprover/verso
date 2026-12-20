@@ -10,6 +10,7 @@ namespace DocstringSectionRegression
 
 open Errata
 open Verso Output Genre Manual
+open Verso.Stem (TraverseContext)
 
 /-- A fixture for Manual docstring subsection HTML rendering. -/
 structure SectionFixture where
@@ -42,7 +43,7 @@ private def renderDoc : IO String := do
   let exitCode ← withLogger fun logger => do
     let cfg : RenderConfig := {}
     let (part, state) ← (traverseHtmlSingle cfg doc.toPart).run extension_impls% |>.run logger
-    let ctxt : Manual.TraverseContext := {}
+    let ctxt : TraverseContext := {}
     let definitionIds := state.definitionIds ctxt
     let remotes : Multi.AllRemotes := {}
     let linkTargets := cfg.linkTargets state remotes
