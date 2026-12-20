@@ -163,9 +163,24 @@ public meta def _root_.Lean.Doc.Parser.Inline.footnote.expand : InlineExpander
   | _ => throwUnsupportedSyntax
 
 
+/-- Whether the genre of the document that is being elaborated has its images in the project. -/
+meta def hasLocalImages : DocElabM Bool := do
+  let genre := (← readThe DocElabContext).genre
+  return (← Meta.synthInstance? (mkApp (mkConst ``LocalImages) genre)).isSome
+
 @[inline_expander Lean.Doc.Parser.Inline.image]
 public meta def _root_.Lean.Doc.Parser.Inline.image.expand : InlineExpander
   | .image v => do
+    if ← hasLocalImages then
+      let genre : Term := ⟨(← readThe DocElabContext).genreSyntax⟩
+      let path : TSyntax `term ←
+        match v.target with
+        | .url (url := u) .. =>
+          match ← resolveImageFile (← getFileName) u.getVersoLinkUrl with
+          | .ok path => pure (quote path)
+          | .error msg => throwErrorAt u msg
+        | .ref (name := name) .. => addImageRef name
+      return ← ``(LocalImages.image (genre := $genre) $(quote v.getAlt) $path)
     let url : TSyntax `term ←
       match v.target with
       | .url (url := u) .. => pure (quote u.getVersoLinkUrl)

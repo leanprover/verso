@@ -187,6 +187,8 @@ public def DocElabContext.fromGenreTerm (genreSyntax : Term) (docConstName : Nam
 public structure DocElabM.State where
   linkRefs : HashMap String DocUses := {}
   footnoteRefs : HashMap String DocUses := {}
+  /-- The uses of link definitions that give the paths of images that are files in the project. -/
+  imageRefs : HashMap String DocUses := {}
 
   /--
   Retains a more efficient representation of document-wide information about highlighted code.
@@ -595,6 +597,70 @@ public def DocElabM.addLinkRef (labelStx : VersoRefName) : DocElabM (TSyntax `te
   ``(DocReconstruction.linkUrl $docReconst $(quote label))
 
 /--
+Records a use of the label in {name}`labelStx` as the source of an image that is a file in the
+project. Returns a term for the file's path relative to the project root. Used only for genres with
+{name}`LocalImages` instances.
+-/
+public def DocElabM.addImageRef (labelStx : VersoRefName) : DocElabM Term := do
+  let label := labelStx.getVersoRefName
+  match (← readThe DocElabContext).refsAllowed with
+    | .always => pure ()
+    | .onlyIfDefined =>
+      if !(← readThe PartElabM.State).linkDefs.contains label then
+        throwErrorAt labelStx m!"Link reference [{label}] does not have a definition"
+  let .some docReconst := (← readThe DocElabContext).docReconstructionPlaceholder
+    | throwErrorAt labelStx m!"The link label [{label}] can't be used here, because this text is elaborated outside of a document"
+  modifyThe State fun st =>
+    {st with imageRefs := st.imageRefs.insert label ((st.imageRefs.getD label {}).add labelStx)}
+  pushDocRefInfo (← readThe PartElabM.State) .link labelStx (isDef := false)
+  ``(DocReconstruction.imagePath $docReconst $(quote label))
+
+/--
+Whether {name}`str` starts with a URL scheme, such as {lit}`https:` or {lit}`data:`, or is a URL
+without a scheme, such as {lit}`//example.org/image.png`.
+
+A single letter before the colon is a drive letter rather than a scheme.
+-/
+def hasUrlScheme (str : String) : Bool :=
+  str.startsWith "//" ||
+  match str.splitOn ":" with
+  | scheme :: _ :: _ =>
+    scheme.length ≥ 2 && scheme.front.isAlpha &&
+      scheme.all fun c => c.isAlphanum || c == '+' || c == '-' || c == '.'
+  | _ => false
+
+/--
+Resolves an image's path {name}`path` as a file in the project.
+
+The path is relative to the directory of {name}`sourceFile`, and the result is the file's path
+relative to the project root.
+
+The result is an error message when a URL is given instead of a path, when the file doesn't exist,
+or when it is outside the project.
+-/
+public def resolveImageFile (sourceFile : System.FilePath) (path : String) :
+    IO (Except String String) := do
+  if hasUrlScheme path then
+    return .error s!"The image `{path}` is a URL, but images in this genre are files in the \
+      project. Download the image, and give its path relative to this file."
+  let file := (sourceFile.parent.getD ".") / path
+  unless ← file.pathExists do
+    let cwd := (← IO.currentDir).toString ++ System.FilePath.pathSeparator.toString
+    let shown := if file.toString.startsWith cwd then (file.toString.drop cwd.length).toString
+      else file.toString
+    return .error s!"The image file `{path}` doesn't exist. Its path is relative to the file that \
+      contains it, so it refers to `{shown}`."
+  let abs ← IO.FS.realPath file
+  let root ← IO.FS.realPath "."
+  let rootPrefix := root.toString ++ System.FilePath.pathSeparator.toString
+  if abs.toString.startsWith rootPrefix then
+    let rel : System.FilePath := (abs.toString.drop rootPrefix.length).toString
+    return .ok ("/".intercalate rel.components)
+  else
+    return .error s!"The image file `{path}` is outside the project, in `{abs}`. Move it into the \
+      project, which is `{root}`."
+
+/--
 Elaborates a footnote's contents {name}`content` and reports their errors. Returns a term that
 denotes the contents as a function from the document reconstruction data to inlines.
 -/
@@ -706,12 +772,12 @@ public def checkLinksAndFootnotes (docElabState : DocElabM.State) (partElabState
   for (label, d) in partElabState.footnoteDefs do
     if !docElabState.footnoteRefs.contains label then
       msgs := msgs.push (d.labelStx.raw, .warning, m!"Unused footnote [^{label}]")
-  for (label, uses) in docElabState.linkRefs do
+  for (label, uses) in docElabState.linkRefs.toArray ++ docElabState.imageRefs.toArray do
     if !partElabState.linkDefs.contains label then
       for use in uses.useSites do
         msgs := msgs.push (use, .error, m!"No definition for link [{label}]")
   for (label, d) in partElabState.linkDefs do
-    if !docElabState.linkRefs.contains label then
+    if !docElabState.linkRefs.contains label && !docElabState.imageRefs.contains label then
       msgs := msgs.push (d.labelStx.raw, .warning, m!"Unused link [{label}]")
   for (label, path, use) in (footnoteOrder partElabState).2 do
     msgs := msgs.push (use, .error, m!"Footnote [^{label}] is used inside its own contents{through path}")
@@ -797,16 +863,25 @@ public def FinishedPart.toVersoDoc
     | .none => Json.mkObj []
     | .some table => Json.mkObj [("highlight", table.toExport.toJson)]
 
-  let body ← refTables docReconstructionPlaceholder partElabState finishedSyntax
+  -- Each link definition that an image uses is resolved against the file that contains it.
+  let mut images := #[]
+  for (label, _) in docElabState.imageRefs do
+    let some d := partElabState.linkDefs[label]? | continue
+    match ← resolveImageFile d.fileName d.val with
+    | .ok path => images := images.push (label, path)
+    | .error msg => logErrorAt d.labelStx msg
+
+  let body ← refTables docReconstructionPlaceholder partElabState images finishedSyntax
   ``(VersoDoc.mk (fun $docReconstructionPlaceholder => $body) $(quote reconstJson.compress))
 where
   /--
   Wraps {name}`body` so that the document reconstruction data {name}`docReconst` also holds the
-  document's link table and footnote table.
-  Each footnote's contents can use the links. Footnotes are added in the order of
+  document's link table, footnote table and image table.
+  Each footnote's contents can use the links and images. Footnotes are added in the order of
   {name}`footnoteOrder`, so each footnote comes after its footnote dependencies.
   -/
-  refTables (docReconst : Ident) (partElabState : PartElabM.State) (body : Term) :
+  refTables (docReconst : Ident) (partElabState : PartElabM.State)
+      (images : Array (String × String)) (body : Term) :
       TermElabM Term := do
     if partElabState.linkDefs.isEmpty && partElabState.footnoteDefs.isEmpty then
       return body
@@ -815,7 +890,8 @@ where
     let footnotes ← (footnoteOrder partElabState).1.filterMapM fun label => do
       let some d := partElabState.footnoteDefs[label]? | return none
       some <$> ``(($(quote label), $(d.val)))
-    let tables ← ``(DocReconstruction.withDefs $docReconst #[$links,*] #[$footnotes,*])
+    let images ← images.mapM fun (label, path) => ``(($(quote label), $(quote path)))
+    let tables ← ``(DocReconstruction.withDefs $docReconst #[$links,*] #[$footnotes,*] #[$images,*])
     `(let $docReconst := $tables
       $body)
   inSourceOrder {α : Type} (defs : HashMap String (DocDef α)) : Array (String × DocDef α) :=

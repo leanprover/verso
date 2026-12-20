@@ -10,6 +10,7 @@ public import VersoStem.Basic
 public import VersoStem.Domains
 public import VersoStem.Diagrams
 public import VersoStem.Draft
+public import VersoStem.Image
 public import VersoStem.ExampleDefs
 public import VersoStem.Ext
 public import VersoStem.Extension
@@ -28,6 +29,7 @@ public import VersoStem.Html.JsFile
 public import VersoStem.InlineLean
 public import VersoStem.License
 public import VersoStem.Paragraph
+public import VersoStem.Author
 public import VersoStem.Ref
 public import VersoStem.Row
 public import VersoStem.Heading
@@ -35,6 +37,7 @@ public import VersoStem.Search
 public import VersoStem.Sections
 public import VersoStem.Table
 public import VersoStem.StemGenre
+public import VersoStem.UnicodeTeX
 public import VersoStem.LicenseInfo
 public import VersoStem.LicenseInfo.Licenses
 public import VersoStem.Marginalia

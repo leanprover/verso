@@ -245,12 +245,15 @@ meta def extContents := structInstFields (sepByIndent Term.structInstField "; " 
 Defines a new block extension.
 
 ```
+[/-- DOCSTRING -/]
 block_extension NAME PARAMS [via MIXINS,+] where
   data := ...
   fields*
 ```
 defines a new kind of block called {lit}`NAME` that takes initialization parameters {lit}`PARAMS`
 for the {name (full := Block.data)}`data` field.
+
+The optional {lit}`DOCSTRING` documents {lit}`NAME`.
 
 If there are no {lit}`PARAMS`, then {lit}`NAME` is bound to the block with empty data. If there are
 {lit}`PARAMS`, then {lit}`NAME` is bound to a function that constructs an instance of the block with
@@ -260,17 +263,20 @@ The remaining fields are used to define traversal and output generation for the 
 block descriptor is then processed by {lit}`MIXINS`, from left to right, before being added to the
 block descriptor table.
 -/
-syntax "block_extension" ident (ppSpace bracketedBinder)* (&" via " ident,+)? ppIndent(ppSpace "where" extContents) : command
+syntax (docComment)? "block_extension" ident (ppSpace bracketedBinder)* (&" via " ident,+)? ppIndent(ppSpace "where" extContents) : command
 /--
 Defines a new inline extension.
 
 ```
+[/-- DOCSTRING -/]
 inline_extension NAME PARAMS [via MIXINS,+] where
   data := ...
   fields*
 ```
 defines a new kind of inline called {lit}`NAME` that takes initialization parameters {lit}`PARAMS`
 for the {name (full := Inline.data)}`data` field.
+
+The optional {lit}`DOCSTRING` documents {lit}`NAME`.
 
 If there are no {lit}`PARAMS`, then {lit}`NAME` is bound to the inline with empty data. If there are
 {lit}`PARAMS`, then {lit}`NAME` is bound to a function that constructs an instance of the inline
@@ -280,7 +286,7 @@ The remaining fields are used to define traversal and output generation for the 
 resulting inline descriptor is then processed by {lit}`MIXINS`, from left to right, before being
 added to the inline descriptor table.
 -/
-syntax "inline_extension" ident (ppSpace bracketedBinder)* (&" via " ident,+)? ppIndent(ppSpace "where" extContents) : command
+syntax (docComment)? "inline_extension" ident (ppSpace bracketedBinder)* (&" via " ident,+)? ppIndent(ppSpace "where" extContents) : command
 
 meta def isDataField : Lean.TSyntax ``Lean.Parser.Term.structInstField → Bool
   | `(Lean.Parser.Term.structInstField|data := $_) => true
@@ -289,13 +295,13 @@ meta def isDataField : Lean.TSyntax ``Lean.Parser.Term.structInstField → Bool
 
 open Lean Elab Command in
 elab_rules : command
-  | `(block_extension $x $args* $[via $mixins,*]? where $contents;*) => do
+  | `($[$doc?:docComment]? block_extension $x $args* $[via $mixins,*]? where $contents;*) => do
     let (data, nonData) := (contents : Array _).partition isDataField
     if data.size > 1 then
       for x in data do
         logErrorAt x "Multiple `data` fields found"
     let cmd1 ←
-      `(command| def $x $args* : Block where $data;*)
+      `(command| $[$doc?:docComment]? def $x $args* : Block where $data;*)
     let innerDescrName := x.getId ++ `descr.inner |> mkIdentFrom x
     let descrName := x.getId ++ `descr |> mkIdentFrom x
     let applyMixins (x : Term) : CommandElabM Term :=
@@ -314,13 +320,13 @@ elab_rules : command
 
 open Lean Elab Command in
 elab_rules : command
-  | `(inline_extension $x $args* $[via $mixins,*]? where $contents;*) => do
+  | `($[$doc?:docComment]? inline_extension $x $args* $[via $mixins,*]? where $contents;*) => do
     let (data, nonData) := (contents : Array _).partition isDataField
     if data.size > 1 then
       for x in data do
         logErrorAt x "Multiple `data` fields found"
     let cmd1 ←
-      `(command| def $x $args* : Inline where $data;*)
+      `(command| $[$doc?:docComment]? def $x $args* : Inline where $data;*)
     let innerDescrName := x.getId ++ `descr.inner |> mkIdentFrom x
     let descrName := x.getId ++ `descr |> mkIdentFrom x
     let applyMixins (x : Term) : CommandElabM Term :=

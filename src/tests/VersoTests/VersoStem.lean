@@ -5,4 +5,5 @@ Author: David Thrane Christiansen
 -/
 import VersoTests.VersoStem.FeatureLicenses
 import VersoTests.VersoStem.License
+import VersoTests.VersoStem.Author
 import VersoTests.VersoStem.Tags

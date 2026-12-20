@@ -680,6 +680,18 @@ public instance [Repr g.Inline] [Repr g.Block] [Repr g.PartMetadata] : Repr (Par
   reprPrec := private Part.reprPrec
 
 /--
+A genre whose images are files in the project.
+
+In a document of such a genre, each image is given as a path relative to the source file that
+contains the image or its link definition. Elaboration reports an error when the file doesn't exist
+or a URL is given instead of a path, and each image is elaborated with
+{name (full := LocalImages.image)}`image`. In other genres, images are given as URLs.
+-/
+public class LocalImages (genre : Genre) where
+  /-- An image with its alternative text and the path of its file, relative to the project root. -/
+  image (alt : String) (path : String) : Inline genre
+
+/--
 Document reconstruction data: the document-wide data that a document's blocks look up when the
 document is constructed.
 -/
@@ -690,6 +702,11 @@ public structure DocReconstruction (genre : Genre) where
   links : Std.HashMap String String := {}
   /-- The contents of each of the document's footnote definitions, by footnote label. -/
   footnotes : Std.HashMap String (Array (Inline genre)) := {}
+  /--
+  The image file of each link definition that an image uses, relative to the project root, by link
+  label.
+  -/
+  images : Std.HashMap String String := {}
 
 /--
 The URL of the link with the label {name}`label`, or the empty string if the document has no such
@@ -698,6 +715,14 @@ link.
 public def DocReconstruction.linkUrl (docReconst : DocReconstruction genre) (label : String) :
     String :=
   docReconst.links.getD label ""
+
+/--
+The image file of the link definition with the label {name}`label`, relative to the project root, or
+the empty string if the document has no such image.
+-/
+public def DocReconstruction.imagePath (docReconst : DocReconstruction genre) (label : String) :
+    String :=
+  docReconst.images.getD label ""
 
 /--
 The contents of the footnote with the label {name}`label`, or the empty array if the document has no
@@ -709,18 +734,21 @@ public def DocReconstruction.footnoteContents (docReconst : DocReconstruction ge
   docReconst.footnotes.getD label #[]
 
 /--
-Adds a document's link and footnote definitions to the document reconstruction data
+Adds a document's link, footnote and image definitions to the document reconstruction data
 {name}`docReconst`.
 
 Each footnote's contents are computed from document reconstruction data that has all the links and
-the footnotes that precede it in {name}`footnotes`.
+images and the footnotes that precede it in {name}`footnotes`.
 -/
 public def DocReconstruction.withDefs (docReconst : DocReconstruction genre)
     (links : Array (String × String))
-    (footnotes : Array (String × (DocReconstruction genre → Array (Inline genre)))) :
+    (footnotes : Array (String × (DocReconstruction genre → Array (Inline genre))))
+    (images : Array (String × String) := #[]) :
     DocReconstruction genre :=
   let docReconst := { docReconst with
     links := links.foldl (init := docReconst.links) fun table (label, url) => table.insert label url
+    images := images.foldl (init := docReconst.images) fun table (label, path) =>
+      table.insert label path
   }
   footnotes.foldl (init := docReconst) fun docReconst (label, contents) =>
     { docReconst with footnotes := docReconst.footnotes.insert label (contents docReconst) }
