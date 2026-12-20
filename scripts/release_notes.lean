@@ -76,22 +76,17 @@ private def git (args : Array String) (what : String) : IO String := do
   return out.stdout
 
 /--
-The release note entry files this branch adds or changes since the base commit, paired with
-whether the file is new.
+The release note entry files this branch adds since the base commit.
+
+Renamed files are existing entries, so they aren't included.
 -/
-def changedEntryFiles (base : String) : IO (Array (System.FilePath × Bool)) := do
+def newEntryFiles (base : String) : IO (Array System.FilePath) := do
   let out ← git
-    #["diff", "--diff-filter=AMR", "--name-status", base, "HEAD", "--", entriesDir.toString]
-    s!"list the entry files changed since {base}"
+    #["diff", "--diff-filter=A", "--name-only", base, "HEAD", "--", entriesDir.toString]
+    s!"list the entry files added since {base}"
   return out.splitOn "\n" |>.filterMap (fun line =>
-      match line.trimAscii.copy.splitOn "\t" with
-      | status :: rest =>
-        -- A rename reports the old path and the new one; the new one is what exists now.
-        match rest.getLast? with
-        | some path =>
-          if path.isEmpty then none else some (System.FilePath.mk path, status.startsWith "A")
-        | none => none
-      | [] => none)
+      let path := line.trimAscii.copy
+      if path.isEmpty then none else some (System.FilePath.mk path))
     |>.toArray
 
 /-- A list of pull request numbers as it is written in an entry. -/
@@ -138,9 +133,9 @@ run_cmd Elab.Command.liftTermElabM do
         Add `public import {entryModule file}` to \
         doc/UsersGuide/Releases/Entries.lean."
 
-  -- Every entry this branch adds or changes describes the version under development, and a new
-  -- one names the pull request that adds it. A change that belongs in no release note takes the
-  -- `no-changelog` label instead.
+  -- Every entry this branch adds describes the version under development and indicates the pull
+  -- request that adds it. Existing entries may change, for example when the names they refer to
+  -- move. A change that doesn't warrant a release note needs a `No-Changelog:` line instead.
   let inDevelopment ← Version.inDevelopment
   let pr ← (← IO.getEnv "RELEASE_NOTES_PR").bindM fun s => pure s.trimAscii.toNat?
   if pr.isNone then
@@ -150,11 +145,11 @@ run_cmd Elab.Command.liftTermElabM do
   let override? ← versionOverride base pr
   if let some reason := override? then
     logInfo m!"Waiving the rules about an entry's version and pull requests: {reason}"
-  for (file, isNew) in ← changedEntryFiles base do
+  for file in ← newEntryFiles base do
     let some (_, _, metadata) := declared.find? (·.1.toString == file.toString)
       | continue
     if let some pr := pr then
-      if isNew && override?.isNone then
+      if override?.isNone then
         unless metadata.prs.contains pr do
           let named :=
             match metadata.prs with
