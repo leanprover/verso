@@ -35,6 +35,7 @@ public import UsersGuide.Releases.Entries.LinkFootnoteResolution
 public import UsersGuide.Releases.Entries.LiterateHtmlKatex
 public import UsersGuide.Releases.Entries.LiterateProgramming
 public import UsersGuide.Releases.Entries.ManualMarginalia
+public import UsersGuide.Releases.Entries.MathJax
 public import UsersGuide.Releases.Entries.MethodInMultiVerso
 public import UsersGuide.Releases.Entries.MissingDocstringMetric
 public import UsersGuide.Releases.Entries.ReleaseNotesChapter

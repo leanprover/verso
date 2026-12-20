@@ -22,6 +22,7 @@
         "highlighted-code-globals.d.ts",
         "marginalia.js",
         "add-trailing-slash.js",
-        "literate/copy-button.js"
+        "literate/copy-button.js",
+        "mathjax.js"
     ]
 }
