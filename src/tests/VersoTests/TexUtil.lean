@@ -8,20 +8,20 @@ public import Lean.Elab.Command
 public import VersoManual
 import all VersoManual
 import all VersoManual.Bibliography
-import all VersoManual.Diagrams
+import all VersoStem.Diagrams
 import all VersoManual.Docstring
-import all VersoManual.Draft
-import all VersoManual.ExternalLean
-import all VersoManual.InlineLean
-import all VersoManual.InlineLean.Block
-import all VersoManual.InlineLean.IO
-import all VersoManual.InlineLean.Signature
-import all VersoManual.InlineLean.SyntaxError
-import all VersoManual.License
+import all VersoStem.Draft
+import all VersoStem.ExternalLean
+import all VersoStem.InlineLean
+import all VersoStem.InlineLean.Block
+import all VersoStem.InlineLean.IO
+import all VersoStem.InlineLean.Signature
+import all VersoStem.InlineLean.SyntaxError
+import all VersoStem.License
 import all VersoManual.Literate
-import all VersoManual.Marginalia
-import all VersoManual.Row
-import all VersoManual.Table
+import all VersoStem.Marginalia
+import all VersoStem.Row
+import all VersoStem.Table
 
 public section
 

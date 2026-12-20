@@ -16,6 +16,7 @@ import all VersoTests.SerializationGenerators
 
 open Lean
 open Verso Multi
+open Verso.Stem
 open Errata
 
 /-- Internal identifiers round-trip through JSON. -/
@@ -46,22 +47,22 @@ def remoteInfo : Test := property (∀ info : RemoteInfo, roundTripOk info)
 @[test]
 def allRemotes : Test := property (∀ remotes : AllRemotes, roundTripOk remotes)
 
-/-- Manual traverse state round-trips through JSON. -/
+/-- Traverse state round-trips through JSON. -/
 @[test]
 def traverseState : Test :=
-  property (∀ st : Verso.Genre.Manual.TraverseState, roundTripOk st)
+  property (∀ st : TraverseState, roundTripOk st)
 
 /-- HTML round-trips through JSON. -/
 @[test]
 def html : Test := property (∀ html : Verso.Output.Html, roundTripOk html)
 
-/-- Manual data files round-trip through JSON. -/
+/-- Data files round-trip through JSON. -/
 @[test]
-def dataFile : Test := property (∀ f : Verso.Genre.Manual.DataFile, roundTripOk f)
+def dataFile : Test := property (∀ f : DataFile, roundTripOk f)
 
-/-- Manual numbering round-trips through JSON. -/
+/-- Section numbering round-trips through JSON. -/
 @[test]
-def numbering : Test := property (∀ n : Verso.Genre.Manual.Numbering, roundTripOk n)
+def numbering : Test := property (∀ n : Numbering, roundTripOk n)
 
 /-- Cross-reference sources round-trip through JSON. -/
 @[test]

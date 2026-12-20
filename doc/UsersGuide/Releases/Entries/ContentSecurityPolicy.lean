@@ -10,6 +10,7 @@ import Verso.Output.Html.ContentSecurityPolicy
 
 open Verso.Genre Manual InlineLean UsersGuide.Releases
 open Verso.Output.Html
+open Verso.Stem
 
 set_option linter.verso.manual.headerTags false
 

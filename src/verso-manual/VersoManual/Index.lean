@@ -22,6 +22,7 @@ open Verso.Doc.Elab
 open Verso.ArgParse
 open Lean (ToJson FromJson quote Html)
 open Std (HashMap HashSet)
+open Verso.Stem
 
 namespace Verso.Genre.Manual.Index
 
@@ -155,7 +156,7 @@ def index.descr : InlineDescr where
   traverse id data contents := do
     -- TODO use internal tags in the first round to respect users' assignments (cf part tag assignment)
     let path ← (·.path) <$> read
-    let _ ← Verso.Genre.Manual.externalTag id path ("--index-" ++ Index.sortingKey (.concat contents))
+    let _ ← externalTag id path ("--index-" ++ Index.sortingKey (.concat contents))
     match FromJson.fromJson? data with
     | .error err =>
       reportError err

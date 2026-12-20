@@ -12,6 +12,7 @@ public import MultiVerso
 public import SubVerso.Highlighting
 public import Verso.Code.Highlighted
 public import Verso.Doc.Html
+public import Verso.Instances
 import Std.Data.HashSet
 import Std.Data.TreeSet
 import Verso.BEq
@@ -25,8 +26,7 @@ open Std
 
 namespace VersoLiterate
 
-local instance : Repr Json where
-  reprPrec v _ := "json%" ++ v.render
+open scoped Verso.Instances
 
 inductive Ext where
   | highlighted : Highlighted → Ext

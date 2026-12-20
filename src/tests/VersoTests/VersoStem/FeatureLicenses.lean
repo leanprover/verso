@@ -4,9 +4,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Author: David Thrane Christiansen
 -/
 import Errata
-import VersoManual
+import VersoStem
 
-open Verso.Genre.Manual
+open Verso.Stem
 
 /-! Enabling a bundled feature brings its license with it, however the feature is enabled. -/
 

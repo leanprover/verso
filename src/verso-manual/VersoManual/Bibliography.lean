@@ -23,6 +23,7 @@ open Verso Doc Elab Html
 open Verso.Multi
 open Verso.Output Html
 open Verso.Genre Manual
+open Verso.Stem
 open Verso.ArgParse
 
 
@@ -210,7 +211,7 @@ where
 
 open Verso.Doc.TeX in
 open Verso.Output.TeX in
-def Citable.bibTeX (go : Doc.Inline Genre.Manual → TeXT Manual (ReaderT ExtensionImpls (BuildLogT IO)) TeX) (c : Citable) : TeXT Manual (ReaderT ExtensionImpls (BuildLogT IO)) TeX :=   wrap <$> open TeX in do
+def Citable.bibTeX (go : Doc.Inline Genre.Manual → TeXT Manual (BuildLogT IO) TeX) (c : Citable) : TeXT Manual (BuildLogT IO) TeX :=   wrap <$> open TeX in do
   match c with
   | .inProceedings p =>
     let authors ← andListTeX <$> p.authors.mapM go
@@ -294,10 +295,10 @@ where
 
 open Verso.Doc.TeX in
 def Citable.inlineTeX
-    (go : Doc.Inline Genre.Manual → TeXT Manual (ReaderT ExtensionImpls (BuildLogT IO)) Output.TeX)
+    (go : Doc.Inline Genre.Manual → TeXT Manual (BuildLogT IO) Output.TeX)
     (ps : List Citable)
     (fmt : Style) :
-    TeXT Manual (ReaderT ExtensionImpls (BuildLogT IO)) TeX := open TeX in do
+    TeXT Manual (BuildLogT IO) TeX := open TeX in do
   match fmt with
   | .textual =>
     let out : Array TeX ← ps.toArray.mapM fun p => do
@@ -378,9 +379,9 @@ inline_extension Inline.cite (citations : List Citable) (style : Style := .paren
         match FromJson.fromJson? v.1 with
         | .error e => reportError s!"Failed to deserialize citation: {e}"
         | .ok (first :: _ : List Citable) =>
-          let _ ← Verso.Genre.Manual.externalTag id path first.idHint
+          let _ ← externalTag id path first.idHint
         | .ok ([] : List Citable) =>
-          let _ ← Verso.Genre.Manual.externalTag id path "--citation"
+          let _ ← externalTag id path "--citation"
       pure none -- TODO disambiguate years
   toTeX :=
     open Verso.Output.TeX in

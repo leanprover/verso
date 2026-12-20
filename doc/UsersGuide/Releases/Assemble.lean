@@ -16,6 +16,7 @@ set_option doc.verso true
 namespace UsersGuide.Releases
 
 open Verso Doc Genre
+open Verso.Stem (Tag)
 
 /-- Where an entry's pull requests are linked from. -/
 public def pullRequestUrl (pr : Nat) : String :=
@@ -211,8 +212,8 @@ private def summaryTags (part : Part Manual) : Array (Option String) :=
     items.filterMap fun item =>
       match (item.contents[0]? : Option (Doc.Block Manual)) with
       | some (Doc.Block.other b _) =>
-        match Lean.FromJson.fromJson? (α := String × EntryInfo × Option Manual.Tag) b.data with
-        | .ok ((_, a, _) : String × EntryInfo × Option Manual.Tag) => some a.tag
+        match Lean.FromJson.fromJson? (α := String × EntryInfo × Option Tag) b.data with
+        | .ok ((_, a, _) : String × EntryInfo × Option Tag) => some a.tag
         | .error _ => none
       | _ => none
   | _ => #[]

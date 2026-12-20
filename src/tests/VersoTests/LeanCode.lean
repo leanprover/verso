@@ -49,7 +49,7 @@ error: Unknown identifier `z`
 :::::::
 
 /--
-info: (some (Verso.Genre.Manual.InlineLean.Inline.lean, [{"seq":
+info: (some (Verso.Stem.InlineLean.Inline.lean, [{"seq":
   {"highlights":
    [{"token":
      {"tok":

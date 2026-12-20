@@ -4,6 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Author: David Thrane Christiansen
 -/
 module
+import VersoStem.Heading
+
 namespace Verso.Genre.Manual.Html.Css
 
 public def pageStyle : String := r####"
@@ -60,6 +62,9 @@ public def pageStyle : String := r####"
 :root {
     /* How much space to add on the sides of content for small screens and to place widgets. */
     --verso--content-padding-x: 1.5rem;
+
+    /* Block permalink widgets sit in the padding to the right of their block. */
+    --verso--permalink-block-right: calc(-1 * var(--verso--content-padding-x));
 
     /* Vertical margin for definition boxes and examples */
     --verso--box-vertical-margin: 1.5rem;
@@ -764,13 +769,68 @@ main .authors:has(.author) .note::before {
 
 /* Make <main> a query container so margin notes (and the float-clearing rules below)
    can respond to the actual content width, which shrinks as the ToC is widened, rather
-   than to the raw viewport width. See Marginalia.css. */
+   than to the raw viewport width. See the margin notes rules below. */
 main {
     container: main / inline-size;
 }
 
 main > section {
     position: relative;
+}
+
+/******** Margin notes ********/
+
+/*
+Margin notes float at the right of the text column, and these rules set the custom properties that
+size them. The layout responds to the width of <main>, not the viewport, because the ToC is
+resizable: a wider ToC leaves less room beside the text for notes. <main> is a query container (see
+above), so the container queries below track the actual content width.
+
+Below 1112px of content width, notes keep their default place, overlapping the text column. There
+are two "in the margin" regimes, split at the same width where the content stops being
+left-aligned and becomes centered (1112px and 1212px of content width; at the default ToC width
+these are the old 1400px and 1500px viewport breakpoints):
+
+  * While the content is left-aligned there is a large area to its right, so a fixed
+    13rem note with a fixed 16rem overhang fits comfortably.
+  * Once the content is centered the note must fit the symmetric right gap, whose width
+    is (content - text column) / 2. A fixed overhang would overflow the page for content
+    widths just above the centering threshold, so the note and its overhang are sized in
+    container units, which always fit that gap.
+*/
+
+/* Left-aligned content: a fixed-size note in the wide area to its right. */
+@container main (width >= 1112px) {
+  .marginalia-note {
+    --verso--margin-note-width: 13rem;
+    --verso--margin-note-margin: 1rem -16rem 0 0;
+  }
+}
+
+/* Centered content: size the note in container units so it always fits the symmetric
+   right gap. The threshold matches the content-centering threshold above,
+   so the fixed-overhang note above is only ever used while the content is left-aligned.
+   The overhang (18cqi) stays below the gap, (100cqi - text column) / 2, for every
+   content width at which the content is centered. */
+@container main (width >= 1212px) {
+  .marginalia-note {
+    --verso--margin-note-width: 15cqi;
+    --verso--margin-note-margin: 1rem -18cqi 0 0;
+  }
+}
+
+/* The counter must be established inside <main>, whose container declaration (see
+   above) applies style containment: a counter established outside the
+   containment boundary cannot be incremented by the notes within it. */
+.content-wrapper {
+  counter-reset: margin-note-reference-counter margin-note-body-counter;
+}
+
+.content-wrapper::after {
+  content: "";
+  display: block;
+  clear: both;
+  height: 1rem;
 }
 
 @media screen and (max-width: 700px) {
@@ -828,71 +888,12 @@ main .section-toc a:hover {
     }
 }
 
-/******** Permalink widgets ********/
-
-.permalink-widget.inline {
-    opacity: 0;
-    text-decoration: none;
-    font-size: 50%;
-    vertical-align: 10%;
-    margin-left: 0.5rem;
-    width: 0;
-    position: relative;
-}
-
-.permalink-widget.inline > a {
-    position: absolute;
-    bottom: 0;
-    left: 0;
-}
-
-:hover > .permalink-widget.inline {
-    opacity: 1;
-}
-
-
-:has(> .permalink-widget.block) {
-    position: relative;
-}
-
-:hover > .permalink-widget.block {
-    opacity: 1;
-}
-
-.permalink-widget.block {
-    position: absolute;
-    right: calc(-1 * var(--verso--content-padding-x));
-    top: 0;
-    opacity: 0.1;
-    transition: opacity 0.5s;
-}
-
-/* On narrow screens, float the widget over the block instead of
-   putting it in the margin to avoid horizontal scrolling. */
-@media screen and (max-width: 700px) {
-    .permalink-widget.block {
-        right: 0;
-        opacity: 1;
-    }
-}
-
-.permalink-widget > a {
-  /* Don't show the colors here */
-  color: transparent;
-  text-shadow: 0 0 0 gray;
-  text-decoration: none;
-}
-
-.permalink-widget > a:hover {
-  text-decoration: none;
-}
-
 /*
 Don't shrink code blocks when there's marginalia that overlaps. This matches the
-margin-note "overlap" regime in Marginalia.css: a non-mobile viewport whose main
+margin-note "overlap" regime in the margin notes rules above: a non-mobile viewport whose main
 content area is too narrow to hold notes in the true margin.
 */
-@media screen and (min-width: 701px) {
+@media screen and (width > 700px) {
   @container main (width <= 1112px) {
     .hl.lean.block {
       clear: right;
@@ -982,4 +983,4 @@ main section li ol {
     font-family: var(--verso-code-font-family) !important;
 }
 
-"####
+"#### ++ Verso.Stem.permalinkCss
