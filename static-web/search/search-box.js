@@ -1473,7 +1473,31 @@ export const registerSearch = ({
             docPriorities ?? {},
             searchPagePath ?? null,
         );
+        focusOnSlash(comboboxNode);
     }
+};
+
+/**
+ * Focuses the search box when the reader types a slash outside of a text field.
+ *
+ * Slashes typed with Ctrl, Alt or Meta held are left to the browser.
+ * @param {HTMLElement} comboboxNode
+ */
+const focusOnSlash = (comboboxNode) => {
+    comboboxNode.setAttribute("aria-keyshortcuts", "/");
+    document.addEventListener("keydown", (event) => {
+        if (event.key !== "/" || event.defaultPrevented || event.isComposing) return;
+        if (event.ctrlKey || event.altKey || event.metaKey) return;
+        const target = event.target;
+        if (
+            target instanceof HTMLElement &&
+            (target.isContentEditable || target.closest("input, textarea, select"))
+        ) {
+            return;
+        }
+        event.preventDefault();
+        comboboxNode.focus();
+    });
 };
 
 /**

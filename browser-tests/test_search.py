@@ -56,6 +56,24 @@ class TestSearch:
             - listitem: No results""".strip()
         )
 
+    def test_slash_focuses_search(self, server: str, page: Page):
+        """Test that typing a slash on the page focuses the search box without typing the slash."""
+        page.goto(f"{server}")
+        searchbox = page.get_by_role("searchbox")
+        expect(searchbox).to_have_attribute("aria-keyshortcuts", "/")
+        page.keyboard.press("/")
+        expect(searchbox).to_be_focused()
+        page.keyboard.type("Html.none")
+        expect(searchbox).to_match_aria_snapshot('- searchbox "Search": Html.none')
+
+    def test_slash_in_search_box(self, server: str, page: Page):
+        """Test that a slash typed in the search box is part of the query."""
+        page.goto(f"{server}")
+        searchbox = page.get_by_role("searchbox")
+        searchbox.click()
+        page.keyboard.type("a/b")
+        expect(searchbox).to_match_aria_snapshot('- searchbox "Search": a/b')
+
     def test_unicode_input(self, server: str, page: Page):
         """Test that the search box converts Unicode abbreviations."""
         page.goto(f"{server}")

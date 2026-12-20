@@ -42,6 +42,7 @@ public import UsersGuide.Releases.Entries.ReleaseNotesChapter
 public import UsersGuide.Releases.Entries.RoleDiagnostics
 public import UsersGuide.Releases.Entries.ScopedVariableHighlighting
 public import UsersGuide.Releases.Entries.SearchPriority
+public import UsersGuide.Releases.Entries.SearchShortcut
 public import UsersGuide.Releases.Entries.SharedRenderingContexts
 public import UsersGuide.Releases.Entries.StemLibrary
 public import UsersGuide.Releases.Entries.SubprojectRefactor
