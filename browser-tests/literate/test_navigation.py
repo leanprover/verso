@@ -236,7 +236,7 @@ class TestNavigation:
         page.goto(f"{server}/LitConfig/")
         page.wait_for_load_state("networkidle")
 
-        searchbox = page.get_by_role("searchbox")
+        searchbox = page.get_by_role("combobox")
         expect(searchbox).to_be_visible()
         searchbox.focus()
         expect(searchbox).to_be_focused()

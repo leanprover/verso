@@ -14,6 +14,7 @@ interface TippyProps {
     interactive?: boolean;
     delay?: [number | null, number | null];
     followCursor?: string;
+    aria?: { content?: "auto" | "describedby" | "labelledby" | null; expanded?: "auto" | boolean };
     onShow?(instance: TippyInstance): boolean;
     onShown?(instance: TippyInstance): void;
     onHidden?(instance: TippyInstance): void;

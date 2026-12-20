@@ -57,6 +57,11 @@
 
 /* Make the `placeholder` attribute visible even though the search
    box is a div. */
+/* The results list is open while the box has focus, but it isn't drawn until it has results. */
+#search-wrapper ul[role="listbox"]:empty {
+    border: none;
+}
+
 #search-wrapper .cb_edit:empty:before {
     content: attr(placeholder);
     pointer-events: none;

@@ -833,6 +833,8 @@ class SearchBox {
         this.searchPagePath = searchPagePath;
         this.preparedData = Object.keys(this.mappedData).map((name) => fuzzysort.prepare(name));
         this.requestCounter = 0;
+        /** The number of options that have been given IDs. */
+        this.optionCount = 0;
 
         // Add IME
         this.imeRewriter = new InputAbbreviationRewriter(
@@ -910,10 +912,12 @@ class SearchBox {
      */
     setActiveDescendant(option) {
         if (option && this.listboxHasVisualFocus) {
+            // Results are rendered without IDs, so an option gets one when it first becomes active.
+            if (!option.id) option.id = `${this.listboxNode.id}-option-${++this.optionCount}`;
             this.comboboxNode.setAttribute("aria-activedescendant", option.id);
             option.scrollIntoView({ behavior: "instant", block: "nearest" });
         } else {
-            this.comboboxNode.setAttribute("aria-activedescendant", "");
+            this.comboboxNode.removeAttribute("aria-activedescendant");
         }
     }
 
@@ -1130,7 +1134,7 @@ class SearchBox {
     /* MENU DISPLAY METHODS */
 
     doesOptionHaveFocus() {
-        return this.comboboxNode.getAttribute("aria-activedescendant") !== "";
+        return this.comboboxNode.hasAttribute("aria-activedescendant");
     }
 
     isOpen() {

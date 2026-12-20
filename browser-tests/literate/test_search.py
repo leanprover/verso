@@ -7,11 +7,11 @@ class TestSearch:
     """Tests for search box, results, navigation, keyboard interaction, and ARIA."""
 
     def test_search_box_present(self, server: str, page: Page):
-        """Test that role="searchbox" is visible and focusable."""
+        """Test that role="combobox" is visible and focusable."""
         page.goto(f"{server}/LitConfig/")
         page.wait_for_load_state("networkidle")
 
-        searchbox = page.get_by_role("searchbox")
+        searchbox = page.get_by_role("combobox")
         expect(searchbox).to_be_visible()
         searchbox.focus()
         expect(searchbox).to_be_focused()
@@ -21,7 +21,7 @@ class TestSearch:
         page.goto(f"{server}/LitConfig/")
         page.wait_for_load_state("networkidle")
 
-        searchbox = page.get_by_role("searchbox")
+        searchbox = page.get_by_role("combobox")
         searchbox.focus()
         searchbox.type("hello", delay=50)
 
@@ -37,7 +37,7 @@ class TestSearch:
         page.goto(f"{server}/LitConfig/")
         page.wait_for_load_state("networkidle")
 
-        searchbox = page.get_by_role("searchbox")
+        searchbox = page.get_by_role("combobox")
         searchbox.focus()
         searchbox.type("double", delay=50)
 
@@ -61,7 +61,7 @@ class TestSearch:
         page.goto(f"{server}/LitConfig/")
         page.wait_for_load_state("networkidle")
 
-        searchbox = page.get_by_role("searchbox")
+        searchbox = page.get_by_role("combobox")
         searchbox.focus()
         searchbox.type("xyzzyqwert", delay=50)
 
@@ -79,7 +79,7 @@ class TestSearch:
         page.goto(f"{server}/LitConfig/")
         page.wait_for_load_state("networkidle")
 
-        searchbox = page.get_by_role("searchbox")
+        searchbox = page.get_by_role("combobox")
         searchbox.focus()
         searchbox.type("double", delay=50)
 
@@ -106,7 +106,7 @@ class TestSearch:
         page.goto(f"{server}/LitConfig/")
         page.wait_for_load_state("networkidle")
 
-        searchbox = page.get_by_role("searchbox")
+        searchbox = page.get_by_role("combobox")
         searchbox.focus()
         searchbox.type("double", delay=50)
 
@@ -134,7 +134,7 @@ class TestSearch:
         page.goto(f"{server}/LitConfig/")
         page.wait_for_load_state("networkidle")
 
-        searchbox = page.get_by_role("searchbox")
+        searchbox = page.get_by_role("combobox")
         expect(searchbox).to_have_attribute("aria-autocomplete", "list")
         expect(searchbox).to_have_attribute("aria-expanded", "false")
         expect(searchbox).to_have_attribute("aria-controls", re.compile(r".+"))

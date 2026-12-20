@@ -6,9 +6,9 @@ class TestSearch:
         """Test that the search box can find suggestions."""
         page.goto(f"{server}")
 
-        page.get_by_role("searchbox").type("syntactic ASTs libraries extensions")
-        expect(page.get_by_role("searchbox")).to_match_aria_snapshot(
-            '- searchbox "Search": syntactic ASTs libraries extensions'
+        page.get_by_role("combobox").type("syntactic ASTs libraries extensions")
+        expect(page.get_by_role("combobox")).to_match_aria_snapshot(
+            '- combobox "Search": syntactic ASTs libraries extensions'
         )
         print(page.get_by_label("Results").aria_snapshot())
         expect(page.get_by_label("Results")).to_match_aria_snapshot(
@@ -30,8 +30,8 @@ class TestSearch:
             - listitem: Showing 1/1 results""".strip()
         )
 
-        page.get_by_role("searchbox").clear()
-        page.get_by_role("searchbox").type("Html.rewritePo")
+        page.get_by_role("combobox").clear()
+        page.get_by_role("combobox").type("Html.rewritePo")
         expect(page.get_by_label("Results")).to_match_aria_snapshot(
             """
           - listbox "Results":
@@ -45,9 +45,9 @@ class TestSearch:
             - listitem: Showing 1/1 results""".strip()
         )
 
-        page.get_by_role("searchbox").type("ndsville")
-        expect(page.get_by_role("searchbox")).to_match_aria_snapshot(
-            '- searchbox "Search": Html.rewritePondsville'
+        page.get_by_role("combobox").type("ndsville")
+        expect(page.get_by_role("combobox")).to_match_aria_snapshot(
+            '- combobox "Search": Html.rewritePondsville'
         )
         print(page.get_by_label("Results").aria_snapshot())
         expect(page.get_by_label("Results")).to_match_aria_snapshot(
@@ -59,44 +59,44 @@ class TestSearch:
     def test_slash_focuses_search(self, server: str, page: Page):
         """Test that typing a slash on the page focuses the search box without typing the slash."""
         page.goto(f"{server}")
-        searchbox = page.get_by_role("searchbox")
+        searchbox = page.get_by_role("combobox")
         expect(searchbox).to_have_attribute("aria-keyshortcuts", "/")
         page.keyboard.press("/")
         expect(searchbox).to_be_focused()
         page.keyboard.type("Html.none")
-        expect(searchbox).to_match_aria_snapshot('- searchbox "Search": Html.none')
+        expect(searchbox).to_match_aria_snapshot('- combobox "Search": Html.none')
 
     def test_slash_in_search_box(self, server: str, page: Page):
         """Test that a slash typed in the search box is part of the query."""
         page.goto(f"{server}")
-        searchbox = page.get_by_role("searchbox")
+        searchbox = page.get_by_role("combobox")
         searchbox.click()
         page.keyboard.type("a/b")
-        expect(searchbox).to_match_aria_snapshot('- searchbox "Search": a/b')
+        expect(searchbox).to_match_aria_snapshot('- combobox "Search": a/b')
 
     def test_unicode_input(self, server: str, page: Page):
         """Test that the search box converts Unicode abbreviations."""
         page.goto(f"{server}")
 
-        searchbox = page.get_by_role("searchbox")
+        searchbox = page.get_by_role("combobox")
         # \alpha has longer completions (alphaphi), so eager replacement won't fire.
         # Press Tab to force replacement.
         searchbox.type("\\alpha")
         searchbox.press("Tab")
-        expect(searchbox).to_match_aria_snapshot('- searchbox "Search": α')
+        expect(searchbox).to_match_aria_snapshot('- combobox "Search": α')
 
         searchbox.clear()
         # Similarly \to has longer completions (\top etc.), so use Tab.
         searchbox.type("\\to")
         searchbox.press("Tab")
-        expect(searchbox).to_match_aria_snapshot('- searchbox "Search": →')
+        expect(searchbox).to_match_aria_snapshot('- combobox "Search": →')
 
     def test_suggestion(self, server: str, page: Page):
         """Test that the search box can find suggestions."""
         page.goto(f"{server}")
-        page.get_by_role("searchbox").type("Html.none")
-        expect(page.get_by_role("searchbox")).to_match_aria_snapshot(
-            '- searchbox "Search": Html.none'
+        page.get_by_role("combobox").type("Html.none")
+        expect(page.get_by_role("combobox")).to_match_aria_snapshot(
+            '- combobox "Search": Html.none'
         )
         top_result = (
             page.get_by_role("listbox", name="Results").get_by_role("option").first
@@ -113,12 +113,12 @@ class TestSearch:
             """.strip()
         )
 
-        page.get_by_role("searchbox").press("Backspace")
-        page.get_by_role("searchbox").press("Backspace")
-        page.get_by_role("searchbox").press("Backspace")
-        page.get_by_role("searchbox").type("il")
-        expect(page.get_by_role("searchbox")).to_match_aria_snapshot(
-            '- searchbox "Search": Html.nil'
+        page.get_by_role("combobox").press("Backspace")
+        page.get_by_role("combobox").press("Backspace")
+        page.get_by_role("combobox").press("Backspace")
+        page.get_by_role("combobox").type("il")
+        expect(page.get_by_role("combobox")).to_match_aria_snapshot(
+            '- combobox "Search": Html.nil'
         )
         expect(top_result).to_match_aria_snapshot(
             """
