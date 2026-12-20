@@ -6,6 +6,7 @@ Author: David Thrane Christiansen
 module
 public import Verso.Doc
 import Verso.Output.Html
+public import Verso.Output.Html.CodeBlock
 import Verso.Method
 public import Verso.Code.Highlighted
 public import Verso.BuildLog
@@ -181,7 +182,7 @@ partial def Block.toHtml [Monad m] [GenreHtml g m] [TraverseBlock g] (b : Block 
         }
       </dl>
     }
-  | .code content => return html%{<pre>{ content }</pre>}
+  | .code content => return codeBlock .code html%{<pre>{ content }</pre>}
   | .concat items => Html.seq <$> items.mapM Block.toHtml
   | .other container content => GenreHtml.block Inline.toHtml Block.toHtml container content
 

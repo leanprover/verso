@@ -190,7 +190,7 @@ class TestAccessibility:
 
         # Check that transition-duration on elements is near 0
         # The CSS sets 0.01ms !important; browsers may report this as "0.01ms", "0s", "1e-05s", etc.
-        duration_seconds = page.locator(".copy-button").first.evaluate(
+        duration_seconds = page.locator(".verso-code-block-toolbar").first.evaluate(
             """el => {
                 const raw = getComputedStyle(el).transitionDuration;
                 // Parse to seconds

@@ -93,7 +93,7 @@ block_extension Block.lean (hls : Highlighted) (cfg : CodeConfig) via withHighli
           let i := hl.indentation
           let hl := hl.deIndent i
           withReader ({ · with codeOptions.inlineProofStates := cfg.showProofStates, codeOptions.definitionsAsTargets := cfg.defSite.getD true }) <|
-            hl.blockHtml (g := AnyStem) "examples"
+            codeBlock .lean <$> hl.blockHtml (g := AnyStem) "examples"
 
 inline_extension Inline.lean (hls : Highlighted) (cfg : CodeConfig) via withHighlighting where
   data :=
@@ -180,7 +180,7 @@ block_extension Block.leanOutput
         reportError <| "Couldn't deserialize Lean code while rendering HTML: " ++ err
         pure .empty
       | .ok ((msg, summarize, expandTraces) : Highlighted.Message × Bool × List Name) =>
-        msg.blockHtml summarize expandTraces (g := AnyStem)
+        codeBlock .leanOutput <$> msg.blockHtml summarize expandTraces (g := AnyStem)
 
 
 inline_extension Inline.leanOutput

@@ -457,13 +457,16 @@ a:visited {
     }
 }
 
+.verso-code-block[data-verso-code-block-kind="literate"] {
+    margin-block: 0 1.5rem;
+}
+
 /* Code boxes: contain highlighted code, markdown docstrings, verso docstrings */
 .code-box {
     background: var(--verso-code-box-background-color);
     border: 1px solid var(--verso-code-box-border-color);
     border-radius: 0.5rem;
     padding: 1rem 1.5rem;
-    margin-bottom: 1.5rem;
     font-family: var(--verso-code-font-family);
     font-size: 0.95rem;
     line-height: 1.5;
@@ -488,8 +491,12 @@ a:visited {
     line-height: 1.7;
 }
 
-.code-content > .verso-text.mod-doc :is(p, ul, ol, blockquote, pre, table),
-.code-content > .md-text.mod-doc :is(p, ul, ol, blockquote, pre, table) {
+.code-content
+    > .verso-text.mod-doc
+    :is(p, ul, ol, blockquote, table, :where(pre:not(.verso-code-block > *), .verso-code-block)),
+.code-content
+    > .md-text.mod-doc
+    :is(p, ul, ol, blockquote, table, :where(pre:not(.verso-code-block > *), .verso-code-block)) {
     margin-bottom: 0.75rem;
     display: block;
 }
@@ -552,6 +559,12 @@ a:visited {
     border-radius: 0.2rem;
     font-family: var(--verso-code-font-family);
     font-size: 0.9em;
+}
+
+.code-content > .verso-text.mod-doc code.hl.lean.block,
+.code-content > .md-text.mod-doc code.hl.lean.block {
+    display: block;
+    overflow-x: auto;
 }
 
 .code-content > .verso-text.mod-doc pre,
@@ -672,32 +685,13 @@ a:visited {
     color: var(--verso-output-color);
 }
 
-/* Copy button */
-.copy-button {
-    position: absolute;
-    top: 0.5rem;
-    right: 0.5rem;
-    background: var(--verso-copy-button-bg);
-    border: 1px solid var(--verso-copy-button-border);
-    border-radius: 0.25rem;
-    padding: 0.25rem 0.5rem;
-    cursor: pointer;
-    font-size: 0.75rem;
-    color: var(--verso-copy-button-color);
-    opacity: 0;
-    transition: opacity 0.2s ease;
-}
-
-.code-box:hover .copy-button {
-    opacity: 1;
-}
-
-.copy-button:hover {
-    background: var(--verso-copy-button-hover-bg);
-}
-
-.copy-button.copied {
-    color: var(--verso-copy-button-copied-color);
+/* Code block actions take their colors from the copy button's theme variables. */
+:root {
+    --verso-code-block-action-bg: var(--verso-copy-button-bg);
+    --verso-code-block-action-border: var(--verso-copy-button-border);
+    --verso-code-block-action-color: var(--verso-copy-button-color);
+    --verso-code-block-action-hover-bg: var(--verso-copy-button-hover-bg);
+    --verso-code-block-action-succeeded-color: var(--verso-copy-button-copied-color);
 }
 
 /* Landing page */

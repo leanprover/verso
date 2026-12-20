@@ -895,7 +895,8 @@ content area is too narrow to hold notes in the true margin.
 */
 @media screen and (width > 700px) {
   @container main (width <= 1112px) {
-    .hl.lean.block {
+    .hl.lean.block,
+    .verso-code-block {
       clear: right;
     }
 
@@ -916,6 +917,7 @@ div.paragraph > p:not(:first-child),
 div.paragraph > ul:not(:first-child),
 div.paragraph > ol:not(:first-child),
 div.paragraph > code.hl.lean.block:not(:first-child),
+div.paragraph > .verso-code-block[data-verso-code-block-kind="lean"]:not(:first-child),
 div.paragraph > pre.syntax-error:not(:first-child),
 div.paragraph > dl:not(:first-child) {
   margin-top: 0.5rem;
@@ -925,6 +927,7 @@ div.paragraph > p:not(:last-child),
 div.paragraph > ul:not(:last-child),
 div.paragraph > ol:not(:last-child),
 div.paragraph > code.hl.lean.block:not(:last-child),
+div.paragraph > .verso-code-block[data-verso-code-block-kind="lean"]:not(:last-child),
 div.paragraph > pre.syntax-error:not(:last-child),
 div.paragraph > dl:not(:last-child) {
   margin-bottom: 0.5rem;
@@ -954,9 +957,16 @@ main section li ol {
 }
 
 .hl.lean.block {
+    margin-left: 0.75em;
+}
+
+.hl.lean.block:not(.verso-code-block > *) {
     margin-top: 1em;
     margin-bottom: 1em;
-    margin-left: 0.75em;
+}
+
+.verso-code-block[data-verso-code-block-kind="lean-output"] {
+    margin-block: 0.5em;
 }
 
 .lean-output {

@@ -18,6 +18,7 @@ public import VersoStem.Html.Config
 public import VersoStem.Html.Features
 public import VersoStem.LicenseInfo
 public import Verso.BEq
+public import Verso.Output.Html.CodeBlock
 
 set_option doc.verso true
 
@@ -220,8 +221,28 @@ structure TraverseState extends HtmlAssets where
   private contents : Contents := {}
 deriving Repr
 
+/-- The script for code block actions, which adds buttons such as Copy to code blocks. -/
+def codeBlockActionsJsFile : JsFile where
+  filename := "code-block-actions.js"
+  contents := JS.mk Verso.Output.Html.codeBlockActionsJs
+  defer := true
+  sourceMap? := none
+
+/-- The stylesheet for code block actions. -/
+def codeBlockActionsCssFile : CssFile where
+  filename := "code-block-actions.css"
+  contents := CSS.mk Verso.Output.Html.codeBlockActionsCss
+
+/--
+Creates the state at the start of traversal from the page's assets.
+
+Every page also gets the script and stylesheet for code block actions, which add buttons such as
+Copy to the page's code blocks.
+-/
 def TraverseState.initialize (htmlAssets : HtmlAssets) : TraverseState :=
-  { toHtmlAssets := htmlAssets }
+  { toHtmlAssets := htmlAssets.combine
+      { extraJsFiles := .ofArray #[codeBlockActionsJsFile],
+        extraCssFiles := .ofArray #[codeBlockActionsCssFile] } }
 
 def TraverseState.ofConfig (config : HtmlConfig) : TraverseState :=
   .initialize config.toHtmlAssets

@@ -8,6 +8,7 @@ import VersoManual
 
 import PackageManual.Papers
 import PackageManual.DocFeatures
+import PackageManual.CodeBlocks
 
 -- This gets access to most of the manual genre
 open Verso.Genre Manual
@@ -278,6 +279,8 @@ Multiple index {index}[index] targets for a term also work.
 
 {ref "index"}[Index link]
 
+
+{include 1 PackageManual.CodeBlocks}
 
 # Index
 %%%

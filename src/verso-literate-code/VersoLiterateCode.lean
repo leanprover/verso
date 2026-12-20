@@ -543,6 +543,10 @@ where
   /-- Returns `(keywords, done)` where `done` means we hit a non-keyword token. -/
   go : Highlighted → Array String → Array String × Bool
     | .token ⟨.keyword .., s⟩, acc => (acc.push s.trimAscii.toString, false)
+    -- A doc comment before the first keyword, such as the expected messages of `#guard_msgs`, is
+    -- skipped.
+    | .token ⟨.docComment, _⟩, acc => (acc, !acc.isEmpty)
+    | .token ⟨k, _⟩, acc => (acc, !k.isComment) -- comments are skipped
     | .text s, acc =>
       if s.trimAscii.toString.isEmpty then (acc, false) -- skip whitespace
       else (acc, true) -- non-empty text that isn't a keyword: stop

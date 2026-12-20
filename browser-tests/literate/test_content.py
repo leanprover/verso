@@ -1,10 +1,9 @@
-import re
-
-from playwright.sync_api import expect, Page
+import pytest
+from playwright.sync_api import Locator, Page, expect
 
 
 class TestContent:
-    """Tests for page content: code boxes, prose, docstrings, commands, copy button, etc."""
+    """Tests for page content: code boxes, prose, docstrings, commands, code block actions, etc."""
 
     def test_code_boxes_present(self, server: str, page: Page):
         """Test that module pages contain .code-box elements."""
@@ -34,8 +33,10 @@ class TestContent:
         # def double, def triple, /-! Here are some examples: -/, #eval double 5, #eval triple 5
         # So we expect mod-doc and code-box elements interleaved.
         content = page.locator(".code-content")
-        # Collect all mod-doc and code-box children in order
-        elements = content.locator(":scope > .mod-doc, :scope > .code-box")
+        # Collect all mod-doc children and code blocks that hold code boxes, in order
+        elements = content.locator(
+            ":scope > .mod-doc, :scope > .verso-code-block > .code-box"
+        )
         count = elements.count()
         assert count >= 3, (
             f"Expected at least 3 content elements (mod-doc + code-box), got {count}"
@@ -159,56 +160,160 @@ class TestContent:
         summary.click()
         expect(imports_list).not_to_have_attribute("open", "")
 
-    def test_copy_button_on_hover(self, server: str, page: Page):
-        """Test that .copy-button is only visible when hovering over its .code-box."""
+    def test_code_block_toolbar_on_hover(self, server: str, page: Page):
+        """Test that a code box's toolbar is only visible while hovering over the box."""
         page.goto(f"{server}/LitConfig/")
         page.wait_for_load_state("networkidle")
+        if not page.evaluate("matchMedia('(hover: hover)').matches"):
+            pytest.skip("The browser reports a device without hover")
 
-        code_box = page.locator(".code-box").first
-        copy_btn = code_box.locator(".copy-button")
+        block = page.locator(".verso-code-block:has(> .code-box)").first
+        toolbar = block.locator(".verso-code-block-toolbar")
+        expect(toolbar).to_have_css("opacity", "0")
+        block.hover()
+        expect(toolbar).to_have_css("opacity", "1")
 
-        # Before hover: opacity should be 0 (CSS: .copy-button { opacity: 0 })
-        opacity = copy_btn.evaluate("el => getComputedStyle(el).opacity")
-        assert opacity == "0", (
-            f"Expected copy button opacity 0 before hover, got {opacity}"
-        )
+    @staticmethod
+    def copy_block(page: Page, block: Locator, label: str = "Copy") -> str:
+        """Presses one of a block's own copy buttons and returns the text on the clipboard."""
+        page.evaluate("navigator.clipboard.writeText('')")
+        block.hover()
+        toolbar = block.locator(":scope > .verso-code-block-toolbar")
+        button = toolbar.get_by_role("button", name=label, exact=True)
+        button.click()
+        expect(button).to_contain_text("Copied")
+        return page.evaluate("navigator.clipboard.readText()")
 
-        # Verify the CSS rule exists: .code-box:hover .copy-button { opacity: 1 }
-        has_hover_rule = page.evaluate("""() => {
-            for (const sheet of document.styleSheets) {
-                try {
-                    for (const rule of sheet.cssRules) {
-                        if (rule.selectorText && rule.selectorText.includes('.code-box:hover .copy-button')) {
-                            return rule.style.opacity === '1';
-                        }
-                    }
-                } catch (e) { /* cross-origin sheets */ }
-            }
-            return false;
-        }""")
-        assert has_hover_rule, (
-            "Expected CSS rule .code-box:hover .copy-button { opacity: 1 }"
-        )
+    def test_copy_code_boxes(self, server: str, page: Page):
+        """Test copying code boxes: docstrings as doc comments, output left out or as comments,
+        the expected messages of `#guard_msgs` as written, and docstrings without hovers."""
+        if page.context.browser.browser_type.name != "chromium":
+            pytest.skip("Only Chromium grants clipboard permissions to tests")
+        page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        box_selector = ".verso-code-block:has(> .code-box)"
 
-    def test_copy_button_click(self, server: str, page: Page):
-        """Test that clicking the copy button adds .copied class."""
-        # Grant clipboard-write permission (Chromium only; Firefox doesn't support this)
-        try:
-            page.context.grant_permissions(["clipboard-write", "clipboard-read"])
-        except Exception:
-            pass  # Firefox doesn't support clipboard permissions via grant_permissions
-
-        page.goto(f"{server}/LitConfig/")
+        page.goto(f"{server}/LitConfig/Core/")
         page.wait_for_load_state("networkidle")
+        boxes = page.locator(box_selector)
+        assert self.copy_block(page, boxes.nth(0)) == (
+            "/-- Doubles a natural number. -/\n"
+            "def double (n : Nat) : Nat := n * 2\n"
+            "/-- Triples a natural number. -/\n"
+            "def triple (n : Nat) : Nat := n * 3"
+        )
+        assert self.copy_block(page, boxes.nth(1)) == (
+            "#eval double 5\n"
+            "#eval triple 5\n"
+            "/-- An anonymous example docstring. -/\n"
+            "example : 1 + 1 = 2 := rfl"
+        )
+        # Only boxes with output get Copy with output, which puts each message after its
+        # command as a comment.
+        expect(
+            boxes.nth(0).get_by_role("button", name="Copy with output")
+        ).to_have_count(0)
+        assert self.copy_block(page, boxes.nth(1), "Copy with output") == (
+            "#eval double 5\n"
+            "-- info: 10\n"
+            "#eval triple 5\n"
+            "-- info: 15\n"
+            "/-- An anonymous example docstring. -/\n"
+            "example : 1 + 1 = 2 := rfl"
+        )
 
-        code_box = page.locator(".code-box").first
-        # Force-click the copy button (it has opacity 0 but is in the DOM)
-        copy_btn = code_box.locator(".copy-button")
-        copy_btn.click(force=True)
+        page.goto(f"{server}/LitConfig/GuardMsgs/")
+        page.wait_for_load_state("networkidle")
+        assert self.copy_block(page, page.locator(box_selector).first).startswith(
+            "/-- warning: declaration uses `sorry` -/\n#guard_msgs in\n"
+        )
 
-        # Should have .copied class and show "Copied!" text
-        expect(copy_btn).to_have_class(re.compile(r"\bcopied\b"))
-        expect(copy_btn).to_have_text("Copied!")
+        # A docstring's comment leaves out the messages that its code shows in hovers.
+        page.goto(f"{server}/LitConfig/Builtins/")
+        page.wait_for_load_state("networkidle")
+        with_hover = page.locator(box_selector).filter(
+            has=page.locator(".verso-text .hover-container")
+        )
+        copied = self.copy_block(page, with_hover.first)
+        assert "#eval 1 + 1" in copied
+        assert "2#eval" not in copied
+
+    def test_every_code_block_has_actions(self, server: str, page: Page):
+        """Test that each code block on a page, including those in module docs, has the actions
+        of a code block."""
+        page.goto(f"{server}/LitConfig/Gallery/")
+        unwrapped = page.evaluate(
+            """() => [...document.querySelectorAll("main pre, main code.hl.lean.block")]
+                .filter((e) => !e.closest(".verso-code-block, .imports-code")).length"""
+        )
+        assert unwrapped == 0
+        mod_doc_block = page.locator(".mod-doc .verso-code-block").first
+        expect(
+            mod_doc_block.get_by_role("button", name="Copy", exact=True)
+        ).to_be_attached()
+
+    def test_copy_docstring_source(self, server: str, page: Page):
+        """Test that a copied docstring writes its structure, code and math as source, and puts
+        the delimiters of several lines on lines of their own."""
+        if page.context.browser.browser_type.name != "chromium":
+            pytest.skip("Only Chromium grants clipboard permissions to tests")
+        page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        page.goto(f"{server}/LitConfig/Core/")
+        page.wait_for_load_state("networkidle")
+        # Each case is a docstring's class, indentation and HTML, followed by the copied text.
+        cases = {
+            "structure": (
+                "md-text",
+                0,
+                (
+                    "<p>Example.</p><h2>Inputs</h2><table>"
+                    "<tr><th>A</th><th>B</th></tr><tr><td>12</td><td>34</td></tr></table>"
+                ),
+                "/--\nExample.\nInputs\nA | B\n12 | 34\n-/",
+            ),
+            "markup": (
+                "verso-text",
+                0,
+                "<p>Returns <code>{x}</code> for a * b.</p>",
+                "/-- Returns `{x}` for a \\* b. -/",
+            ),
+            "fenced": (
+                "verso-text",
+                2,
+                "<p>For example:</p><pre>f x</pre>",
+                "  /--\n  For example:\n  ```\n  f x\n  ```\n  -/",
+            ),
+            "math": (
+                "md-text",
+                0,
+                (
+                    '<p>Squares <code class="math inline">x^2</code> and '
+                    '<code class="math display">\\sum_i i</code></p>'
+                ),
+                "/-- Squares $x^2$ and $$\\sum_i i$$ -/",
+            ),
+        }
+        page.evaluate(
+            """(cases) => {
+                for (const [id, [cls, indent, doc]] of Object.entries(cases)) {
+                    const block = document.createElement("div");
+                    block.className = "verso-code-block";
+                    block.id = `docstring-${id}`;
+                    block.dataset.versoCodeBlockKind = "literate";
+                    block.innerHTML =
+                        `<div class="code-box"><div class="${cls}" style="--indent: ${indent}">` +
+                        `${doc}</div><code class="hl lean block">def x := 1</code></div>`;
+                    document.querySelector("main").append(block);
+                    versoRenderMath(block);
+                }
+                window.versoCodeBlockActions.push((api) =>
+                    api.registerKind("unused", api.skipping(() => false)));
+            }""",
+            {name: case[:3] for name, case in cases.items()},
+        )
+        expect(page.locator("#docstring-math .katex")).to_have_count(2)
+        for name, (_, _, _, expected) in cases.items():
+            copied = self.copy_block(page, page.locator(f"#docstring-{name}"))
+            assert copied == f"{expected}\ndef x := 1", name
 
     def test_landing_page(self, server: str, page: Page):
         """Test that / has .landing-page with .module-toc linking to modules."""

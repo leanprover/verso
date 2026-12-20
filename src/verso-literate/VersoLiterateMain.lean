@@ -492,20 +492,51 @@ where
     | some md => .markdown 0 none md
     | none => .markdown 0 none ⟨#[.code #[] #[] none #[docText]]⟩
 
-  /-- Walks a `Highlighted` tree and splits out doc-comment tokens as `.markdown` code entries. -/
-  extractFromHighlighted (hl : Highlighted) : Array Code :=
+  /--
+  Walks a `Highlighted` tree and splits out doc-comment tokens as `.markdown` code entries.
+
+  The doc comment of `#guard_msgs` holds the messages that it expects, so it stays in the code as
+  written.
+  -/
+  extractFromHighlighted (hl : Highlighted) : Array Code := Id.run do
     match hl with
     | .seq xs =>
-      let init : Array Code × Array Highlighted := (#[], #[])
-      let (result, pending) := xs.foldl (init := init) fun (result, pending) x =>
-        match x with
+      let mut result : Array Code := #[]
+      let mut pending : Array Highlighted := #[]
+      for h : i in 0...xs.size do
+        match xs[i] with
         | .token ⟨.docComment, text⟩ =>
-          let result := if pending.isEmpty then result else result.push (.highlighted (.seq pending))
-          (result.push (parseDocComment text), #[])
-        | other => (result, pending.push other)
-      if pending.isEmpty then result else result.push (.highlighted (.seq pending))
+          if startsGuardMsgs (xs.extract (i + 1)) then
+            pending := pending.push xs[i]
+          else
+            if !pending.isEmpty then result := result.push (.highlighted (.seq pending))
+            result := result.push (parseDocComment text)
+            pending := #[]
+        | other => pending := pending.push other
+      if !pending.isEmpty then result := result.push (.highlighted (.seq pending))
+      return result
     | .token ⟨.docComment, text⟩ => #[parseDocComment text]
     | _ => #[Code.highlighted hl]
+
+  /--
+  Whether the first token in some highlighted code, after whitespace and comments, is `#guard_msgs`.
+  -/
+  startsGuardMsgs (xs : Array Highlighted) : Bool :=
+    match firstToken? xs with
+    | some ⟨.keyword (some name) _ _, _⟩ => name == ``Lean.guardMsgsCmd
+    | _ => false
+
+  /-- The first token in some highlighted code, after whitespace and comments. -/
+  firstToken? (xs : Array Highlighted) : Option Token := Id.run do
+    for x in xs do
+      match x with
+      | .token tok => if tok.kind.isComment then continue else return some tok
+      | .text s => if s.all Char.isWhitespace then continue else return none
+      | .seq ys => if let some tok := firstToken? ys then return some tok
+      | .span _ content | .tactics _ _ _ content =>
+        if let some tok := firstToken? #[content] then return some tok
+      | _ => return none
+    return none
 
   toLit (doc : VersoDocString) : ToLitM (LitVersoDocString) := do
     pure { text := ← doc.text.mapM blockToLit, subsections := ← doc.subsections.mapM partToLit }
