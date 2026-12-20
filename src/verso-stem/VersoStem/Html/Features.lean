@@ -12,6 +12,7 @@ public import VersoStem.Html.DataFile
 public import VersoStem.Html.JsFile
 public import VersoStem.Html.CssFile
 import Verso.Output.Html.KaTeX
+import Verso.Output.Html.MathJax
 public import VersoStem.LicenseInfo
 import VersoStem.LicenseInfo.Licenses
 
@@ -35,6 +36,15 @@ public inductive HtmlFeature where
   -/
   | KaTeX
   /--
+  Rendering mathematics using MathJax.
+
+  Enabling this feature causes the bundled MathJax to be included in the emitted HTML and math
+  elements to be rendered on page load. Math is rendered in New Computer Modern unless the page
+  selects another font with {name}`Verso.Output.Html.MathJax.fontScript`. When KaTeX is also
+  enabled, MathJax renders the page's math and KaTeX renders only the math in hovers.
+  -/
+  | MathJax
+  /--
   The search box.
 
   Enabling this feature causes the search box JavaScript to be included.
@@ -49,6 +59,7 @@ public structure HtmlFeatures where
   private mk ::
   private hasKaTeX : Bool
   private hasSearch : Bool
+  private hasMathJax : Bool
 deriving Repr, Inhabited, BEq
 
 public instance : LawfulBEq HtmlFeature where
@@ -69,6 +80,7 @@ Returns the license information for a feature.
 -/
 public def licenseInfo : HtmlFeature → Array LicenseInfo
   | .KaTeX => #[Licenses.KaTeX]
+  | .MathJax => #[Licenses.MathJax]
   | .search => #[Licenses.fuzzysort, Licenses.w3Combobox, Licenses.elasticlunr.js]
 
 /--
@@ -76,6 +88,7 @@ Returns the CSS file paths that should be referenced in page headers for a featu
 -/
 public def cssFilePaths : HtmlFeature → Array String
   | .KaTeX => #["katex/katex.css"]
+  | .MathJax => #[]
   -- This is handled specially due to the need to generate the search index
   | .search => #[]
 
@@ -84,6 +97,7 @@ Returns the JS file paths and whether they should be deferred, for page headers.
 -/
 public def jsFilePaths : HtmlFeature → Array (String × Bool)
   | .KaTeX => #[("katex/katex.js", true), ("katex/math.js", true)]
+  | .MathJax => #[("mathjax/verso-mathjax.js", true), ("mathjax/tex-chtml-nofont.js", true)]
   -- This is handled specially due to the need to generate the search index
   | .search => #[]
 
@@ -93,6 +107,8 @@ Writes the files for a feature to the destination directory.
 public def emitFiles : HtmlFeature → System.FilePath → IO Unit
   | .KaTeX, dir => do
     writeKaTeX (dir / "katex")
+  | .MathJax, dir => do
+    writeMathJax (dir / "mathjax")
   -- This is handled specially due to the need to generate the search index
   | .search, _ => pure ()
 
@@ -102,7 +118,7 @@ namespace HtmlFeatures
 /--
 No HTML features are enabled.
 -/
-public def empty : HtmlFeatures := ⟨false, false⟩
+public def empty : HtmlFeatures := ⟨false, false, false⟩
 
 public instance : EmptyCollection HtmlFeatures := ⟨.empty⟩
 
@@ -117,13 +133,18 @@ private theorem not_empty_hasKaTeX : ({} : HtmlFeatures).hasKaTeX = false := by
 private theorem not_empty_hasSearch : ({} : HtmlFeatures).hasSearch = false := by
   simp [EmptyCollection.emptyCollection, empty]
 
+@[simp, grind =]
+private theorem not_empty_hasMathJax : ({} : HtmlFeatures).hasMathJax = false := by
+  simp [EmptyCollection.emptyCollection, empty]
+
 /--
 Constructs a singleton set of HTML features.
 -/
 public def singleton (f : HtmlFeature) : HtmlFeatures :=
   match f with
-    | .KaTeX => { hasKaTeX := true, hasSearch := false }
-    | .search => { hasKaTeX := false, hasSearch := true }
+    | .KaTeX => { hasKaTeX := true, hasSearch := false, hasMathJax := false }
+    | .search => { hasKaTeX := false, hasSearch := true, hasMathJax := false }
+    | .MathJax => { hasKaTeX := false, hasSearch := false, hasMathJax := true }
 
 public instance : Singleton HtmlFeature HtmlFeatures where
   singleton x := singleton x
@@ -135,6 +156,7 @@ public def insert (feature : HtmlFeature) (features : HtmlFeatures) : HtmlFeatur
   match feature with
   | .KaTeX => { features with hasKaTeX := true }
   | .search => { features with hasSearch := true }
+  | .MathJax => { features with hasMathJax := true }
 
 public instance : Insert HtmlFeature HtmlFeatures where
   insert x xs := insert x xs
@@ -147,11 +169,9 @@ theorem insert_empty_singleton : ({} : HtmlFeatures).insert f = {f} := by
 Converts a feature set into an array of features.
 -/
 public def toArray (features : HtmlFeatures) : Array HtmlFeature :=
-  match features with
-  | ⟨true, true⟩ => #[.KaTeX, .search]
-  | ⟨true, false⟩ => #[.KaTeX]
-  | ⟨false, true⟩ => #[.search]
-  | ⟨false, false⟩ => #[]
+  (if features.hasKaTeX then #[.KaTeX] else #[]) ++
+  (if features.hasMathJax then #[.MathJax] else #[]) ++
+  (if features.hasSearch then #[.search] else #[])
 
 /--
 Converts an array of features into a feature set.
@@ -163,7 +183,8 @@ public def ofArray (features : Array HtmlFeature) : HtmlFeatures :=
 Returns a feature set that contains the features in either set.
 -/
 public def union (fs fs' : HtmlFeatures) : HtmlFeatures :=
-  { hasKaTeX := fs.hasKaTeX || fs'.hasKaTeX, hasSearch := fs.hasSearch || fs'.hasSearch }
+  { hasKaTeX := fs.hasKaTeX || fs'.hasKaTeX, hasSearch := fs.hasSearch || fs'.hasSearch,
+    hasMathJax := fs.hasMathJax || fs'.hasMathJax }
 
 public instance : Union HtmlFeatures where
   union := union
@@ -172,7 +193,8 @@ public instance : Union HtmlFeatures where
 Returns a feature set that contains the features in both sets.
 -/
 public def inter (fs fs' : HtmlFeatures) : HtmlFeatures :=
-  { hasKaTeX := fs.hasKaTeX && fs'.hasKaTeX, hasSearch := fs.hasSearch && fs'.hasSearch }
+  { hasKaTeX := fs.hasKaTeX && fs'.hasKaTeX, hasSearch := fs.hasSearch && fs'.hasSearch,
+    hasMathJax := fs.hasMathJax && fs'.hasMathJax }
 
 public instance : Inter HtmlFeatures where
   inter := inter
@@ -180,7 +202,7 @@ public instance : Inter HtmlFeatures where
 /--
 The feature set that includes all HTML features.
 -/
-public def all : HtmlFeatures := ⟨true, true⟩
+public def all : HtmlFeatures := ⟨true, true, true⟩
 
 /--
 Checks whether the feature {name}`f` is enabled in {name}`features`.
@@ -189,6 +211,7 @@ public def contains (features : HtmlFeatures) (f : HtmlFeature) : Bool :=
   match f with
   | .KaTeX => features.hasKaTeX
   | .search => features.hasSearch
+  | .MathJax => features.hasMathJax
 
 /--
 {name}`f` is a member of {name}`features`.
@@ -201,7 +224,6 @@ public instance : Membership HtmlFeature HtmlFeatures where
 
 @[grind _=_]
 public theorem mem_iff_contains {fs : HtmlFeatures} {f : HtmlFeature} : f ∈ fs ↔ (fs.contains f = true) := by
-  let ⟨hasK, hasS⟩ := fs
   cases fs <;> cases f <;> repeat (cases ‹Bool›) <;>
   simp [contains, Membership.mem, Mem]
 

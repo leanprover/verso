@@ -20,4 +20,10 @@ function versoRenderMath(root) {
     }
 }
 
-document.addEventListener("DOMContentLoaded", () => versoRenderMath(document));
+// When MathJax is also on the page, it renders the page's math, and KaTeX renders only the math in
+// hovers.
+document.addEventListener("DOMContentLoaded", () => {
+    if (!(/** @type {{MathJax?: unknown}} */ (/** @type {unknown} */ (window)).MathJax)) {
+        versoRenderMath(document);
+    }
+});

@@ -25,9 +25,19 @@ input_dir vendorJs where
 
 /--
 Where a file goes in Verso's data files, given its path components below Verso's directory. Verso's
-data files are the files that it ships for its output and doesn't embed in compiled code.
+data files are the files that it ships for its output and doesn't embed: MathJax with the data of
+its fonts for HTML output, and KaTeX.
 -/
 def versoDataPlace : List String → Option System.FilePath
+  | "vendored-js" :: "mathjax" :: "mathjax" :: rest@(_ :: _) =>
+    some (System.mkFilePath ("mathjax" :: rest))
+  | "vendored-js" :: "mathjax" :: "licenses" :: rest@(_ :: _) =>
+    some (System.mkFilePath (["mathjax", "licenses"] ++ rest))
+  | "vendored-js" :: "mathjax" :: font :: "chtml.js" :: [] =>
+    some (System.mkFilePath ["mathjax", "fonts", font, "chtml.js"])
+  | "vendored-js" :: "mathjax" :: font :: "chtml" :: rest@(_ :: _) =>
+    some (System.mkFilePath (["mathjax", "fonts", font, "chtml"] ++ rest))
+  | ["static-web", "mathjax.js"] => some (System.mkFilePath ["mathjax", "verso-mathjax.js"])
   | ["vendored-js", "katex", "katex.min.css"] => some (System.mkFilePath ["katex", "katex.css"])
   | ["vendored-js", "katex", "katex.min.js"] => some (System.mkFilePath ["katex", "katex.js"])
   | "vendored-js" :: "katex" :: "fonts" :: rest@(_ :: _) =>
@@ -49,7 +59,8 @@ target versoData pkg : System.FilePath := do
   let fileJob (file : System.FilePath) := do
     let job ← inputFile (pkg.dir / file) (text := true)
     return job.map (sync := true) (#[·])
-  let jobs := #[← dirJob "vendored-js", ← fileJob ("static-web" / "math.js")]
+  let jobs := #[← dirJob "vendored-js", ← fileJob ("static-web" / "mathjax.js"),
+    ← fileJob ("static-web" / "math.js")]
   (Job.collectArray jobs).mapM fun files => do
     -- The trace covers the layout too, so that a renamed input or a changed destination rebuilds.
     let layout := files.flatten.filterMap fun file =>
