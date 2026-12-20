@@ -461,7 +461,7 @@ public def page
         {extraHead}
       </head>
       <body>
-        <header>
+        <header data-verso-search-mount="">
           <div class="header-logo-wrapper">
             {if let some url := logo then
                 let logoHtml := html%{<img src={url}/>}

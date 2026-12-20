@@ -753,7 +753,7 @@ partial def page (title : String) (siteRoot : String) (headContents : Html) (cur
         <!-- Main content area -->
         <main class="main-area" id="main-content">
           <!-- Title bar with breadcrumbs -->
-          <header class="title-bar">
+          <header class="title-bar" data-verso-search-mount="">
             <ol class="breadcrumbs" aria-label="Breadcrumb">
               { breadcrumbs }
             </ol>

@@ -72,7 +72,8 @@ window.addEventListener("load", () => {
     // get access to the index data: they import `search-box.js`'s pure helpers
     // directly.
     if (document.querySelector("[data-search-host]")) return;
-    const mount = document.querySelector("header");
+    // Each page marks the element that the search box goes in.
+    const mount = document.querySelector("[data-verso-search-mount]");
     if (!mount) return;
     mount.append(buildSearchBox());
     const searchWrapper = document.querySelector(".combobox-list");
