@@ -264,6 +264,11 @@ def emitTeX (config : Config) (text : Part Manual) : EmitM Unit := do
   let (frontParts, extra) ← frontParts.mapM (·.toTeX (m := EmitM) none (opts, {}, state, {})) extra
   let frontMatter := frontMatter ++ frontParts
   let (chapters, extra) ← mainMatter.mapM (·.toTeX (m := EmitM) none (opts, {}, state, {})) extra
+  -- `\appendix` switches TeX to lettered chapters for the rest of the main matter.
+  let chapters :=
+    match mainMatter.findIdx? (·.metadata.any (·.appendix)) with
+    | some i => chapters.extract 0 i ++ #[Output.TeX.raw "\\appendix"] ++ chapters.extract i
+    | none => chapters
   let (appendices, extra) ← backMatter.mapM (·.toTeX (m := EmitM) none (opts, {}, state, {})) extra
   let (title, extra) ← text.titleToTeX (m := EmitM) (opts, {}, state, {}) extra
   let dir := config.destination.join "tex"
@@ -754,6 +759,12 @@ where
   go (extensionImpls : ExtensionImpls) : IO UInt32 := do
     let cfg ← opts config options
     runWithLogger <| flip ReaderT.run extensionImpls do
+      let appendixErrors := appendixProblems text
+      unless appendixErrors.isEmpty do
+        for problem in appendixErrors do
+          reportError problem
+        return
+
       if cfg.emitTeX then
         if cfg.verbose then
           IO.println s!"Saving TeX"
