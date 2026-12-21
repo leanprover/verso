@@ -323,6 +323,24 @@ run_cmd do
     logInfo m!"messages: {msgs}, numbers in the block's definition: {natConses value}, \
       chunks: {decide (chunks > 0)}"
 
+/-
+A function whose body is a large array is chunked when the array reaches the threshold for the body,
+which is below the threshold for the other arrays.
+-/
+/-- info: chunked with a lower threshold for the body: true -/
+#test_msgs in
+run_cmd do
+  let texts ← (Array.range 30).mapM fun i => `(Verso.Doc.Inline.text $(quote (tree i)))
+  let value ← liftTermElabM do
+    let e ← Term.elabTerm
+      (← `(fun (_ : Nat) => (#[$texts,*] : Array (Verso.Doc.Inline Verso.Doc.Genre.none)))) none
+    Term.synthesizeSyntheticMVarsNoPostponing
+    instantiateMVars e
+  let chunked ← liftTermElabM <|
+    chunkLargeArrays isContentType 100000 `Verso.Tests.LargeBlocks.lowBodyThreshold value
+      (bodyThreshold := 50)
+  logInfo m!"chunked with a lower threshold for the body: {chunked != value}"
+
 /-! # Binders and Sharing -/
 
 /--
@@ -424,11 +442,10 @@ where
 
 /--
 Checks with {name}`ok` the first, the last and every element of an array of {name}`n` elements.
-Also checks the two elements around the first chunk boundary. The first chunk ends before the
-element {name}`boundary`.
+Also checks the two elements around {name}`boundary`, where the first chunk ends.
 -/
 def spotChecks (n boundary : Nat) (ok : Nat → Bool) : String :=
-  s!"first: {ok 0}, last: {ok (n - 1)}, around the first chunk boundary: \
+  s!"first: {ok 0}, last: {ok (n - 1)}, around the first boundary: \
     {ok (boundary - 1) && ok boundary}, all: {(List.range n).all ok}"
 
 /--
@@ -462,23 +479,27 @@ def paragraphInlines (blocks : Array (Block Genre.none)) : Array (Inline Genre.n
 
 /-
 A document of 5000 top-level paragraphs compiles, and its paragraphs are in the document in their
-order in the source.
+order in the source. The document's definition refers to them through chunks of 64 consecutive
+blocks, so it doesn't have chunks of a large array.
 -/
 /--
-info: messages: [], blocks: 5000, first: true, last: true, around the first chunk boundary: true, all: true
+info: messages: [], chunks: 0, blocks: 5000, first: true, last: true, around the first boundary: true, all: true
 -/
 #test_msgs in
 run_cmd do
-  checkLargeDocument (docInput ".none" (repeatLines 5000 fun i => s!"{tree i}\n\n")) fun part k =>
-    s!"blocks: {part.content.size}, " ++
-    spotChecks 5000 k fun i => (part.content[i]?.bind paragraphText?) == some (tree i)
+  let (env, msgs) ← elabInput (docInput ".none" (repeatLines 5000 fun i => s!"{tree i}\n\n"))
+  let docConst := docName (← getMainModule)
+  let part := (← evalDoc env (← getOptions) docConst).toPart
+  logInfo m!"messages: {msgs}, chunks: {(documentChunks env docConst).size}, \
+    blocks: {part.content.size}, \
+    {spotChecks 5000 64 fun i => (part.content[i]?.bind paragraphText?) == some (tree i)}"
 
 /-
 A document of 700 sub-parts compiles, and its sub-parts are in the document in their order in the
 source, with their titles.
 -/
 /--
-info: messages: [], sub-parts: 700, first: true, last: true, around the first chunk boundary: true, all: true
+info: messages: [], sub-parts: 700, first: true, last: true, around the first boundary: true, all: true
 -/
 #test_msgs in
 run_cmd do
@@ -493,7 +514,7 @@ A document of 3000 footnotes compiles, and each footnote reference has the conte
 that it names.
 -/
 /--
-info: messages: [], footnotes: 3000, first: true, last: true, around the first chunk boundary: true, all: true
+info: messages: [], footnotes: 3000, first: true, last: true, around the first boundary: true, all: true
 -/
 #test_msgs in
 run_cmd do
@@ -511,7 +532,7 @@ run_cmd do
 A document of 3000 links compiles, and each link reference has the URL of the link that it names.
 -/
 /--
-info: messages: [], links: 3000, first: true, last: true, around the first chunk boundary: true, all: true
+info: messages: [], links: 3000, first: true, last: true, around the first boundary: true, all: true
 -/
 #test_msgs in
 run_cmd do
@@ -548,14 +569,14 @@ run_cmd do
   logInfo m!"messages: {msgs}, chunks: {(documentChunks env (docName (← getMainModule))).size}"
 
 /-
-A document of 5000 paragraphs is chunked when its metadata has an elaboration error, and the error
-is its only message.
+A document of 700 sub-parts is chunked when its metadata has an elaboration error, and the error is
+its only message.
 -/
 /-- info: messages: [4:7 Unknown identifier `nonexistentTag`], chunks: true -/
 #test_msgs in
 run_cmd do
-  let (env, msgs) ← elabInput <| manual <|
-    "%%%\ntag := nonexistentTag\n%%%\n\n" ++ repeatLines 5000 fun i => s!"{tree i}\n\n"
+  let (env, msgs) ← elabInput <| manual <| "%%%\ntag := nonexistentTag\n%%%\n\n" ++
+    repeatLines 700 fun i => s!"# Part {i}\n\n{tree i}\n\n"
   logInfo m!"messages: {msgs}, \
     chunks: {!(documentChunks env (docName (← getMainModule))).isEmpty}"
 

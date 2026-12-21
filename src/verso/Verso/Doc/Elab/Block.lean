@@ -106,32 +106,34 @@ def traceChildRecord (stx : Syntax) (place : Nat) : DocElabM Unit := do
 
 /--
 Elaborates the children of a list, a description list, a block quote, a directive, or an item of a
-list or a description list with {name}`Incremental.elabChildrenByPriority`, by descending
-{name}`priority`. Each child that has a snapshot of its own reports its trace record in that
-snapshot.
+list or a description list by descending {name}`priority`, as {name}`Incremental.elabChildArray`
+does. Returns the term of the array of their terms, which have the type {name}`elemType`.
+
+Each child that has a snapshot of its own reports its trace record in that snapshot.
 -/
 public def Incremental.elabChildrenWithTraceRecords (children : Array Syntax)
-    (act : Syntax → DocElabM Term)
+    (act : Syntax → DocElabM Term) (elemType : Term)
     (nonIncremental : Syntax → DocElabM Bool := fun _ => pure false)
-    (priority : Syntax → CallbackM Nat := fun _ => pure 0) : DocElabM (Array Term) := do
+    (priority : Syntax → CallbackM Nat := fun _ => pure 0) : DocElabM Term := do
   let traced := (← Incremental.unusedBundle?).isSome
-  Incremental.elabChildrenByPriority children (nonIncremental := nonIncremental)
+  Incremental.elabChildArray children (elemType := elemType) (nonIncremental := nonIncremental)
     (priority := priority) fun stx place => do
       if traced then traceChildRecord stx place
       act stx
 
 /--
-Elaborates {name}`blocks` as {lit}`blocks.mapM elabBlock` does, and in the language server reuses the
-blocks before an edit with {name}`Incremental.elabChildrenByPriority`. The blocks are elaborated by
-descending {name}`priority` and in source order among equal priorities, and their terms are
-returned in source order.
+Elaborates {name}`blocks` as {lit}`blocks.mapM elabBlock` does, and returns the term of the array of
+their blocks. In the language server, it reuses the blocks before an edit with
+{name}`Incremental.elabChildArray`. The blocks are elaborated by descending {name}`priority` and in
+source order among equal priorities, and the array has them in source order.
 
 Each block that has a snapshot of its own reports its trace record in that snapshot.
 -/
 public def Incremental.elabChildren (blocks : Array VersoBlock)
-    (priority : VersoBlock → CallbackM Nat := fun _ => pure 0) :
-    DocElabM (Array (TSyntax `term)) :=
+    (priority : VersoBlock → CallbackM Nat := fun _ => pure 0) : DocElabM Term := do
+  let genre : Term := ⟨(← readThe DocElabContext).genreSyntax⟩
   Incremental.elabChildrenWithTraceRecords (blocks.map (·.raw)) (elabBlock ⟨·⟩)
+    (← ``(Verso.Doc.Block $genre))
     (nonIncremental := fun stx => return !(← hasIncrementalExpander ⟨stx⟩))
     (priority := (priority ⟨·⟩))
 
@@ -147,16 +149,21 @@ def directiveOpeningLine (stx : Syntax) : Option Syntax :=
 /--
 Elaborates the children described by {name}`c` with {name}`elabChildren` and returns the term made by
 {name}`ChildrenThen.toResult`, restoring the environment afterwards when
-{name}`ChildrenThen.withoutModifyingEnv` is true.
+{name}`ChildrenThen.withoutModifyingEnv` is true. The children and {name}`ChildrenThen.toResult` then
+run with the context's {name}`DocElabContext.withoutModifyingEnv` set.
 -/
-def Incremental.ChildrenThen.elabUsing (c : ChildrenThen)
-    (elabChildren : DocElabM (Array Term)) : DocElabM Term := do
+def Incremental.ChildrenThen.elabUsing (c : ChildrenThen) (elabChildren : DocElabM Term) :
+    DocElabM Term := do
   let env ← getEnv
   try
+    let result := do c.toResult (← elabChildren)
     -- Hovers in the children and in the result find their definitions after the environment is set
-    -- back.
-    let result := do c.toResult (← ``(#[$(← elabChildren),*]))
-    if c.withoutModifyingEnv then withSaveInfoContext result else result
+    -- back. Chunks of the children would be removed with it, so the children don't get any.
+    if c.withoutModifyingEnv then
+      withSaveInfoContext <|
+        withTheReader DocElabContext
+          ({ · with childDefinitionPrefix := .anonymous, withoutModifyingEnv := true }) result
+    else result
   finally
     if c.withoutModifyingEnv then setEnv env
 
@@ -164,8 +171,7 @@ def Incremental.ChildrenThen.elabUsing (c : ChildrenThen)
 Elaborates the children described by {name}`c` as those of the block {name}`stx`, as
 {name}`Incremental.elabChildrenThen` describes, and returns the term made by
 {name}`ChildrenThen.toResult`. The children and {name}`ChildrenThen.toResult` run without the
-context's {name}`DocElabContext.directive?`, and with its {name}`DocElabContext.withoutModifyingEnv`
-set when {name}`ChildrenThen.withoutModifyingEnv` is true.
+context's {name}`DocElabContext.directive?`.
 
 A part command that calls this function to elaborate a directive's children incrementally must have
 the attribute {lit}`incremental`.
@@ -179,10 +185,7 @@ public def Incremental.ChildrenThen.elab (c : ChildrenThen) (stx : Syntax) : Doc
       throwError m!"`{.ofConstName candidate}` elaborates children with \
         `Incremental.ChildrenThen.elab` and doesn't have the attribute `incremental`. Add the \
         attribute `incremental` to `{.ofConstName candidate}`."
-    let withoutModifyingEnv :=
-      (← readThe DocElabContext).withoutModifyingEnv || c.withoutModifyingEnv
-    withTheReader DocElabContext ({ · with directive? := none, withoutModifyingEnv }) <|
-      c.elabUsing do
+    withTheReader DocElabContext ({ · with directive? := none }) <| c.elabUsing do
       if (PartialDirectiveView.of ⟨stx⟩).isSome then
         Incremental.withNarrowedReuse directiveOpeningLine stx
           (Incremental.elabChildren c.children c.priority)
