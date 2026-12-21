@@ -55,10 +55,12 @@ runs:
                   xkeyval
                   catchfile
                   acmart
+                  adjustbox
                   aliascnt
                   amscls
                   cm-super
                   cmap
+                  collectbox
                   comment
                   ctablestack
                   dejavu
