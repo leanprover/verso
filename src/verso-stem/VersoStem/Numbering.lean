@@ -29,8 +29,9 @@ namespace Verso.Stem
 Counters for numbered things, such as figures, equations and theorems, and references to them.
 
 Extensions number their blocks or inlines during traversal with {lit}`registerNumbered`, which
-also makes the thing a target of references by its tag. A reference role refers to the things in one
-domain, and its expander is {lit}`numberedRefRole` applied to the domain's name.
+also makes the thing a target of references by its tag. Things can be numbered under a parent, such
+as subfigures, which have the parent's number followed by a letter. A reference role refers to the
+things in one domain, and its expander is {lit}`numberedRefRole` applied to the domain's name.
 -/
 
 /-- What references and the search box call a kind of numbered thing. -/
@@ -79,6 +80,10 @@ structure NumberingState where
   numbers : Array (InternalId × String) := #[]
   /-- Each counter's prefix, which is empty or a section number, and its latest count. -/
   counters : Array (Name × String × Nat) := #[]
+  /-- The latest count of the things numbered under each parent. -/
+  subCounters : Array (InternalId × Nat) := #[]
+  /-- The letter of each thing that's numbered under a parent, such as {lit}`a`. -/
+  subLabels : Array (InternalId × String) := #[]
 deriving ToJson, FromJson
 
 /-- The key of the numbering state in the traversal state. -/
@@ -93,6 +98,22 @@ def numberingState (state : TraverseState) : NumberingState :=
 /-- The number of the numbered thing with the given ID, if it has one. -/
 public def TraverseState.numberOf? (state : TraverseState) (id : InternalId) : Option String :=
   (numberingState state).numbers.find? (·.1 == id) |>.map (·.2)
+
+/--
+The letter of the thing with the given ID, if it's numbered under a parent. The letter is its
+number's last part, such as {lit}`a` in {lit}`3a`.
+-/
+public def TraverseState.subLabel? (state : TraverseState) (id : InternalId) : Option String :=
+  (numberingState state).subLabels.find? (·.1 == id) |>.map (·.2)
+
+/--
+The letters of the things numbered under a parent, given their count: {lit}`a` to {lit}`z`, then
+{lit}`aa`, {lit}`ab` and so on.
+-/
+def subLetters (n : Nat) : String :=
+  let last := Char.ofNat ('a'.toNat + (n - 1) % 26) |>.toString
+  if n ≤ 26 then last else subLetters ((n - 1) / 26) ++ last
+decreasing_by grind
 
 /--
 The section number that a counter's numbers start with in the current context, or the empty string
@@ -132,8 +153,34 @@ public def assignNumber
   return number
 
 /--
+Assigns the next number under a parent to the thing with the given ID, unless it already has one, and
+returns its number. The number is the parent's followed by a letter, such as {lit}`3a`, and it is
+{name}`none` if the parent has no number.
+-/
+public def assignSubNumber [Monad m] [MonadStateOf TraverseState m] (id parent : InternalId)
+    : m (Option String) := do
+  if let some n := (← get).numberOf? id then return some n
+  let some parentNumber := (← get).numberOf? parent
+    | return none
+  let st := numberingState (← get)
+  let count := (st.subCounters.find? (·.1 == parent) |>.map (·.2) |>.getD 0) + 1
+  let letter := subLetters count
+  let number := parentNumber ++ letter
+  let subCounters := st.subCounters.filter (·.1 != parent) |>.push (parent, count)
+  let st := {
+    st with
+    numbers := st.numbers.push (id, number)
+    subCounters
+    subLabels := st.subLabels.push (id, letter)
+  }
+  modify (·.set numberingKey st)
+  return some number
+
+/--
 Numbers the thing with the given ID with a counter, and makes it a target of references in a domain.
 Returns its number.
+
+A thing with a parent is numbered under it, unless the parent has no number.
 
 With a tag, references in the domain find the thing by that tag. Without one, the thing still gets an
 anchor in HTML and a label in TeX, but references can't find it.
@@ -144,9 +191,10 @@ text. The text is usually a caption or a statement, without formatting.
 public def registerNumbered
     [Monad m] [MonadReaderOf TraverseContext m] [MonadStateOf TraverseState m] [MonadBuildLog m]
     (id : InternalId) (domain counter : Name) (name : NumberedName) (tag? : Option String)
-    (text : String := "")
+    (text : String := "") (parent? : Option InternalId := none)
     : m String := do
-  let number ← assignNumber id counter
+  let sub? ← parent?.bindM (assignSubNumber id)
+  let number ← sub?.getDM (assignNumber id counter)
   let path ← (·.path) <$> read
   -- Untagged things are saved under their anchor, so that the search box finds them.
   let key? ←

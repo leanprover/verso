@@ -5,28 +5,16 @@ Author: David Thrane Christiansen
 -/
 import Errata
 import VersoArticle
+import VersoTests.VersoArticle.Messages
 
 open Errata
 open Verso Genre Article
+open Verso.Tests.VersoArticle (showLocation)
 open Verso.Stem (image row cell top middle bottom)
 
 namespace Verso.Tests.VersoArticle.Rows
 
 /-! Tests for rows of pictures and cells that share one scale. -/
-
-/--
-Replaces a message's location, such as {lit}`/path/Rows.lean:12:0:`, with the text of the line that
-it refers to, so that expected messages don't change when lines move.
--/
-def showLocation (message : String) : IO String := do
-  match message.splitOn ":" with
-  | file :: line :: _col :: rest =>
-    if let some n := line.toNat? then
-      if file.endsWith ".lean" then
-        let lines := (← IO.FS.readFile file).splitOn "\n"
-        return s!"at `{lines[n - 1]?.getD ""}`:" ++ ":".intercalate rest
-    pure message
-  | _ => pure message
 
 /-- Builds an article's editions in a fresh directory, and shows its rows in HTML and TeX. -/
 def buildRows (doc : Doc.Part Article) : IO Unit := do
@@ -196,7 +184,7 @@ Some text.
 :::::::
 
 /--
-info: at `Some text.`: In the edition `html`: A row's children must be images with sizes, diagrams with units, or cells. Put other content in a `cell` with a width.
+info: at `Some text.`: In the edition `html`: A row's children must be images or diagrams with inherent sizes, or cells. Put other content in a `cell` with a width.
 Built the edition `html`: .lake/test-output/article-rows/html/index.html
 An error was encountered!
 exit code: 1
@@ -236,7 +224,7 @@ exit code: 1
 :::::::
 
 /--
-info: at `![A dot](images/dot.svg)`: In the edition `html`: An image in a row needs a size, which the `image` role gives it
+info: at `![A dot](images/dot.svg)`: In the edition `html`: Images in a row need an inherent size. Use the `image` role instead of `![...](...)` syntax.
 Built the edition `html`: .lake/test-output/article-rows/html/index.html
 An error was encountered!
 exit code: 1

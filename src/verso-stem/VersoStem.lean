@@ -38,6 +38,8 @@ public import VersoStem.Ref
 public import VersoStem.Numbering
 public import VersoStem.NumberedBox
 public import VersoStem.Row
+public import VersoStem.MultiBox
+public import VersoStem.SideBySide
 public import VersoStem.Heading
 public import VersoStem.Search
 public import VersoStem.Sections

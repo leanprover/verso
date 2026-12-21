@@ -126,6 +126,15 @@ def lncsKeywords (keywords : List String) : TeX :=
     let separated := (keywords.map TeX.text).intersperse \TeX{" " \and " "}
     \TeX{\keywords{\Lean{.seq separated.toArray}} "\n"}
 
+/--
+Restores {lit}`llncs`'s caption style if the {lit}`caption` package is loaded, as it is for
+subfigures. The package doesn't know the class, so it would otherwise use its own style.
+-/
+def lncsCaptionStyle : String :=
+  "\\makeatletter\n\
+    \\@ifpackageloaded{caption}{\\captionsetup{font=small,labelfont=bf,labelsep=period}}{}\n\
+    \\makeatother\n"
+
 open Verso.Output.TeX in
 /--
 A complete LaTeX document that uses Springer's {lit}`llncs` class.
@@ -149,6 +158,7 @@ def lncsDocument (options : LncsOptions) (fontPreamble : String) (md : PartMetad
     \usepackage{"hyperref"} "\n"
     \Lean{leanVerbDefinition}
     \Lean{.seq <| (packages ++ preambleItems).toArray.map (.raw <| · ++ "\n")}
+    \Lean{.raw lncsCaptionStyle}
     \begin{document}
       \title{\Lean{tex.title}} "\n"
       \Lean{md.shortTitle.map (\TeX{\titlerunning{\Lean{·}} "\n"}) |>.getD .empty}
