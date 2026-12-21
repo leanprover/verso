@@ -11,7 +11,6 @@ public import Verso.Doc.Elab.Monad
 meta import Verso.Doc.Elab.Monad
 import Verso.Doc.Elab.Inline
 import Verso.Doc.Elab.ExtractionRecord
-import Verso.Doc.PartialDirectiveView
 public import Verso.Hover
 
 set_option doc.verso true
@@ -375,13 +374,12 @@ public def runExtraction (e : Extraction) (stx : Syntax)
     suppressElabErrors := (← readThe Core.Context).suppressElabErrors
     inParseErrorRecovery := ctx.inParseErrorRecovery }
   let progressRange? := stx.getRange?
-  -- The messages of steps and of the body are at the directive's opening line, which a reused
-  -- step or body keeps.
-  let ownRef := match PartialDirectiveView.of ⟨stx⟩ with
-    | some v => mkNullNode <| #[v.opener.raw] ++ match v.openingLine with
-      | .named name args => #[name.raw] ++ args.map (·.raw)
-      | .nameMissing => #[]
-    | none => stx
+  -- The steps and the body run with the directive as their reference. Their syntax ends where the
+  -- directive does, so that they are reused only when the directive's range and the place of its
+  -- end are unchanged.
+  let span : Syntax := match stx.getPos?, stx.getTailPos? with
+    | some start, some stop => .atom (.synthetic start stop) "directive"
+    | _, _ => mkNullNode
   -- Without definitions for the pieces and steps, the children inside them have none either, and
   -- their terms refer to the variables of the steps and of the pieces inside them.
   let prefixFor (pre : Name) : Name := if names.defs?.isSome then pre else .anonymous
@@ -412,11 +410,11 @@ public def runExtraction (e : Extraction) (stx : Syntax)
         : OrderedChild }
     | .step i act => return {
         child := {
-          stx := mkNullNode #[mkAtom "step", Syntax.mkNumLit (toString i)]
+          stx := mkNullNode #[mkAtom "step", Syntax.mkNumLit (toString i), span]
           errorSettings := own, index, progressRange? }
         nonIncremental := true
-        act := fun _ _ => withRef ownRef do
-          traceExtractionRecord ownRef index (step? := some i)
+        act := fun _ _ => withRef stx do
+          traceExtractionRecord stx index (step? := some i)
           let term ← act
           if names.defs?.isSome then
             discard <| compileDefinition (← `(_)) (names.step i) term
@@ -438,7 +436,8 @@ public def runExtraction (e : Extraction) (stx : Syntax)
     | _, _ => #[]
   let bodyChild : OrderedChild := {
     child := {
-      stx := mkNullNode body, errorSettings := own, index := items.size + definitions.size
+      stx := mkNullNode #[(mkNullNode body).unsetTrailing, span], errorSettings := own
+      index := items.size + definitions.size
       progressRange? }
     nonIncremental := false
     act := fun bodyStx before =>
@@ -446,8 +445,8 @@ public def runExtraction (e : Extraction) (stx : Syntax)
           ({ · with
             childDefinitionPrefix := (names.defs?.map (· ++ `body)).getD .anonymous
             childLetVariables := childLetVariables 0 pieces.size }) <|
-        withRef ownRef do
-        let term ← elabBody (← run.body (bodyStx.getArgs.map (⟨·⟩)))
+        withRef stx do
+        let term ← elabBody (← run.body (bodyStx[0].getArgs.map (⟨·⟩)))
         if names.defs?.isSome then return term
         bindTerms genre names items before term }
   let terms ← runChildrenInOrder (itemChildren ++ definitions |>.push bodyChild)

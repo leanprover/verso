@@ -48,10 +48,12 @@ public structure OrchardConfig where
   broken : Bool
   /-- Whether the body begins with a paragraph that shows the final state. -/
   tally : Bool
+  /-- Whether the steps and the body log the kind of their reference. -/
+  refs : Bool
 
 public meta instance : FromArgs OrchardConfig DocElabM where
   fromArgs := OrchardConfig.mk <$> .named `whole .nat true <*> .named `first .nat true <*>
-    .named `second .nat true <*> .flag `broken false <*> .flag `tally true
+    .named `second .nat true <*> .flag `broken false <*> .flag `tally true <*> .flag `refs false
 
 /-- The number among the arguments {name}`args`, or 0. -/
 meta def priorityOf (args : Array (TSyntax ``Lean.Doc.Parser.arg)) : Nat :=
@@ -129,23 +131,30 @@ public meta def elabPiece (steps : Array Ident) :
     ``(Verso.Doc.Block.para #[$inlines,*])
   | _ => throwUnsupportedSyntax
 
+/-- Logs the kind of the reference as {lit}`<who> has the reference <kind>`, at the reference. -/
+meta def logReferenceKind (who : String) : DocElabM Unit := do
+  logInfo m!"{who} has the reference {(← getRef).getKind}"
+
 /--
 A step that logs as {name}`tally` does and returns its label with the state's size. With
-{name}`broken`, it throws.
+{name}`broken`, it throws. With {name}`refs`, it logs its reference as {name}`logReferenceKind`
+does.
 -/
-meta def step (label : String) (broken : Bool) (priority : Nat) : Incremental.Step Tally where
+meta def step (label : String) (broken refs : Bool) (priority : Nat) : Incremental.Step Tally where
   priority
   run := do
     tally label
+    if refs then logReferenceKind label
     if broken then throwError "the {label} fails"
     ``($(quote s!"{label} result after {(← get).labels.size - 1}"))
 
 /--
 An {lit}`orchard`'s body: the blocks, after a paragraph with the final state when {name}`tally` is
-true.
+true. With {name}`refs`, it logs its reference as {name}`logReferenceKind` does.
 -/
-public meta def body (tally : Bool) (s : Tally) (blocks : Array Lean.Doc.VersoBlock) :
-    DocElabM Incremental.ChildrenThen :=
+public meta def body (tally : Bool) (s : Tally) (blocks : Array Lean.Doc.VersoBlock)
+    (refs := false) : DocElabM Incremental.ChildrenThen := do
+  if refs then logReferenceKind "the body"
   return Incremental.elabChildrenThen blocks fun xs =>
     if tally then
       ``(Verso.Doc.Block.concat
@@ -157,8 +166,9 @@ public meta def body (tally : Bool) (s : Tally) (blocks : Array Lean.Doc.VersoBl
 public meta def orchard : IncrementalDirectiveExpanderOf OrchardConfig
   | cfg, contents =>
     let steps := #[("first step", cfg.broken, cfg.first), ("second step", false, cfg.second)]
-      |>.filterMap fun (label, broken, p?) => p?.map (step label broken)
-    return Incremental.extractThen contents (select cfg.whole) {} elabPiece (body cfg.tally) steps
+      |>.filterMap fun (label, broken, p?) => p?.map (step label broken cfg.refs)
+    return Incremental.extractThen contents (select cfg.whole) {} elabPiece
+      (body cfg.tally (refs := cfg.refs)) steps
 
 /-- A code block that an {name}`orchard` extracts. -/
 @[code_block]

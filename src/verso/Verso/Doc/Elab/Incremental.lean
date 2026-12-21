@@ -16,10 +16,10 @@ Incremental elaboration of a sequence of children, each of which the language se
 through a snapshot of its own. The children of a command are, for example, a top-level block and the
 child that closes the document's parts and defines its constant. The children of a
 block are, for example, the items of a list. A child is reused, with the state after it restored
-from its old snapshot, only when its syntax, the line of its start and the start's columns in
-characters and in UTF-16 code units are unchanged since the previous elaboration and every child
-before it was reused. The first child that isn't reused receives the old snapshot tree of its own
-children, so that reuse continues among them.
+from its old snapshot, only when its syntax and the places of its start and its end are unchanged
+since the previous elaboration and every child before it was reused. A place is a line with a
+column in characters and in UTF-16 code units. The first child that isn't reused receives the old
+snapshot tree of its own children, so that reuse continues among them.
 
 A version waits for the old snapshots that it may reuse until they are finished or one of its
 children is cancelled, and cancels the old snapshots that it rules out as soon as it rules them out.
@@ -131,6 +131,11 @@ public structure ChildTasks (α : Type) where
   {name}`none` when its syntax has no position.
   -/
   startPos? : Option ChildPlace := none
+  /--
+  The place of the child's end in the version of the document in which it was elaborated, or
+  {name}`none` when its syntax has no position.
+  -/
+  stopPos? : Option ChildPlace := none
   /-- The snapshot task of the child's snapshot. -/
   task : SnapshotTask α
   /--
@@ -342,6 +347,8 @@ structure ChildPromises (α : Type) where
   stx : Syntax
   /-- The place of the child's start, or {name}`none` when its syntax has no position. -/
   startPos? : Option ChildPlace
+  /-- The place of the child's end, or {name}`none` when its syntax has no position. -/
+  stopPos? : Option ChildPlace
   /-- The promise for the child's snapshot. -/
   snapshot : IO.Promise α
   /-- The promise for the snapshot tree of the child's own children, if the child has one. -/
@@ -363,29 +370,32 @@ def ChildPromises.new [Nonempty α] (stx : Syntax) (fileMap : FileMap) (nonIncre
     (progressRange? : Option Syntax.Range := none) : BaseIO (ChildPromises α) := do
   let inner? ← if nonIncremental then pure none else some <$> IO.Promise.new
   return {
-    stx, startPos? := stx.getPos?.map (ChildPlace.of fileMap), snapshot := ← IO.Promise.new
+    stx, startPos? := stx.getPos?.map (ChildPlace.of fileMap)
+    stopPos? := stx.getTailPos?.map (ChildPlace.of fileMap), snapshot := ← IO.Promise.new
     progressRange? := progressRange? <|> stx.getRange? (canonicalOnly := true)
     cancelTk := ← IO.CancelToken.new, inner? }
 
 /--
-Whether the old start {name}`old` and the new start {name}`new` of {name}`stx` are the same place.
-With {option}`trace.Elab.reuse`, a difference is printed.
+Whether {name}`old` and {name}`new`, the old and the new place where {name}`stx` starts or ends as
+{name}`edge` says, are the same. With {option}`trace.Elab.reuse`, a difference is printed.
 -/
-def startsAtSamePlace (opts : Options) (old : Option ChildPlace) (stx : Syntax)
+def atSamePlace (opts : Options) (edge : String) (old : Option ChildPlace) (stx : Syntax)
     (new : Option ChildPlace) : Bool :=
   if old == new then true
   else if opts.getBool `trace.Elab.reuse then
     let describe (p? : Option ChildPlace) := p?.elim "no position" toString
-    dbg_trace s!"reuse stopped: the child moved from {describe old} to {describe new} at {stx}"; false
+    dbg_trace s!"reuse stopped: the child's {edge} moved from {describe old} to {describe new} at \
+      {stx}"; false
   else false
 
 /--
 Whether the old child {name}`old` has the syntax of the new child {name}`new`, positions included,
-and starts at the same place. With {option}`trace.Elab.reuse`, a difference is printed.
+and starts and ends at the same places. With {option}`trace.Elab.reuse`, a difference is printed.
 -/
 def ChildTasks.agrees (opts : Options) (old : ChildTasks α) (new : ChildPromises β) : Bool :=
-  old.stx.eqWithInfoAndTraceReuse opts new.stx && startsAtSamePlace opts old.startPos? new.stx
-    new.startPos?
+  old.stx.eqWithInfoAndTraceReuse opts new.stx &&
+    atSamePlace opts "start" old.startPos? new.stx new.startPos? &&
+    atSamePlace opts "end" old.stopPos? new.stx new.stopPos?
 
 /--
 The ranges of the delimiters of the block {name}`stx`: a directive's opening and closing delimiters,
@@ -401,6 +411,7 @@ def delimiterRanges (stx : Syntax) : Array Syntax.Range :=
 def ChildPromises.tasks [Inhabited α] (p : ChildPromises α) : ChildTasks α where
   stx := p.stx
   startPos? := p.startPos?
+  stopPos? := p.stopPos?
   task := {
     stx? := some p.stx, task := p.snapshot.resultD default, cancelTk? := p.cancelTk
     -- A child with a tree of its own children leaves its range to that tree, as tactic blocks do.
@@ -665,7 +676,8 @@ The old child {name}`o`'s snapshot tree of its own children, with its syntax, wh
 def oldTreeAtSamePlace? (opts : Options) (promises : ChildPromises α) (o : ChildTasks α) :
     Option OldTree :=
   if promises.inner?.isNone then none else o.inner.bind fun t =>
-    if o.startPos?.isNone || startsAtSamePlace opts o.startPos? promises.stx promises.startPos? then
+    if o.startPos?.isNone ||
+        atSamePlace opts "start" o.startPos? promises.stx promises.startPos? then
       some { stx := o.stx, val := t }
     else none
 
@@ -779,7 +791,7 @@ def wrapAsOnlyChild (snap : SnapshotBundle DynamicSnapshot) : SnapshotBundle Dyn
 Runs the children of a command in order and reports each through a snapshot of its own.
 
 A child is reused when it is reusable, every child before it was reused, and the old child at its
-position has the same syntax without trailing whitespace, starts at the same place, and
+position has the same syntax without trailing whitespace, starts and ends at the same places, and
 wasn't interrupted or cancelled. An exception in a child is logged among its messages and the next
 child runs, while an interrupt stops the sequence and is rethrown after every child's snapshot task
 is finished.
@@ -1371,9 +1383,9 @@ with a bundle for the child's own children unless {name}`nonIncremental` is true
 reused along the order of elaboration, when they were run by the same candidate
 ({name}`DocElabContext.candidate?`) with the same {name}`DocElabContext.withoutModifyingEnv`. A
 child is reused when every child before it in that order was reused, its syntax is that of the old
-child at its place in that order, and it starts on the old child's line and columns. The caller
-must make sure that the children's elaboration depends on nothing that the caller computed before
-them, apart from syntax compared with {lit}`withNarrowedReuse`.
+child at its place in that order, and it starts and ends on the old child's lines and columns. The
+caller must make sure that the children's elaboration depends on nothing that the caller computed
+before them, apart from syntax compared with {lit}`withNarrowedReuse`.
 
 The bundle's promise is resolved before the function waits for the bundle's old snapshot. The
 function waits for the old snapshots of the children that it may reuse until they are finished or
