@@ -54,6 +54,44 @@ runs:
                   trimspaces
                   xkeyval
                   catchfile
+                  acmart
+                  aliascnt
+                  amscls
+                  cm-super
+                  cmap
+                  comment
+                  ctablestack
+                  dejavu
+                  everyshi
+                  fancyhdr
+                  figureversions
+                  fontaxes
+                  fontname
+                  geometry
+                  hyperxmp
+                  ifmtarg
+                  inconsolata
+                  juliamono
+                  kastrup
+                  latexmk
+                  libertine
+                  libertinus-fonts
+                  llncs
+                  lm-math
+                  luacode
+                  lualatex-math
+                  luatexbase
+                  microtype
+                  mmap
+                  mptopdf
+                  natbib
+                  ncctools
+                  newtx
+                  oberdiek
+                  totpages
+                  unicode-math
+                  xetex
+                  xstring
 
         - name: Check `tlmgr` version
           shell: bash

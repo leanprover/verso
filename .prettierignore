@@ -12,6 +12,7 @@ htmlout
 src/tests/data/wpt-url/LICENSE.md
 src/tests/data/wpt-url/urltestdata.json
 vendored-js
+vendored-fonts/IosevkaExtended/LICENSE.md
 *.min.js
 licenses.md
 doc/stats.html

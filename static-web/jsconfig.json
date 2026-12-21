@@ -24,6 +24,9 @@
         "add-trailing-slash.js",
         "literate/code-blocks.js",
         "code-block-actions.js",
+        "article/toc.js",
+        "article/theme.js",
+        "article/code-scroll.js",
         "mathjax.js"
     ]
 }

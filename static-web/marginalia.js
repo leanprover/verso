@@ -26,7 +26,12 @@
         setupHover();
     }
 
-    const mobile = matchMedia("(width <= 700px)");
+    // Pages that keep notes as popovers beyond 700px set --verso--margin-note-popover-width.
+    const popoverWidth =
+        getComputedStyle(document.documentElement)
+            .getPropertyValue("--verso--margin-note-popover-width")
+            .trim() || "700px";
+    const mobile = matchMedia(`(width <= ${popoverWidth})`);
     mobile.addEventListener("change", (event) => {
         if (!event.matches) {
             document.querySelectorAll(".marginalia-note:popover-open").forEach((note) => {

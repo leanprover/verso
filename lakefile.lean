@@ -26,7 +26,7 @@ input_dir vendorJs where
 /--
 Where a file goes in Verso's data files, given its path components below Verso's directory. Verso's
 data files are the files that it ships for its output and doesn't embed: MathJax with the data of
-its fonts for HTML output, and KaTeX.
+its fonts for HTML output, KaTeX, and the TeX fonts that don't ship with TeX Live.
 -/
 def versoDataPlace : List String → Option System.FilePath
   | "vendored-js" :: "mathjax" :: "mathjax" :: rest@(_ :: _) =>
@@ -43,6 +43,7 @@ def versoDataPlace : List String → Option System.FilePath
   | "vendored-js" :: "katex" :: "fonts" :: rest@(_ :: _) =>
     some (System.mkFilePath (["katex", "fonts"] ++ rest))
   | ["static-web", "math.js"] => some (System.mkFilePath ["katex", "math.js"])
+  | "vendored-fonts" :: font :: rest@(_ :: _) => some (System.mkFilePath (["fonts", font] ++ rest))
   | _ => none
 
 /--
@@ -59,8 +60,8 @@ target versoData pkg : System.FilePath := do
   let fileJob (file : System.FilePath) := do
     let job ← inputFile (pkg.dir / file) (text := true)
     return job.map (sync := true) (#[·])
-  let jobs := #[← dirJob "vendored-js", ← fileJob ("static-web" / "mathjax.js"),
-    ← fileJob ("static-web" / "math.js")]
+  let jobs := #[← dirJob "vendored-js", ← dirJob "vendored-fonts",
+    ← fileJob ("static-web" / "mathjax.js"), ← fileJob ("static-web" / "math.js")]
   (Job.collectArray jobs).mapM fun files => do
     -- The trace covers the layout too, so that a renamed input or a changed destination rebuilds.
     let layout := files.flatten.filterMap fun file =>
@@ -81,6 +82,7 @@ lean_lib Verso where
   roots := #[`Verso]
   needs := #[staticWeb, vendorJs, versoData]
   precompileLibrary := true
+
 
 @[default_target]
 lean_lib MultiVerso where
@@ -107,6 +109,13 @@ lean_lib VersoStem where
   roots := #[`VersoStem]
   precompileLibrary := true
   needs := #[staticWeb]
+
+@[default_target]
+lean_lib VersoArticle where
+  srcDir := "src/verso-article"
+  roots := #[`VersoArticle]
+  precompileLibrary := true
+  needs := #[staticWeb, vendorJs]
 
 @[default_target]
 lean_lib VersoManual where
@@ -656,6 +665,12 @@ lean_lib PackageManual where
 lean_lib SimplePage where
   srcDir := "test-projects/custom-genre"
   roots := #[`SimplePage]
+
+-- An example of a paper written in the article genre.
+@[default_target]
+lean_lib ArticleExample where
+  srcDir := "test-projects/article"
+  roots := #[`ArticleExample]
 
 @[default_target]
 lean_lib TutorialExample where
