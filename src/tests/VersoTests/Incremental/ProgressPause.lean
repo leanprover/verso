@@ -13,8 +13,9 @@ a child of a document while they read the progress that the language server woul
 namespace Verso.Tests.Incremental.Progress
 
 /--
-The promises of the {lit}`pauseHere` role: it resolves the first when it starts and then waits for
-the second. The role doesn't wait when the reference is {name}`none`.
+The promises of the {lit}`pauseHere` role and the {lit}`pauseAfterChildren` directive: each of them
+resolves the first when it pauses and then waits for the second. Neither pauses when the reference
+is {name}`none`.
 -/
 public meta initialize pausePromises : IO.Ref (Option (IO.Promise Unit × IO.Promise Unit)) ←
   IO.mkRef none

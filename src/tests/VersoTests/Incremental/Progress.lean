@@ -26,21 +26,32 @@ tree by the language server's rule.
 namespace Verso.Tests.Incremental.Progress
 
 open Lean Elab Command Language
-open Verso.Doc.Elab (RoleExpanderOf)
+open Verso.Doc.Elab
 open Verso.Tests.Incremental.DocsCommandSnapshots (serverOptions waitForAll)
 open Verso.Tests.Incremental.Promises (waitInTime)
 
-/--
-Resolves the first promise of {name}`pausePromises`, waits for the second, and elaborates to an
-empty inline.
--/
+/-- Resolves the first promise of {name}`pausePromises` and waits for the second. -/
+meta def pause : IO Unit := do
+  if let some (started, resume) ← pausePromises.get then
+    started.resolve ()
+    discard <| IO.wait resume.result?
+
+/-- Pauses with {name}`pause` and elaborates to an empty inline. -/
 @[role]
 public meta def pauseHere : RoleExpanderOf Unit
   | (), _ => do
-    if let some (started, resume) ← pausePromises.get then
-      started.resolve ()
-      discard <| IO.wait resume.result?
+    pause
     ``(Verso.Doc.Inline.concat #[])
+
+/--
+A directive whose value is its children's blocks. Its children are elaborated incrementally, and
+then it pauses as the {lit}`pauseHere` role does.
+-/
+@[directive]
+public meta def pauseAfterChildren : IncrementalDirectiveExpanderOf Unit
+  | (), contents => return Incremental.elabChildrenThen contents fun xs => do
+    pause
+    ``(Verso.Doc.Block.concat $xs)
 
 /--
 The ranges that the language server reports as in progress for the snapshot task {name}`t`.
@@ -181,4 +192,72 @@ run_cmd do
     inner first item in progress: {marksLine running input "Ferns"}\n\
     paragraph before the inner list in progress: {marksLine running input "Moss"}\n\
     inner second item in progress: {marksLine running input "Lichen"}\n\
+    afterwards: {after.map (showRange input)}"
+
+/-- The lines of {name}`text` that the editor marks as in progress for the ranges {name}`ranges`. -/
+meta def markedLines (ranges : Array Syntax.Range) (text : String) : List Nat :=
+  let fileMap := FileMap.ofString text
+  let lines := ranges.toList.flatMap fun r =>
+    let start := (fileMap.toPosition r.start).line
+    List.range' start ((fileMap.toPosition r.stop).line + 1 - start)
+  lines.eraseDups
+
+/--
+The document whose top-level blocks are {name}`blocks`, which can use the role and the directive of
+this module that pause.
+-/
+meta def pausingDoc (blocks : String) : String :=
+  "open Verso.Tests.Incremental.Progress\n\n#doc (Verso.Doc.Genre.none) \"Trees\" =>\n\n" ++ blocks
+
+/-
+While a directive nested in another is elaborated, the editor marks the delimiters of each
+directive that hasn't finished and only the children that haven't finished. While the inner
+directive's second child on line 11 is paused, the marked lines are the delimiters on lines 5, 8,
+14 and 15, the children on lines 11 and 13, and the lines from 17 on. While the inner directive is
+paused after its children, the delimiters of both directives are marked, and while the outer
+directive is paused after its children, only the outer one's.
+-/
+/--
+info: while the second child runs: [5, 8, 11, 13, 14, 15, 17, 18]
+while the inner directive is paused: [5, 8, 14, 15, 17, 18]
+while the outer directive is paused: [5, 15, 17, 18]
+afterwards: []
+-/
+#test_msgs in
+run_cmd do
+  let input := pausingDoc "::::pauseAfterChildren\n\
+    Oaks grow slowly.\n\n\
+    :::pauseAfterChildren\n\
+    Moss covers the stones.\n\n\
+    Ferns {pauseHere}[] unfold.\n\n\
+    Pines stand tall.\n\
+    :::\n\
+    ::::\n\n\
+    Lichen spreads.\n"
+  let #[child, inner, outer, after] ← progressWhilePaused input 3
+    | throwError "expected four steps"
+  logInfo m!"while the second child runs: {markedLines child input}\n\
+    while the inner directive is paused: {markedLines inner input}\n\
+    while the outer directive is paused: {markedLines outer input}\n\
+    afterwards: {markedLines after input}"
+
+/-
+A directive without its closing delimiter marks only its opening delimiter while it pauses after its
+children. The empty range at the end of line 8 stands for the child that finishes the document, and
+the one on line 9 for the commands after the directive.
+-/
+/--
+info: while the second child runs: [5:0-5:3, 8:0-8:37, 9:0-9:0]
+while the directive is paused: [5:0-5:3, 8:37-8:37, 9:0-9:0]
+afterwards: []
+-/
+#test_msgs in
+run_cmd do
+  let input := pausingDoc ":::pauseAfterChildren\n\
+    Oaks grow slowly.\n\n\
+    Moss {pauseHere}[] covers the stones.\n"
+  let #[child, result, after] ← progressWhilePaused input 2
+    | throwError "expected three steps"
+  logInfo m!"while the second child runs: {child.map (showRange input)}\n\
+    while the directive is paused: {result.map (showRange input)}\n\
     afterwards: {after.map (showRange input)}"

@@ -6,6 +6,7 @@ Author: David Thrane Christiansen
 module
 public import Lean.Elab.Command
 public import Verso.Doc.Elab.Monad
+import Verso.Doc.PartialDirectiveView
 
 set_option doc.verso true
 
@@ -136,6 +137,11 @@ public structure ChildTasks (α : Type) where
   without a bundle for them.
   -/
   inner : Option (SnapshotTask DynamicSnapshot) := none
+  /--
+  The ranges that the editor marks as in progress until the child finishes, which are the
+  delimiters of a directive with children of its own.
+  -/
+  ownProgress : Array Syntax.Range := #[]
 deriving Inhabited
 
 /--
@@ -146,7 +152,11 @@ public def ChildTasks.trees [ToSnapshotTree α] (children : Array (ChildTasks α
     ToSnapshotTreeM (Array (SnapshotTask SnapshotTree)) :=
   children.foldlM (init := #[]) fun trees c => do
     let inner ← c.inner.mapM (·.transform)
-    return trees ++ inner.toArray |>.push (← c.task.transform)
+    let task ← c.task.transform
+    let own := c.ownProgress.map fun r =>
+      task.map (sync := true) (stx? := none) (reportingRange := .some r) fun _ =>
+        .mk { diagnostics := .empty } #[]
+    return trees ++ inner.toArray ++ own |>.push task
 
 /-- The snapshot of a command whose children are elaborated by {lit}`runChildren`. -/
 public structure CommandChildrenSnapshot extends Snapshot where
@@ -379,6 +389,7 @@ def ChildPromises.tasks [Inhabited α] (p : ChildPromises α) : ChildTasks α wh
   inner := p.inner?.map fun inner => {
     stx? := some p.stx, reportingRange := .ofOptionInheriting p.progressRange?
     task := inner.resultD default, cancelTk? := p.cancelTk }
+  ownProgress := if p.inner?.isSome then PartialDirectiveView.delimiterRanges p.stx else #[]
 
 /-- An old snapshot tree, with the syntax of the child that elaborated it. -/
 abbrev OldTree := SyntaxGuarded (SnapshotTask DynamicSnapshot)
@@ -870,6 +881,8 @@ public structure BlockChildrenSnapshot extends Snapshot where
   children : Array (ChildTasks BlockChildSnapshot)
   /-- The declaration name of the candidate that ran the children, if there was one. -/
   candidate? : Option Name
+  /-- The context's {name}`DocElabContext.withoutModifyingEnv` with which the children ran. -/
+  withoutModifyingEnv : Bool
 deriving TypeName
 
 public instance : ToSnapshotTree BlockChildrenSnapshot where
@@ -1148,7 +1161,8 @@ messages added. They are reported messages when the child has a snapshot of its 
 With an unused snapshot bundle in the context, it reports each child through a snapshot of its own,
 with a bundle for the child's own children unless {name}`nonIncremental` is true, and it reuses the
 unchanged children before an edit that were run by the same candidate
-({name}`DocElabContext.candidate?`) and start at the old children's places. The caller
+({name}`DocElabContext.candidate?`) with the same {name}`DocElabContext.withoutModifyingEnv`, and
+start at the old children's places. The caller
 must make sure that the children's elaboration depends on nothing that the caller computed before
 them, apart from syntax compared with {lit}`withNarrowedReuse`.
 
@@ -1179,22 +1193,28 @@ public def elabChildrenUsing (children : Array Syntax) (act : Syntax → DocElab
         withOwnMessageLog <|
           withChildErrorSettings c.errorSettings (withOutputAsMessage stx (act stx))
   let opts ← getOptions
-  let candidate? := (← readThe DocElabContext).candidate?
+  let { candidate?, withoutModifyingEnv, .. } ← readThe DocElabContext
   let fileMap ← getFileMap
   let children ← children.mapM fun c =>
     return (c, ← ChildPromises.new c.stx.unsetTrailing fileMap (← nonIncremental c.stx))
   snap.new.resolve (.ofTyped ({
       desc := "children", diagnostics := .empty, children := children.map (·.2.tasks), candidate?
+      withoutModifyingEnv
     } : BlockChildrenSnapshot))
   let old? ← (← oldUnlessPassedOn snap).mapM (liftM <| oldChildrenTree ·)
   -- Children that ran outside of any candidate aren't reused.
-  let oldParent? := old?.bind (·.val.get.toTyped? BlockChildrenSnapshot) |>.filter fun old =>
+  let sameCandidate? := old?.bind (·.val.get.toTyped? BlockChildrenSnapshot) |>.filter fun old =>
     candidate?.isSome && old.candidate? == candidate?
+  let oldParent? := sameCandidate?.filter (·.withoutModifyingEnv == withoutModifyingEnv)
   if let some old := old? then
     if oldParent?.isNone then
       if opts.getBool `trace.Elab.reuse then
-        IO.eprintln s!"reuse stopped: the old block has no child snapshots of the same \
-          candidate at {old.stx}"
+        IO.eprintln <| if sameCandidate?.isNone then
+            s!"reuse stopped: the old block has no child snapshots of the same candidate at \
+              {old.stx}"
+          else
+            s!"reuse stopped: the old children ran with withoutModifyingEnv \
+              {!withoutModifyingEnv} at {old.stx}"
       old.val.cancelRec
   let old := oldParent?.map (·.children) |>.getD #[]
   let agree (old : ChildTasks BlockChildSnapshot)

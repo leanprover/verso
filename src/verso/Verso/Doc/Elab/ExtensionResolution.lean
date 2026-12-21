@@ -72,7 +72,8 @@ public meta def isCodeBlockExpanderTargetType (declName : Name) : DocElabM Bool 
   isExpanderTargetType declName ``CodeBlockExpander ``toCodeBlock
 
 public meta def isDirectiveExpanderTargetType (declName : Name) : DocElabM Bool :=
-  isExpanderTargetType declName ``DirectiveExpander ``toDirective
+  isExpanderTargetType declName ``DirectiveExpander ``toDirective <||>
+    isExpanderTargetType declName ``IncrementalDirectiveExpander ``toIncrementalDirective
 
 public meta def throwExtensionNotRegisteredError
     (kind attrName : String) (isExpanderTarget : Name → DocElabM Bool) (name : Ident) (resolvedName : Name) :
@@ -129,6 +130,10 @@ public meta def registeredExtensionExpanders
     throwExtensionNotRegisteredError kind attrName isExpanderTarget name resolvedName
   return (resolvedName, expanders)
 
+/--
+Runs {name}`run` on each of {name}`expanders` in turn until one doesn't reject the syntax, as
+{name}`tryCandidates` does.
+-/
 public meta def tryExtensionExpanders (expanders : Array α) (run : α → DocElabM β) : DocElabM β :=
   tryCandidates expanders run throwUnsupportedSyntax
 
