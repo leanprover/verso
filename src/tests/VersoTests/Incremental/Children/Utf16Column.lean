@@ -55,16 +55,16 @@ meta def isRoleInline (stx : Syntax) : Bool :=
 
 /--
 An incremental block expander for the paragraphs that contain the role {name}`lspColumn`. It
-elaborates the paragraph's roles as children with {name}`Incremental.elabChildrenUsing`, and its
-other inlines itself.
+elaborates the paragraph's roles as children with {name}`Incremental.elabChildrenByPriority`, and
+its other inlines itself.
 -/
 @[block_expander Lean.Doc.Parser.Block.para, incremental]
 public meta def paragraphWithRolesAsChildren : BlockExpander
   | .para v => do
     unless v.content.any (·.raw.reprint.any (·.startsWith "{lspColumn")) do throwUnsupportedSyntax
     let genre := (← readThe DocElabContext).genreSyntax
-    let roles ← Incremental.elabChildrenUsing (v.content.map (·.raw) |>.filter isRoleInline)
-      (elabInline ⟨·⟩)
+    let roles ← Incremental.elabChildrenByPriority (v.content.map (·.raw) |>.filter isRoleInline)
+      fun stx _ => elabInline ⟨stx⟩
     let mut inlines := #[]
     let mut next := 0
     for i in v.content do

@@ -12,6 +12,7 @@ set_option doc.verso true
 namespace VersoGen.Fuzz
 
 open Verso.Doc.Concrete (BlockOutline BlockRange)
+open Verso.Doc.Concrete.ReuseMeasure (sameChild childrenInOrder)
 open VersoGen.Genre (GenreProfile)
 
 /--
@@ -54,21 +55,25 @@ theorem blockViolations_eq_empty_iff {before : Array BlockOutline} {editPos : St
 There are no violations by children exactly when a trace record unchanged from {name}`prev` reports
 each required child with its range and kind. When children are required as
 {name}`childViolations` describes, children at a parse error and children that differ in an
-intermediate state aren't required; otherwise the required children are those of
-{name}`requiredAcrossStates`.
+intermediate state aren't required, and children are required along the order of elaboration;
+otherwise the required children are those of {name}`requiredAcrossStates`.
 -/
 theorem childViolations_eq_empty_iff {profile : GenreProfile} {before : Array BlockOutline}
     {editPos : String.Pos.Raw}
     {oneEdit waited lspEdit : Bool} {prev diags : Array Server.TextDiagnostic}
-    {intermediate : Array (Array Server.TextDiagnostic)} {states : Array (Array Lean.Syntax)} :
-    childViolations profile before editPos oneEdit waited lspEdit prev diags intermediate states =
-        #[] ↔
+    {intermediate : Array (Array Server.TextDiagnostic)} {states : Array (Array Lean.Syntax)}
+    {changeEnd? : Option String.Pos.Raw} :
+    childViolations profile before editPos oneEdit waited lspEdit prev diags intermediate states
+        changeEnd? = #[] ↔
       ∀ r ∈ (if oneEdit || waited || lspEdit && (blockRecordAt? prev editPos).isSome &&
             (newBlockRecord? prev diags editPos).isSome then
           requiredReusedChildren profile before (Server.blocksElaboratedAgain prev diags) editPos
             (excluded := fun r => (childrenAtParseError prev diags editPos).any (sameChild r) ||
-              changedInIntermediate intermediate r)
-        else requiredAcrossStates profile before prev diags editPos states),
+              changedInIntermediate (intermediateNodes intermediate) r)
+            (order := childrenInOrder (Server.childRecords prev)
+              ((intermediate.push diags).map Server.childRecords))
+            (changeEnd? := changeEnd?)
+        else requiredAcrossStates profile before prev diags editPos states changeEnd?),
         ∃ c ∈ Server.childrenReused prev diags,
           r.startPos = c.startPos ∧ r.stopPos = c.stopPos ∧ r.kind = c.kind := by
   grind [childViolations, sameChild, Array.filter_eq_empty_iff, Array.any_eq_true']
@@ -82,9 +87,9 @@ theorem reuseViolation?_eq_none_iff {profile : GenreProfile} {text : String}
     {before : Array BlockOutline}
     {editPos : String.Pos.Raw} {oneEdit lspEdit waited : Bool}
     {prev diags : Array Server.TextDiagnostic} {intermediate : Array (Array Server.TextDiagnostic)}
-    {states : Array (Array Lean.Syntax)} :
+    {states : Array (Array Lean.Syntax)} {changeEnd? : Option String.Pos.Raw} :
     reuseViolation? profile text before editPos oneEdit prev diags lspEdit waited intermediate
-        states = none ↔
+        states changeEnd? = none ↔
       (∀ b ∈ Server.blocksElaboratedAgain prev diags,
         ∀ r ∈ requiredReusedBlocks before editPos oneEdit,
           ¬(r.startPos = b.startPos ∧ r.stopPos = b.stopPos)) ∧
@@ -92,8 +97,11 @@ theorem reuseViolation?_eq_none_iff {profile : GenreProfile} {text : String}
             (newBlockRecord? prev diags editPos).isSome then
           requiredReusedChildren profile before (Server.blocksElaboratedAgain prev diags) editPos
             (excluded := fun r => (childrenAtParseError prev diags editPos).any (sameChild r) ||
-              changedInIntermediate intermediate r)
-        else requiredAcrossStates profile before prev diags editPos states),
+              changedInIntermediate (intermediateNodes intermediate) r)
+            (order := childrenInOrder (Server.childRecords prev)
+              ((intermediate.push diags).map Server.childRecords))
+            (changeEnd? := changeEnd?)
+        else requiredAcrossStates profile before prev diags editPos states changeEnd?),
         ∃ c ∈ Server.childrenReused prev diags,
           r.startPos = c.startPos ∧ r.stopPos = c.stopPos ∧ r.kind = c.kind := by
   rw [← blockViolations_eq_empty_iff, ← childViolations_eq_empty_iff]
@@ -105,8 +113,8 @@ between has a trace record with its range and kind before the sequence.
 -/
 theorem recorded_of_mem_requiredAcrossStates {profile : GenreProfile} {before : Array BlockOutline}
     {prev diags : Array Server.TextDiagnostic} {editPos : String.Pos.Raw}
-    {states : Array (Array Lean.Syntax)} {r : BlockOutline}
-    (h : r ∈ requiredAcrossStates profile before prev diags editPos states) :
+    {states : Array (Array Lean.Syntax)} {changeEnd? : Option String.Pos.Raw} {r : BlockOutline}
+    (h : r ∈ requiredAcrossStates profile before prev diags editPos states changeEnd?) :
     ∃ d ∈ prev, Server.isBlocksTrace d ∧
       ∃ c ∈ Verso.Doc.Concrete.ReuseMeasure.parseBlockChildTrace d.text,
       r.startPos = c.startPos ∧ r.stopPos = c.stopPos ∧ r.kind = c.kind := by

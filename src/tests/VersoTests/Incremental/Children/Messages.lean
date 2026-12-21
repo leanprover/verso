@@ -39,8 +39,8 @@ public meta def caution : RoleExpanderOf Unit
 An incremental block expander for the lists whose first item starts with "Ivy".
 
 It logs a warning at the list before it elaborates the items' blocks with
-{name}`Incremental.elabChildrenUsing`. After the items, it logs whether the message log has errors
-and how many messages the log has.
+{name}`Incremental.elabChildrenByPriority`. After the items, it logs whether the message log has
+errors and how many messages the log has.
 -/
 @[block_expander Lean.Doc.Parser.Block.ul, incremental]
 public meta def warningList : BlockExpander
@@ -49,7 +49,7 @@ public meta def warningList : BlockExpander
     unless first?.any (·.trimAsciiStart.drop 2 |>.startsWith "Ivy") do throwUnsupportedSyntax
     logWarning "the warning list"
     let genre := (← readThe DocElabContext).genreSyntax
-    let items ← Incremental.elabChildrenUsing (v.items.map (·.stx.raw)) fun item => do
+    let items ← Incremental.elabChildrenByPriority (v.items.map (·.stx.raw)) fun item _ => do
       let blocks ← Incremental.elabChildren (item[1].getArgs.map (⟨·⟩))
       ``(Verso.Doc.ListItem.mk (α := Verso.Doc.Block $(⟨genre⟩)) #[$blocks,*])
     let log ← Core.getMessageLog

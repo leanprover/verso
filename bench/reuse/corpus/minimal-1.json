@@ -45,9 +45,9 @@
    "edits": 5}},
  "profile": "minimal",
  "edits":
- [{"steps": 7,
-   "splitSeed": 358008524,
-   "split": "typo",
+ [{"steps": 2,
+   "splitSeed": 507564227,
+   "split": "wholeHunks",
    "edit":
    {"sibling":
     {"edit":
@@ -55,30 +55,39 @@
       {"node":
        {"item":
         {"item":
-         {"id": 95,
+         {"id": 154,
           "blocks":
           [{"para":
-            {"id": 96,
+            {"id": 155,
              "content":
              [{"text":
                {"str":
-                "Auctor dictum tempus dictum imperdiet porta donec quam leo.",
-                "id": 97}},
-              {"text": {"str": "Suspendisse", "id": 98}},
-              {"role":
-               {"name": "inTopic",
-                "id": 99,
-                "content": [{"text": {"str": "vestibulum pretium", "id": 100}}],
-                "args": ""}},
-              {"text": {"str": "lectus ultricies.", "id": 101}},
-              {"text":
-               {"str":
-                "Laoreet iaculis sagittis etiam purus rhoncus ultricies hendrerit hendrerit.",
-                "id": 102}}]}}]}}},
+                "Porttitor dapibus condimentum leo felis ornare mattis convallis nibh.",
+                "id": 156}}]}}]}}},
        "index": 1}}}}},
-  {"steps": 4,
-   "splitSeed": 6481157,
+  {"steps": 9,
+   "splitSeed": 430261517,
    "split": "garbage",
+   "edit":
+   {"sibling":
+    {"edit":
+     {"insert":
+      {"node":
+       {"block":
+        {"block":
+         {"footnoteDef":
+          {"label": "neque-78959",
+           "id": 157,
+           "content":
+           [{"text":
+             {"str":
+              "Phasellus dignissim ante vehicula pellentesque tristique dictum sollicitudin sodales eleifend etiam.",
+              "id": 158}}]}}}},
+       "index": 1}}}}},
+  {"steps": 2,
+   "splitSeed": 340555834,
+   "split": "typo",
+   "permuteSeed": 845620712,
    "edit":
    {"sibling":
     {"edit":
@@ -86,236 +95,341 @@
       {"node":
        {"descItem":
         {"item":
-         {"term": [{"text": {"str": "Lobortis", "id": 104}}],
-          "id": 103,
+         {"term": [{"text": {"str": "Habitant", "id": 160}}],
+          "id": 159,
           "blocks":
           [{"para":
-            {"id": 105,
+            {"id": 161,
              "content":
              [{"text":
-               {"str":
-                "Pellentesque sodales porta purus suspendisse nisl blandit arcu at.",
-                "id": 106}},
-              {"text":
-               {"str": "Fringilla lectus lacus finibus mauris quisque rutrum.",
-                "id": 107}}]}}]}}},
+               {"str": "Mi vestibulum nisl massa purus ultrices leo.",
+                "id": 162}}]}}]}}},
        "index": 0}}}}},
-  {"steps": 4,
-   "splitSeed": 170436708,
-   "split": "garbage",
-   "edit": {"sibling": {"edit": {"reparent": {"index": 0}}}}},
-  {"steps": 1,
-   "splitSeed": 988358111,
+  {"steps": 19,
+   "splitSeed": 1058886809,
    "split": "typing",
    "edit":
-   {"sibling":
+   {"inlines":
     {"edit":
-     {"insert":
-      {"node":
-       {"part":
-        {"part":
-         {"title": "Mauris",
-          "subParts": [],
-          "metadata": [],
-          "id": 108,
-          "blocks":
-          [{"para":
-            {"id": 109,
-             "content":
-             [{"text":
-               {"str":
-                "Eleifend praesent sodales quisque nec fusce metus congue imperdiet volutpat.",
-                "id": 110}},
-              {"text":
-               {"str": "Iaculis libero luctus cras at metus.",
-                "id": 111}}]}}]}}},
-       "index": 1}}}}},
-  {"steps": 2,
-   "splitSeed": 196688923,
+     {"editText": {"text": "eleifend", "start": 6, "index": 4, "count": 1}}}}},
+  {"steps": 29,
+   "splitSeed": 527450092,
    "split": "garbage",
+   "permuteSeed": 81484656,
    "edit":
-   {"sibling":
+   {"code":
     {"edit":
-     {"insert":
-      {"node":
-       {"part":
-        {"part":
-         {"title": "Ante hendrerit",
-          "subParts": [],
-          "metadata": [],
-          "id": 112,
-          "blocks":
-          [{"para":
-            {"id": 113,
-             "content":
-             [{"text":
-               {"str":
-                "Volutpat semper augue mi at sollicitudin ultricies at porta lacus.",
-                "id": 114}}]}}]}}},
-       "index": 0}}}}}],
+     {"start": 0,
+      "lines": [{"text": "aliquet dictum erat arcu etiam", "id": 163}],
+      "label": "insert line",
+      "count": 0}}}}],
  "base":
  {"title": "Lorem ipsum dolor sit",
   "subParts":
-  [{"title": "Luctus porta",
-    "subParts": [],
-    "metadata": [],
-    "id": 30,
-    "blocks":
-    [{"para":
-      {"id": 31,
-       "content": [{"text": {"str": "Justo luctus est vitae.", "id": 32}}]}},
-     {"para":
-      {"id": 33,
-       "content":
-       [{"text":
-         {"str":
-          "Pharetra integer nec faucibus congue neque aenean faucibus integer massa.",
-          "id": 34}},
-        {"text": {"str": "Imperdiet fusce enim urna.", "id": 35}},
-        {"text":
-         {"str":
-          "Ligula fringilla sodales varius sagittis lacus suscipit tellus maecenas justo.",
-          "id": 36}}]}},
-     {"linkDef":
-      {"url": "https://example.com/dictum", "label": "congue-57687", "id": 37}},
-     {"dl":
-      {"items":
-       [{"term": [{"text": {"str": "suscipit quam pellentesque", "id": 40}}],
-         "id": 39,
+  [{"title": "Suscipit tellus maecenas",
+    "subParts":
+    [{"title": "Egestas",
+      "subParts": [],
+      "metadata": [["tag", "\"faucibus-19774\""]],
+      "id": 143,
+      "blocks":
+      [{"blockquote":
+        {"id": 144,
          "blocks":
          [{"para":
-           {"id": 41,
+           {"id": 145,
+            "content":
+            [{"text": {"str": "Nunc dictum at volutpat elementum.", "id": 146}},
+             {"text":
+              {"str": "Donec fermentum nisl suspendisse.", "id": 147}}]}}]}},
+       {"para":
+        {"id": 148,
+         "content":
+         [{"text":
+           {"str": "Ornare sapien habitant ante feugiat eget ligula.",
+            "id": 149}},
+          {"text":
+           {"str": "Integer justo arcu elementum blandit ante vehicula enim.",
+            "id": 150}},
+          {"text":
+           {"str":
+            "Semper dignissim condimentum bibendum ornare eleifend dignissim ante at sapien est.",
+            "id": 151}}]}},
+       {"command": {"name": "separator", "id": 152, "args": ""}}]}],
+    "metadata": [],
+    "id": 36,
+    "blocks":
+    [{"dl":
+      {"items":
+       [{"term": [{"text": {"str": "suscipit quam pellentesque", "id": 39}}],
+         "id": 38,
+         "blocks":
+         [{"para":
+           {"id": 40,
             "content":
             [{"text":
               {"str":
                "Praesent aenean fusce massa nibh varius orci vel vivamus maecenas vehicula.",
-               "id": 42}},
+               "id": 41}},
              {"text":
               {"str":
                "Porta nisl nam egestas etiam aenean pellentesque erat lacus iaculis dictum proin.",
-               "id": 43}}]}}]},
-        {"term": [{"text": {"str": "leo suspendisse libero", "id": 45}}],
-         "id": 44,
+               "id": 42}}]}}]},
+        {"term": [{"text": {"str": "leo suspendisse libero", "id": 44}}],
+         "id": 43,
          "blocks":
          [{"para":
-           {"id": 46,
+           {"id": 45,
             "content":
-            [{"text": {"str": "Posuere nunc augue phasellus.", "id": 47}}]}},
+            [{"text": {"str": "Posuere nunc augue phasellus.", "id": 46}}]}},
           {"directive":
-           {"name": "topic",
-            "id": 48,
+           {"name": "exhibit",
+            "id": 47,
             "blocks":
-            [{"para":
-              {"id": 49,
-               "content":
-               [{"text":
-                 {"str":
-                  "Tincidunt vel varius tristique congue pretium ultricies.",
-                  "id": 50}},
-                {"emph":
-                 {"id": 51,
-                  "content": [{"text": {"str": "Aliquam", "id": 52}}]}},
-                {"text":
-                 {"str": "etiam orci rutrum proin etiam lectus porttitor.",
-                  "id": 53}}]}},
-             {"code":
-              {"name": "plain",
-               "lines":
-               [{"text": "feugiat maecenas accumsan consequat", "id": 55},
-                {"text":
-                 "hendrerit ornare at ante ac phasellus pellentesque arcu",
-                 "id": 56},
-                {"text": "erat vel nam nunc nibh egestas semper tristique",
-                 "id": 57},
-                {"text": "placerat est maecenas tincidunt", "id": 58}],
-               "id": 54,
-               "args": ""}},
-             {"para":
-              {"id": 59,
-               "content":
-               [{"text":
-                 {"str":
-                  "Etiam porttitor mi ligula suspendisse bibendum imperdiet luctus at nibh scelerisque feugiat.",
-                  "id": 60}}]}}],
-            "args": "\"Semper\""}}]},
-        {"term": [{"text": {"str": "viverra ultrices", "id": 62}}],
-         "id": 61,
+            [{"ul":
+              {"items":
+               [{"id": 49,
+                 "blocks":
+                 [{"para":
+                   {"id": 50,
+                    "content":
+                    [{"text":
+                      {"str": "Varius tristique congue pretium ultricies",
+                       "id": 51}},
+                     {"emph":
+                      {"id": 52,
+                       "content": [{"text": {"str": "urna", "id": 53}}]}},
+                     {"text":
+                      {"str": "leo aliquam etiam orci rutrum.", "id": 54}},
+                     {"text":
+                      {"str":
+                       "Varius suspendisse aenean felis metus proin sollicitudin.",
+                       "id": 55}}]}}]},
+                {"id": 56,
+                 "blocks":
+                 [{"code":
+                   {"name": "plain",
+                    "lines":
+                    [{"text": "ornare at ante", "id": 58},
+                     {"text": "phasellus pellentesque arcu lectus erat vel nam",
+                      "id": 59},
+                     {"text": "nibh egestas semper tristique", "id": 60},
+                     {"text": "placerat est maecenas tincidunt", "id": 61}],
+                    "id": 57,
+                    "args": ""}}]},
+                {"id": 62,
+                 "blocks":
+                 [{"para":
+                   {"id": 63,
+                    "content":
+                    [{"text": {"str": "Porttitor mi ligula", "id": 64}},
+                     {"link":
+                      {"target":
+                       {"url": {"url": "https://example.com/sagittis"}},
+                       "id": 65,
+                       "content":
+                       [{"text": {"str": "suspendisse bibendum", "id": 66}}]}},
+                     {"text": {"str": "imperdiet luctus.", "id": 67}},
+                     {"text":
+                      {"str": "Ultrices nibh aenean neque ultrices.",
+                       "id": 68}},
+                     {"text":
+                      {"str":
+                       "Finibus quisque ullamcorper phasellus faucibus massa interdum eget maecenas lacus consequat placerat.",
+                       "id": 69}}]}},
+                  {"para":
+                   {"id": 70,
+                    "content":
+                    [{"text":
+                      {"str": "Tristique eleifend eget quisque pulvinar",
+                       "id": 71}},
+                     {"bold":
+                      {"id": 72,
+                       "content":
+                       [{"text": {"str": "congue blandit.", "id": 73}}]}}]}}]}],
+               "id": 48}}],
+            "args": ""}}]},
+        {"term": [{"text": {"str": "lacinia", "id": 75}}],
+         "id": 74,
          "blocks":
          [{"para":
-           {"id": 63,
+           {"id": 76,
             "content":
             [{"text":
-              {"str": "Felis finibus quisque ullamcorper phasellus.",
-               "id": 64}},
+              {"str": "Justo arcu massa ornare imperdiet auctor.",
+               "id": 77}}]}},
+          {"para":
+           {"id": 78,
+            "content":
+            [{"text":
+              {"str": "Ligula diam lacinia finibus eleifend.", "id": 79}},
              {"text":
               {"str":
-               "Interdum eget maecenas lacus consequat placerat hendrerit imperdiet massa",
-               "id": 65}},
-             {"link":
-              {"target": {"ref": {"label": "congue-57687"}},
-               "id": 66,
-               "content": [{"text": {"str": "luctus", "id": 67}}]}},
-             {"text": {"str": "mattis.", "id": 68}}]}}]}],
-       "id": 38}},
+               "Finibus faucibus maecenas porta dignissim laoreet sollicitudin at tristique ullamcorper massa.",
+               "id": 80}},
+             {"text": {"str": "Bibendum praesent leo", "id": 81}},
+             {"role":
+              {"name": "highlight",
+               "id": 82,
+               "content": [{"text": {"str": "lacus sodales", "id": 83}}],
+               "args": ""}},
+             {"text":
+              {"str": "donec fringilla massa vivamus leo sollicitudin.",
+               "id": 84}}]}}]}],
+       "id": 37}},
      {"para":
-      {"id": 69,
-       "content":
-       [{"text": {"str": "Quam sollicitudin lacinia purus metus a", "id": 70}},
-        {"text": {"str": "vestibulum", "id": 71}},
-        {"image":
-         {"url": "https://example.com/ac.png", "id": 72, "alt": "bibendum"}},
-        {"text": {"str": "mauris justo arcu massa.", "id": 73}}]}},
-     {"blockquote":
-      {"id": 74,
-       "blocks":
-       [{"para":
-         {"id": 75,
-          "content":
-          [{"text":
-            {"str": "Ac finibus faucibus maecenas porta.", "id": 76}}]}}]}},
-     {"code":
-      {"name": "plain",
-       "lines":
-       [{"text": "ullamcorper massa proin lobortis", "id": 78},
-        {"text": "praesent leo lacus sodales donec", "id": 79},
-        {"text": "massa vivamus leo sollicitudin lacinia eget iaculis eget",
-         "id": 80},
-        {"text": "cras integer semper", "id": 81}],
-       "id": 77,
-       "args": ""}},
-     {"para":
-      {"id": 82,
+      {"id": 85,
        "content":
        [{"text":
-         {"str": "Est enim lacus eleifend ante augue metus risus.", "id": 83}},
+         {"str": "Est enim lacus eleifend ante augue metus risus.", "id": 86}},
         {"text":
-         {"str": "Volutpat egestas condimentum vitae tincidunt.", "id": 84}}]}},
-     {"dl":
+         {"str": "Volutpat egestas condimentum vitae tincidunt.", "id": 87}}]}},
+     {"ul":
       {"items":
-       [{"term": [{"text": {"str": "at tincidunt scelerisque", "id": 87}}],
-         "id": 86,
+       [{"id": 89,
          "blocks":
-         [{"para":
-           {"id": 88,
-            "content":
-            [{"text":
-              {"str":
-               "Pellentesque rhoncus phasellus sollicitudin lectus suscipit.",
-               "id": 89}},
-             {"text": {"str": "Ultricies varius", "id": 90}},
-             {"image":
-              {"url": "https://example.com/at.png", "id": 91, "alt": "diam"}},
-             {"text": {"str": "ornare nisl dictum.", "id": 92}}]}}]}],
-       "id": 85}}]},
-   {"title": "Blandit aliquam dignissim diam",
+         [{"code":
+           {"name": "defines",
+            "lines": [{"text": "yew", "id": 91}],
+            "id": 90,
+            "args": ""}},
+          {"ul":
+           {"items":
+            [{"id": 93,
+              "blocks":
+              [{"para":
+                {"id": 94,
+                 "content":
+                 [{"text":
+                   {"str": "Suscipit vehicula posuere ultricies varius",
+                    "id": 95}},
+                  {"link":
+                   {"target": {"ref": {"label": "semper-84965"}},
+                    "id": 96,
+                    "content":
+                    [{"text": {"str": "ornare nisl dictum", "id": 97}}]}},
+                  {"text": {"str": "ultricies lacus.", "id": 98}},
+                  {"text":
+                   {"str": "Dignissim diam sagittis purus porta", "id": 99}},
+                  {"emph":
+                   {"id": 100,
+                    "content":
+                    [{"text": {"str": "habitant urna viverra", "id": 101}}]}},
+                  {"text":
+                   {"str": "convallis semper luctus posuere.", "id": 102}},
+                  {"text":
+                   {"str":
+                    "Fermentum mi auctor dictum tempus dictum imperdiet porta donec quam leo hendrerit.",
+                    "id": 103}}]}}]},
+             {"id": 104,
+              "blocks":
+              [{"para":
+                {"id": 105,
+                 "content":
+                 [{"text":
+                   {"str":
+                    "Massa luctus vestibulum habitant consequat hendrerit eleifend integer laoreet iaculis.",
+                    "id": 106}}]}}]},
+             {"id": 107,
+              "blocks":
+              [{"code":
+                {"name": "plain",
+                 "lines":
+                 [{"text": "hendrerit eleifend sagittis", "id": 109},
+                  {"text": "semper volutpat porta ultrices", "id": 110},
+                  {"text": "lobortis faucibus ante pellentesque", "id": 111},
+                  {"text": "porta purus suspendisse nisl blandit", "id": 112}],
+                 "id": 108,
+                 "args": ""}},
+               {"ul":
+                {"items":
+                 [{"id": 114,
+                   "blocks":
+                   [{"para":
+                     {"id": 115,
+                      "content":
+                      [{"text":
+                        {"str":
+                         "Mauris quisque rutrum est lobortis convallis placerat.",
+                         "id": 116}},
+                       {"text":
+                        {"str":
+                         "At donec elementum vestibulum laoreet ante nisl fringilla nibh lectus nibh.",
+                         "id": 117}}]}},
+                    {"directive":
+                     {"name": "aside",
+                      "id": 118,
+                      "blocks":
+                      [{"para":
+                        {"id": 119,
+                         "content":
+                         [{"text":
+                           {"str": "Praesent sodales quisque nec fusce metus.",
+                            "id": 120}}]}}],
+                      "args": "\"Enim tempus a integer\""}}]},
+                  {"id": 121,
+                   "blocks":
+                   [{"code":
+                     {"name": "defines",
+                      "lines": [{"text": "oak", "id": 123}],
+                      "id": 122,
+                      "args": ""}},
+                    {"para":
+                     {"id": 124,
+                      "content":
+                      [{"text":
+                        {"str":
+                         "Metus nisl volutpat suscipit porttitor fusce sodales urna tempus pulvinar placerat.",
+                         "id": 125}},
+                       {"text":
+                        {"str": "Cras eget ante hendrerit lacus eget volutpat.",
+                         "id": 126}}]}}]},
+                  {"id": 127,
+                   "blocks":
+                   [{"para":
+                     {"id": 128,
+                      "content":
+                      [{"text":
+                        {"str":
+                         "At porta lacus dapibus convallis vitae praesent eleifend integer quisque.",
+                         "id": 129}},
+                       {"text":
+                        {"str": "Phasellus etiam orci elementum.", "id": 130}},
+                       {"text":
+                        {"str": "Est dictum aliquam porttitor", "id": 131}},
+                       {"text": {"str": "feugiat", "id": 132}},
+                       {"image":
+                        {"url": "https://example.com/proin.png",
+                         "id": 133,
+                         "alt": "integer"}},
+                       {"text": {"str": "diam est augue.", "id": 134}}]}}]}],
+                 "id": 113}}]}],
+            "id": 92}}]},
+        {"id": 135,
+         "blocks":
+         [{"code":
+           {"name": "plain",
+            "lines": [{"text": "vestibulum massa mi", "id": 137}],
+            "id": 136,
+            "args": ""}}]},
+        {"id": 138,
+         "blocks":
+         [{"code":
+           {"name": "plain",
+            "lines":
+            [{"text": "varius enim phasellus", "id": 140},
+             {"text": "nam nam convallis iaculis pharetra", "id": 141}],
+            "id": 139,
+            "args": ""}}]}],
+       "id": 88}},
+     {"linkDef":
+      {"url": "https://example.com/blandit",
+       "label": "semper-84965",
+       "id": 142}}]},
+   {"title": "Blandit",
     "subParts": [],
     "metadata": [],
-    "id": 93,
-    "blocks": []},
-   {"title": "Porta habitant urna viverra",
-    "subParts": [],
-    "metadata": [],
-    "id": 94,
+    "id": 153,
     "blocks": []}],
   "metadata":
   [["shortTitle", "\"Amet consectetur adipiscing\""],
@@ -358,7 +472,7 @@
                "content":
                [{"text": {"str": "Nostrud exercitation ullamco", "id": 17}},
                 {"role":
-                 {"name": "highlight",
+                 {"name": "inTopic",
                   "id": 18,
                   "content": [{"text": {"str": "laboris", "id": 19}}],
                   "args": ""}},
@@ -372,17 +486,13 @@
           "id": 14}}]}],
      "id": 12}},
    {"code":
-    {"name": "plain",
-     "lines":
-     [{"text": "nulla pariatur. Excepteur sint occaecat cupidatat non",
-       "id": 23},
-      {"text": "proident, sunt in culpa qui officia deserunt mollit",
-       "id": 24}],
+    {"name": "defines",
+     "lines": [{"text": "oak", "id": 23}, {"text": "yew", "id": 24}],
      "id": 22,
      "args": ""}},
    {"dl":
     {"items":
-     [{"term": [{"text": {"str": "anim", "id": 27}}],
+     [{"term": [{"text": {"str": "nulla", "id": 27}}],
        "id": 26,
        "blocks":
        [{"para":
@@ -390,6 +500,25 @@
           "content":
           [{"text":
             {"str":
-             "Id est laborum. quisque feugiat tristique nunc fusce orci vivamus nisl.",
+             "Pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui.",
              "id": 29}}]}}]}],
-     "id": 25}}]}}
+     "id": 25}},
+   {"para":
+    {"id": 30,
+     "content":
+     [{"text":
+       {"str": "Officia deserunt mollit anim id est laborum. vivamus nisl.",
+        "id": 31}},
+      {"text":
+       {"str": "Metus pulvinar luctus porta a nisl fusce sapien.", "id": 32}},
+      {"text":
+       {"str":
+        "Luctus est vitae risus lobortis hendrerit rutrum tempus pharetra integer nec faucibus.",
+        "id": 33}}]}},
+   {"para":
+    {"id": 34,
+     "content":
+     [{"text":
+       {"str":
+        "Aliquam tincidunt imperdiet fusce enim urna vel at ligula fringilla.",
+        "id": 35}}]}}]}}

@@ -14,7 +14,8 @@ set_option doc.verso true
 The language server's reuse, measured over a session that replays edit sequences. The server runs
 with {option}`trace.Elab.reuse` and the trace class `Elab.Verso.blocks`, and the reuse measure reads
 its messages. The reused size comes only from the server's {lit}`reuse stopped` messages and from
-which `Elab.Verso.blocks` messages are new, so each result is evidence of what the server reused.
+which `Elab.Verso.blocks` messages are new or unchanged, so each result is evidence of what the
+server reused.
 -/
 
 namespace VersoGen.Server
@@ -23,7 +24,7 @@ open Lean Lean.Lsp
 
 open VersoGen.Edit VersoGen.TextEdit Verso.Doc.Concrete.ReuseMeasure
 
-open Verso.Doc.Concrete (BlockOutline)
+open Verso.Doc.Concrete (BlockOutline BlockElabOutline)
 
 /--
 The options of language servers whose reuse is measured: {option}`trace.Elab.reuse` and the trace
@@ -244,6 +245,10 @@ public def childrenReused (prev diags : Array TextDiagnostic) : Array BlockOutli
   diags.filter (fun d => isBlocksTrace d && prev.contains d)
     |>.flatMap (parseBlockChildTrace ·.text)
 
+/-- The trace records of children among {name}`diags`. -/
+public def childRecords (diags : Array TextDiagnostic) : Array BlockElabOutline :=
+  diags.filterMap (blockElabOutline? ·.text) |>.filter (·.nested)
+
 /--
 Measures reuse after an edit whose first changed character is at {name}`editPos`. {name}`before` are
 the block outlines before the edit, {name}`prev` the diagnostics before the edit, and {name}`text`
@@ -256,7 +261,7 @@ public def measureEdit (before : Array BlockOutline) (prev : Array TextDiagnosti
   let newStops := stops.filter fun (d, pos) => isNew prev diags d pos
   let errors := diags.filter (·.severity == "error") |>.size
   let result := measure before editPos (newStops.map (·.2)) (blockOutlines diags)
-    (some (blocksElaboratedAgain prev diags))
+    (some (blocksElaboratedAgain prev diags)) (childRecords prev) (childRecords diags)
   { result, errors }
 
 /--
