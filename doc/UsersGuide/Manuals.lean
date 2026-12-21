@@ -8,6 +8,7 @@ import VersoManual
 import VersoBlog
 
 open Verso Genre Manual
+open Verso.Stem
 
 open InlineLean
 open Verso.Doc
@@ -34,7 +35,7 @@ In the document, they consist of instances of {name}`Manual.Block` and {name}`Ma
 
 {docstring Manual.Inline}
 
-The fields {name}`Block.name` and {name Manual.Inline.name}`Inline.name` are used to look up concrete implementations of traversal and output generation in run-time tables that contain descriptions:
+The fields {name}`Block.name` and {name Stem.Inline.name}`Inline.name` are used to look up concrete implementations of traversal and output generation in run-time tables that contain descriptions:
 
 {docstring Manual.BlockDescr}
 
@@ -44,14 +45,14 @@ Typically, the `inline_extension` and `block_extension` commands are used to sim
 
 :::paragraph
 The type {name}`HtmlAssets` contains CSS and JavaScript code.
-{name}`Manual.TraverseState`, {name}`Manual.BlockDescr`, and {name}`Manual.InlineDescr` all inherit from this structure.
+{name}`TraverseState`, {name}`Manual.BlockDescr`, and {name}`Manual.InlineDescr` all inherit from this structure.
 During traversal, HTML assets are collected; they are all included in the final rendered document.
 
-{docstring Manual.HtmlAssets}
+{docstring HtmlAssets}
 
 Use {name}`HtmlAssets.combine` to combine multiple assets.
 
-{docstring Manual.HtmlAssets.combine}
+{docstring HtmlAssets.combine}
 
 :::
 

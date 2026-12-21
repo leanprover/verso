@@ -8,6 +8,7 @@ module
 public import UsersGuide.Releases.Entry
 
 open Verso.Genre Manual InlineLean UsersGuide.Releases
+open Verso.Stem
 
 set_option linter.verso.manual.headerTags false
 
@@ -30,4 +31,4 @@ Priorities may be assigned as follows:
   This is done in JavaScript in the domain mapper.
 * A genre may weight full-text results for parts based on part metadata.
 
-In the {name}`Manual` genre, sections can be assigned search priority values using the metadata field {name}`Manual.PartMetadata.searchPriority`, which affects their full-text and semantic results, both for themselves and their children.
+In the {name}`Manual` genre, sections can be assigned search priority values using the metadata field {name PartMetadata.searchPriority}`Manual.PartMetadata.searchPriority`, which affects their full-text and semantic results, both for themselves and their children.

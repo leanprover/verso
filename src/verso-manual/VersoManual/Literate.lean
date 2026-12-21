@@ -5,7 +5,7 @@ Author: David Thrane Christiansen
 -/
 module
 public import VersoManual.Basic
-public import VersoManual.ExternalLean
+public import VersoStem.ExternalLean
 public import VersoLiterate
 public meta import VersoLiterate.Module
 public import Lean.Data.Json

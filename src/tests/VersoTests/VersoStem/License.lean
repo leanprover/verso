@@ -5,11 +5,11 @@ Author: David Thrane Christiansen
 -/
 module
 import Errata
-meta import all VersoManual.License
+meta import all VersoStem.License
 
-namespace Verso.Tests.VersoManual.License
+namespace Verso.Tests.VersoStem.License
 
-open Verso.Genre.Manual
+open Verso.Stem
 
 /-! ## Tests for paragraphed function -/
 

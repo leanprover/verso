@@ -17,7 +17,7 @@ public import Lean.Meta.Reduce
 public import Std.Data.HashSet
 
 public import VersoManual.Basic
-public import VersoManual.HighlightedCode
+public import VersoStem.HighlightedCode
 public import Verso.Output.Html.Hoist
 public import VersoManual.Index
 public import VersoManual.Markdown
@@ -58,6 +58,7 @@ open Verso.ArgParse
 open Verso.Code.Highlighted.WebAssets
 open Verso.Output.Html (Hoist.barrier)
 open Lean.Doc (CodeView)
+open Verso.Stem
 
 open SubVerso.Highlighting
 
@@ -753,7 +754,7 @@ def Signature.toHtml  : Signature → HighlightHtmlM Manual Html
     return html%{<div class="wide-only">{← wide.toHtml}</div><div class="narrow-only">{← narrow.toHtml}</div>}
 
 open Verso.Output TeX in
-def Signature.toTeX [Monad m] [Doc.TeX.GenreTeX g m] : Signature → Doc.TeX.TeXT g m TeX
+def Signature.toTeX [Monad m] : Signature → Doc.TeX.TeXT g m TeX
   | { wide, .. } =>
     wide.toTeX
 
@@ -795,10 +796,12 @@ open Verso.Genre.Manual.Markdown in
 Renders a documentation box with a permalink, a label, a signature, and body text. The box is a
 barrier for margin content, which is placed before it.
 -/
-def namedocsBox (id : InternalId) (xref : TraverseState) (label sig text : Html) : Html :=
-  Hoist.barrier "margin" true html%{
+def namedocsBox [Monad m] (id : InternalId) (label sig text : Html) :
+    Doc.Html.HtmlT AnyStem m Html := do
+  let xref : TraverseState ← Doc.Html.HtmlT.state
+  return Hoist.barrier "margin" true html%{
     <div class="namedocs" {... xref.htmlId id}>
-      {permalink id xref false}
+      {← permalink id (inline := false)}
       <span class="label">{label}</span>
       <pre class="signature hl lean block">{sig}</pre>
       <div class="text">{text}</div>
@@ -878,7 +881,7 @@ def docstring.descr : BlockDescr := withHighlighting {
       if label == "" then
         reportError s!"Missing label for '{name}': supply one with 'label := \"LABEL\"'"
 
-      return namedocsBox id (← state) label sig (← contents.mapM goB)
+      namedocsBox id label sig (← contents.mapM goB)
 
   localContentItem := fun _id info _contents => open Verso.Output.Html in do
     let  (name, _declType, _signature, _customLabel, _altNames) ←
@@ -906,7 +909,7 @@ where
       (showName : Option String := none) :
       ReaderT TraverseContext (StateT TraverseState (BuildLogT IO)) Unit := do
     let path ← (·.path) <$> read
-    let _ ← Verso.Genre.Manual.externalTag id path name.toString
+    let _ ← externalTag id path name.toString
     Index.addEntry id {
       term := Doc.Inline.code (showName.getD name.toString),
       subterm := subterm
@@ -1613,7 +1616,7 @@ def optionDocs.descr : BlockDescr := withHighlighting {
       | do reportError "Failed to deserialize docstring data while traversing an option"; pure none
 
     let path ← (·.path) <$> read
-    let _ ← Verso.Genre.Manual.externalTag id path name.toString
+    let _ ← externalTag id path name.toString
     Index.addEntry id {term := Doc.Inline.code name.toString}
     if name.getPrefix != .anonymous then
       Index.addEntry id {term := Doc.Inline.code name.getString!, subterm := some <| Doc.Inline.code name.toString}
@@ -1628,7 +1631,7 @@ def optionDocs.descr : BlockDescr := withHighlighting {
         | do reportError "Failed to deserialize docstring data while generating HTML for an option"; pure .empty
       let x : Html := Html.text <| Name.toString name
 
-      return namedocsBox id (← HtmlT.state) "option" x html%{
+      namedocsBox id "option" x html%{
         <p>Default value: <code class="hl lean inline">{← defaultValue.toHtml (g := Manual)}</code></p>
         {← contents.mapM goB}
       }
@@ -1773,7 +1776,7 @@ def tactic.descr : BlockDescr := withHighlighting {
     let .ok (tactic, «show») := FromJson.fromJson? (α := TacticDoc × Option String) info
       | do reportError "Failed to deserialize docstring data while traversing a tactic"; pure none
     let path ← (·.path) <$> read
-    let _ ← Verso.Genre.Manual.externalTag id path <| show.getD tactic.userName
+    let _ ← externalTag id path <| show.getD tactic.userName
     Index.addEntry id {term := Doc.Inline.code <| show.getD tactic.userName}
 
     modify fun st =>
@@ -1789,7 +1792,7 @@ def tactic.descr : BlockDescr := withHighlighting {
         | do reportError "Failed to deserialize tactic data while generating HTML for a tactic"; pure .empty
       let x : Highlighted := .token ⟨.keyword tactic.internalName none tactic.docString, show.getD tactic.userName⟩
 
-      return namedocsBox id (← HtmlT.state) "tactic" (← x.toHtml (g := Manual)) (← contents.mapM goB)
+      namedocsBox id "tactic" (← x.toHtml (g := Manual)) (← contents.mapM goB)
   localContentItem := fun _id info _contents => open Verso.Output.Html in do
     let (tactic, «show») ← FromJson.fromJson? (α := TacticDoc × Option String) info
     let str := show.getD tactic.userName
@@ -1915,7 +1918,7 @@ def conv.descr : BlockDescr := withHighlighting {
     let .ok (name, «show», _docs?) := FromJson.fromJson? (α := Name × String × Option String) info
       | do reportError "Failed to deserialize conv docstring data"; pure none
     let path ← (·.path) <$> read
-    let _ ← Verso.Genre.Manual.externalTag id path <| name.toString
+    let _ ← externalTag id path <| name.toString
     Index.addEntry id {term := Doc.Inline.code <| «show»}
 
     modify fun st => st.saveDomainObject convDomain name.toString id
@@ -1929,7 +1932,7 @@ def conv.descr : BlockDescr := withHighlighting {
         | do reportError "Failed to deserialize conv tactic data"; pure .empty
       let x : Highlighted := .token ⟨.keyword (some name) none docs?, «show»⟩
 
-      return namedocsBox id (← HtmlT.state) "conv tactic" (← x.toHtml (g := Manual)) (← contents.mapM goB)
+      namedocsBox id "conv tactic" (← x.toHtml (g := Manual)) (← contents.mapM goB)
   localContentItem := fun _id info _contents => open Verso.Output.Html in do
     let (_name, «show», _docs?) ← FromJson.fromJson? (α := Name × String × Option String) info
     pure #[(«show», html%{<code class="tactic-name">{«show»}</code>})]

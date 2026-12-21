@@ -12,6 +12,7 @@ public section
 
 open Lean
 open Verso.Multi
+open Verso.Stem
 
 namespace Verso.Genre.Manual
 

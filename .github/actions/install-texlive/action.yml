@@ -43,6 +43,7 @@ runs:
                   pdfcol
                   listings
                   epstopdf-pkg
+                  grfext
                   pgf
                   environ
                   etoolbox

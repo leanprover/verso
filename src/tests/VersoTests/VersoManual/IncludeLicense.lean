@@ -5,7 +5,7 @@ Author: David Thrane Christiansen
 -/
 
 import Errata
-import VersoManual.LicenseInfo.Include
+import VersoStem.LicenseInfo.Include
 
 /-! Tests for `include_license` -/
 

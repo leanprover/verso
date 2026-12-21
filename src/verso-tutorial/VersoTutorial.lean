@@ -29,6 +29,7 @@ open SubVerso.Highlighting
 open Verso.Multi
 open Verso.Genre.Manual
 open Verso.Genre.Manual.Html
+open Verso.Stem (TraverseState)
 
 namespace Verso.Genre.Tutorial
 
@@ -64,7 +65,7 @@ where
     | .dl items => items.forM (·.desc.forM <| fromBlock style)
     | .para .. | .code .. => pure ()
     | .other {name, data, ..} contents => do
-      if name = ``Manual.InlineLean.Block.lean then
+      if name = ``Verso.Stem.InlineLean.Block.lean then
         let .arr #[hl, _, _, _] := data
           | panic! "Malformed metadata"
         codeFromHl style hl
@@ -121,7 +122,7 @@ instance [GenreHtml Manual m] : GenreHtml Tutorial m where
 where
   inst := (inferInstance : GenreHtml Manual m)
 
-variable [Monad m] [MonadReaderOf Manual.TraverseState m]
+variable [Monad m] [MonadReaderOf TraverseState m]
 
 structure PageContent where
   /-- The contents of the `<title>` tag and the top `<h1>` -/
@@ -177,13 +178,13 @@ def EmitContext.toBlogContext (ctxt : EmitContext) : Blog.TraverseContext where
 
 abbrev EmitM :=
   ReaderT EmitContext <|
-  ReaderT Manual.TraverseState <|
+  ReaderT TraverseState <|
   ReaderT ExtensionImpls <|
   StateRefT Blog.Component.State (StateRefT (Code.Hover.State Html) (BuildLogT IO))
 
 def EmitM.run
     (config : Manual.Config) (logger : Verso.Logger IO)
-    (state : Manual.TraverseState) (extensionImpls : ExtensionImpls)
+    (state : TraverseState) (extensionImpls : ExtensionImpls)
     (componentState : Blog.Component.State)
     (hoverState : Code.Hover.State Html)
     (components : Blog.Components)
@@ -271,8 +272,8 @@ partial def inlineToPage (i : Inline Tutorial) : EmitM (Inline Blog.Page) := do
     let hoverSt ← getThe (Code.Hover.State Html)
     let (html, hoverSt) ←
       Tutorial.toHtml (m := ReaderT AllRemotes (ReaderT ExtensionImpls (BuildLogT IO))) {}
-        {}
-        (← readThe Manual.TraverseState)
+        { permalinkHref := findPageLink : Stem.TraverseContext }
+        (← readThe TraverseState)
         {} {} {} i
         |>.run hoverSt
         |>.run (← read).remoteContent
@@ -293,8 +294,8 @@ partial def blockToPage (b : Block Tutorial) : EmitM (Block Blog.Page) := do
     let hoverSt ← getThe (Code.Hover.State Html)
     let (html, hoverSt) ←
       Tutorial.toHtml (m := ReaderT AllRemotes (ReaderT ExtensionImpls (BuildLogT IO))) {}
-        {}
-        (← readThe Manual.TraverseState)
+        { permalinkHref := findPageLink : Stem.TraverseContext }
+        (← readThe TraverseState)
         {} {} {} b
         |>.run hoverSt
         |>.run (← read).remoteContent
@@ -310,7 +311,7 @@ partial def partToPage (tut : Part Tutorial) : EmitM (Part Blog.Page) := do
   let htmlMeta ← do
     let some id := tut.metadata.bind (·.id)
       | pure none
-    let st ← readThe Manual.TraverseState
+    let st ← readThe TraverseState
     let some link := st.externalTags[id]?
       | pure none
     pure <| some { htmlId := some link.htmlId.toString }
@@ -485,11 +486,11 @@ def EmitM.blogConfig : EmitM Blog.Config := do
 def liftGenerate (act : Blog.GenerateM α) (site : Blog.Site) (state : Blog.TraverseState) (extraParams : Path → Blog.Template.Params:= fun _ => {}) : EmitM α := do
   let st ← getThe (Code.Hover.State _)
   let st' ← getThe Blog.Component.State
-  let mSt ← readThe Manual.TraverseState
+  let mSt ← readThe TraverseState
   let remoteContent := (← read).remoteContent
 
   let linkTargets : Code.LinkTargets Blog.TraverseContext :=
-    tutorialLocalTargets (← readThe Manual.TraverseState) ++ remoteContent.remoteTargets
+    tutorialLocalTargets (← readThe TraverseState) ++ remoteContent.remoteTargets
 
   let theme := (← read).theme
   let ctxt := {
@@ -523,14 +524,14 @@ def emit (tutorials : Tutorials) (navSite : Option Blog.Site) : EmitM Unit := do
 
   let dir := (← read).config.destination
   ensureDir dir
-  (← readThe Manual.TraverseState).writeFiles (dir / "-verso-data")
+  (← readThe TraverseState).writeFiles (dir / "-verso-data")
   -- The blog theme's pages load KaTeX from here.
   Verso.Output.Html.writeKaTeX (dir / "-verso-data" / "katex")
 
   let site ← toSite tutorials
   let (site, blogState) ← site.traverse (← blogConfig) (← read).components
 
-  let state ← readThe Manual.TraverseState
+  let state ← readThe TraverseState
 
   state.writeFiles dir
 
@@ -614,7 +615,7 @@ structure Config extends Manual.Config where
 
 structure SavedState where
   tutorials : Tutorials
-  traverseState : Manual.TraverseState
+  traverseState : TraverseState
 deriving ToJson, FromJson
 
 def SavedState.save (file : System.FilePath) (state : SavedState) : IO Unit := do
@@ -657,7 +658,7 @@ def tutorialsMain (tutorials : Tutorials) (args : List String)
     (config : Config := {})
     (theme : Blog.Theme := defaultTheme)
     (navSite : Option Blog.Site := none)
-    (extensionImpls : ExtensionImpls := by exact extension_impls%)
+    (extensionImpls : ExtensionImpls := by exact extension_impls% (genre := Verso.Genre.Tutorial))
     (components : Blog.Components := by exact %registered_components) :
     IO UInt32 :=
   ReaderT.run go extensionImpls
