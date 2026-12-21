@@ -11,7 +11,7 @@ import VersoGen.Server.Basic
 
 set_option doc.verso true
 
-open Errata VersoGen.Doc.SurfaceDoc VersoGen.Server
+open Errata VersoGen.Doc.SurfaceDoc VersoGen.Doc.SurfaceDoc.Unidentified VersoGen.Server
 
 namespace Verso.Tests.VersoGen
 

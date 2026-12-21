@@ -9,6 +9,7 @@ import Verso
 import VersoLiterateCode
 import VersoManual
 import VersoUtil
+import VersoGen
 
 set_option doc.verso true
 
@@ -33,4 +34,7 @@ has such annotations. It matters whenever someone adds or changes a {attr}`grind
 
 #test_msgs in
 #grind_lint check (min := 10) (detailed := 50) in module VersoUtil
+
+#test_msgs in
+#grind_lint check (min := 10) (detailed := 50) in module VersoGen
 
