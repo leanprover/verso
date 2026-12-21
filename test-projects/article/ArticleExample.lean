@@ -5,6 +5,7 @@ Author: David Thrane Christiansen
 -/
 
 import VersoArticle
+import Illuminate
 import ArticleExample.Background
 
 open Verso.Genre Article
@@ -84,6 +85,27 @@ def powerset {α : Type} : List α → List (List α)
 
 /-- The powerset. -/
 prefix:max "𝒫" => powerset
+
+open Illuminate in
+/--
+A lighthouse in the crest's colors, whose tower is the given number of diagram units tall. Every
+lighthouse is equally wide, so lighthouses drawn at one scale differ only in height.
+-/
+def lighthouse (towerHeight : Float) : Diagram SVG :=
+  let blue : Color := .rgb 0x1c 0x6d 0x8b
+  let yellow : Color := .rgb 0xf4 0xc5 0x42
+  let outline : Stroke := { color := blue, width := 0.5 }
+  let tower :=
+    PathData.empty
+      |>.moveTo ⟨-6, 0⟩ |>.lineTo ⟨6, 0⟩ |>.lineTo ⟨4, towerHeight⟩ |>.lineTo ⟨-4, towerHeight⟩
+      |>.close
+  Diagram.vcat [
+    Diagram.polygon 3 4 (fill := blue) (stroke := outline),
+    Diagram.rect 6 5 (fill := yellow) (stroke := outline),
+    Diagram.rect 11 1.5 (fill := blue) (stroke := outline),
+    Diagram.fromPath tower (fill := Color.white) (stroke := outline),
+    Diagram.rect 16 2 (fill := blue) (stroke := outline)
+  ]
 
 #doc (Article) "Writing Papers in Verso" =>
 
@@ -311,6 +333,68 @@ The keeper's own mark spans the foot of each page:
 The mark appears beside every entry that the keeper checked in person.
 :::
 ::::
+
+The ledger's flyleaf carries two bookplates, shown at their actual sizes in
+{figureRef "bookplates"}[]. A third bookplate, {figureRef "torn-plate"}[], survives only as a note.
+
+:::::multifigure (tag := "bookplates") (align := middle)
+::::caption
+The bookplates on the ledger's flyleaf.
+::::
+
+::::subfigure (tag := "first-plate")
+:::caption
+The first keeper's bookplate.
+:::
+
+{image "crest.svg" (width := "3cm")}[The first keeper's bookplate]
+::::
+
+::::subfigure (tag := "second-plate")
+:::caption
+The second keeper's bookplate.
+:::
+
+{image "crest.svg" (width := "2cm")}[The second keeper's bookplate]
+::::
+
+::::subfigure (tag := "torn-plate") (width := "4cm")
+:::caption
+The torn-out bookplate.
+:::
+
+The third bookplate was torn out. A pencil note says that it showed the Society's motto.
+::::
+:::::
+
+The Society kept two lighthouses, whose towers {figureRef "towers"}[] draws to one scale, enlarged
+to fill the line. {figureRef "nordre"}[] is the taller of the two.
+
+:::::multifigure (tag := "towers") (align := bottom) +scaleUp
+::::caption
+The Society's two towers, drawn to one scale.
+::::
+
+::::subfigure (tag := "nordre")
+:::caption
+Nordre Fyrtoft.
+:::
+
+```diagram (unit := "1.2mm")
+lighthouse 20
+```
+::::
+
+::::subfigure (tag := "sondre")
+:::caption
+Søndre Fyrtoft.
+:::
+
+```diagram (unit := "1.2mm")
+lighthouse 12
+```
+::::
+:::::
 
 Each entry in the ledger was copied out by hand in a fixed form:
 

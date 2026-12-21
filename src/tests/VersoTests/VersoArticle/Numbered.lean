@@ -5,10 +5,12 @@ Author: David Thrane Christiansen
 -/
 import Errata
 import VersoArticle
+import VersoTests.VersoArticle.Messages
 
 open Errata
 open Verso Genre Article
-open Verso.Stem (image table figure figureRef numberedTable tableRef caption)
+open Verso.Tests.VersoArticle (showLocation)
+open Verso.Stem (image table figure figureRef numberedTable tableRef caption multifigure subfigure)
 
 namespace Verso.Tests.VersoArticle.Numbered
 
@@ -89,12 +91,11 @@ Builds an article's editions in a fresh directory, and shows its numbered blocks
 HTML and TeX.
 -/
 def buildNumbered (doc : Doc.Part Article) : IO Unit := do
-  let dir : System.FilePath := ".lake" / "test-output" / "article-numbered"
-  if ← dir.pathExists then IO.FS.removeDirAll dir
-  try
+  -- Each run has its own directory, so that runs in an editor and on the command line can overlap.
+  IO.FS.withTempDir fun dir => do
     let (out, code) ←
       IO.FS.withIsolatedStreams <| Article.articleMain doc ["--output", dir.toString]
-    IO.print out
+    IO.print (out.replace dir.toString "<output>")
     IO.println s!"exit code: {code}"
     unless code == 0 do
       return
@@ -136,8 +137,6 @@ def buildNumbered (doc : Doc.Part Article) : IO Unit := do
             "\\ref{", "\\hyperref[", "\\includesvg", "\\begin{tabular", "proposition"
           ].any (line.contains ·) then
           IO.println line
-  finally
-    if ← dir.pathExists then IO.FS.removeDirAll dir
 
 /-
 Figures and tables are numbered with separate counters. Figures put their captions below their
@@ -195,8 +194,8 @@ Some squares.
 :::::::
 
 /--
-info: Built the edition `web`: .lake/test-output/article-numbered/web/index.html
-Built the edition `tex`: .lake/test-output/article-numbered/tex/main.tex
+info: Built the edition `web`: <output>/web/index.html
+Built the edition `tex`: <output>/tex/main.tex
 exit code: 0
 figure #dots (caption below): Figure 1. Some dots.
 figure #counts (caption above): Table 1. Counts of things.
@@ -265,8 +264,8 @@ Some things are *medium*.
 :::::::
 
 /--
-info: Built the edition `web`: .lake/test-output/article-numbered/web/index.html
-Built the edition `tex`: .lake/test-output/article-numbered/tex/main.tex
+info: Built the edition `web`: <output>/web/index.html
+Built the edition `tex`: <output>/tex/main.tex
 exit code: 0
 figure #dots (caption below): Figure 1. Some dots.
 proposition id="small": Proposition 1. Some things are small.
@@ -338,7 +337,7 @@ See {figureRef "nowhere"}[].
 
 /--
 info: In the edition `web`: No destination found for tag `nowhere` in `Verso.Stem.figure`
-Built the edition `web`: .lake/test-output/article-numbered/web/index.html
+Built the edition `web`: <output>/web/index.html
 An error was encountered!
 exit code: 1
 -/
@@ -383,8 +382,8 @@ Counts of things.
 :::::::
 
 /--
-info: Built the edition `web`: .lake/test-output/article-numbered/web/index.html
-Built the edition `tex`: .lake/test-output/article-numbered/tex/main.tex
+info: Built the edition `web`: <output>/web/index.html
+Built the edition `tex`: <output>/tex/main.tex
 exit code: 0
 figure #dots (caption above): Figure 1. Some dots.
 figure #counts (caption above): Table 1. Counts of things.
@@ -401,3 +400,280 @@ search Verso.Stem.numberedTable counts: Table 1: Counts of things.
 -/
 #test_msgs in
 #eval buildNumbered placedCaptions.toPart
+
+/--
+Builds an article's editions in a fresh directory and shows its figures' captions in HTML and the
+TeX of its subfigures.
+-/
+def buildSubfigures (doc : Doc.Part Article) : IO Unit := do
+  -- Each run has its own directory, so that runs in an editor and on the command line can overlap.
+  IO.FS.withTempDir fun dir => do
+    let (out, code) ←
+      IO.FS.withIsolatedStreams <| Article.articleMain doc ["--output", dir.toString]
+    for message in (out.replace dir.toString "<output>").splitOn "\n" |>.dropLast do
+      IO.println (← showLocation message)
+    IO.println s!"exit code: {code}"
+    unless code == 0 do
+      return
+    let html ← IO.FS.readFile (dir / "web" / "index.html")
+    for figure in (html.splitOn "<figure class=\"verso-numbered-box\"").drop 1 do
+      IO.println s!"figure #{(between figure "id=\"" "\"").head?.getD ""}"
+    -- Subfigures' captions come before the captions of the figures that contain them.
+    for caption in between html "<figcaption>" "</figcaption>" do
+      IO.println s!"caption: {stripTags caption}"
+    IO.println s!"grids: {(html.splitOn "class=\"verso-captioned-grid\"").length - 1}"
+    for link in between html "<a href=\"/#" "</a>" do
+      let (target, text) :=
+        match link.splitOn "\">" with
+        | t :: rest => (t, stripTags ("\">".intercalate rest))
+        | [] => ("", "")
+      IO.println s!"link #{target}: {text}"
+    let tex ← IO.FS.readFile (dir / "tex" / "main.tex")
+    for line in tex.splitOn "\n" do
+      if [
+          "subcaption", "\\begin{figure}", "\\caption{", "\\end{figure}", "\\ref{",
+          "\\adjustbox", "\\begin{minipage}", "\\includesvg", "Some words"
+        ].any (line.contains ·) then
+        IO.println line
+
+/-
+Multifigures contain subfigures side by side, each with its own caption. Subfigures are numbered
+with their multifigure's number and a letter and their captions start with the letter. They share
+the figure counter and the figure domain, so the next figure is Figure 2, and references to
+subfigures read Figure 1a. A subfigure's width comes from its picture or from its `width`, which
+lays out its blocks. In TeX, subfigures are subcaption's blocks, whose captions and references are
+styled by the document class.
+-/
+#test_msgs in
+#docs (Article) subfigures "Subfigures" :=
+:::::::
+%%%
+editions := [.html (name := "web"), .latexArticle (name := "tex")]
+%%%
+
+See {figureRef "pair"}[], {figureRef "left"}[], {figureRef "words"}[] and {figureRef "after"}[].
+
+:::::multifigure (tag := "pair")
+::::caption
+A dot and some words.
+::::
+
+::::subfigure (tag := "left")
+:::caption
+The left dot.
+:::
+
+{image "images/dot.svg" (width := "2cm")}[A dot]
+::::
+
+::::subfigure (tag := "words") (width := "4cm")
+:::caption
+Some words.
+:::
+
+Some words.
+::::
+:::::
+
+::::figure (tag := "after")
+{image "images/dot.svg" (width := "1cm")}[A dot]
+
+:::caption
+Another figure.
+:::
+::::
+:::::::
+
+/--
+info: Built the edition `web`: <output>/web/index.html
+Built the edition `tex`: <output>/tex/main.tex
+exit code: 0
+figure #pair
+figure #left
+figure #words
+figure #after
+caption: (a) The left dot.
+caption: (b) Some words.
+caption: Figure 1. A dot and some words.
+caption: Figure 2. Another figure.
+grids: 1
+link #pair: Figure 1
+link #left: Figure 1a
+link #words: Figure 1b
+link #after: Figure 2
+\usepackage{subcaption}
+See \figurename~\ref{pair}, \figurename~\ref{left}, \figurename~\ref{words} and \figurename~\ref{after}.
+\begin{figure}[tbp]
+\par\noindent \begin{minipage}[t]{\dimexpr\dimexpr\ifdim\dimexpr 2cm\relax<\dimexpr(\linewidth - \dimexpr 1em\relax)*1/3\relax\dimexpr 2cm\relax\else\dimexpr(\linewidth - \dimexpr 1em\relax)*1/3\relax\fi\relax+\versoGridShare\relax}\vspace{0pt}\centering\begin{minipage}[t]{\dimexpr\linewidth-\versoGridShare\relax}\vspace{0pt}\adjustbox{width=\linewidth}{\includesvg[width=\dimexpr 2cm\relax]{images/dot.svg}}\end{minipage}\end{minipage}%
+\begin{minipage}[t]{\dimexpr\dimexpr\ifdim\dimexpr 4cm\relax<\dimexpr(\linewidth - \dimexpr 1em\relax)*2/3\relax\dimexpr 4cm\relax\else\dimexpr(\linewidth - \dimexpr 1em\relax)*2/3\relax\fi\relax+\versoGridShare\relax}\vspace{0pt}\centering\begin{minipage}[t]{\dimexpr\linewidth-\versoGridShare\relax}\vspace{0pt}Some words.\end{minipage}\end{minipage}%
+\par\noindent \begin{minipage}[t]{\dimexpr\dimexpr\ifdim\dimexpr 2cm\relax<\dimexpr(\linewidth - \dimexpr 1em\relax)*1/3\relax\dimexpr 2cm\relax\else\dimexpr(\linewidth - \dimexpr 1em\relax)*1/3\relax\fi\relax+\versoGridShare\relax}\vspace{0pt}\subcaption{The left dot.}\label{left}\end{minipage}%
+\begin{minipage}[t]{\dimexpr\dimexpr\ifdim\dimexpr 4cm\relax<\dimexpr(\linewidth - \dimexpr 1em\relax)*2/3\relax\dimexpr 4cm\relax\else\dimexpr(\linewidth - \dimexpr 1em\relax)*2/3\relax\fi\relax+\versoGridShare\relax}\vspace{0pt}\subcaption{Some words.}\label{words}\end{minipage}%
+\caption{A dot and some words.}\label{pair}
+\end{figure}
+\begin{figure}[tbp]
+\includesvg[width=\dimexpr 1cm\relax]{images/dot.svg}
+\caption{Another figure.}\label{after}
+\end{figure}
+-/
+#test_msgs in
+#eval buildSubfigures subfigures.toPart
+
+/-
+Documents without multifigures don't load subcaption.
+-/
+/--
+info: Built the edition `web`: <output>/web/index.html
+Built the edition `tex`: <output>/tex/main.tex
+exit code: 0
+figure #dots
+figure #counts
+figure #squares
+caption: Figure 1. Some dots.
+caption: Table 1. Counts of things.
+caption: Figure 2. Some squares.
+grids: 0
+link #dots: Figure 1
+link #counts: Table 1
+link #squares: the squares
+See \figurename~\ref{dots}, \tablename~\ref{counts} and \hyperref[squares]{the squares}.
+\begin{figure}[tbp]
+\includesvg[width=\dimexpr 2cm\relax]{images/dot.svg}
+\caption{Some dots.}\label{dots}
+\end{figure}
+\begin{figure}[tbp]
+\includesvg[width=\dimexpr 2cm\relax]{images/dot.svg}
+\caption{Only in print.}\label{Figure--2}
+\end{figure}
+\caption{Counts of things.}\label{counts}
+\begin{figure}[tbp]
+\includesvg[width=\dimexpr 1cm\relax]{images/dot.svg}
+\caption{Some squares.}\label{squares}
+\end{figure}
+-/
+#test_msgs in
+#eval buildSubfigures numberedDoc.toPart
+
+/-
+Multifigures hold only a caption and subfigures.
+-/
+/--
+error: `multifigure` blocks may contain only a caption and subfigure blocks
+-/
+#test_msgs in
+#docs (Article) strayParagraph "Stray Paragraph" :=
+:::::::
+:::::multifigure
+::::caption
+Dots.
+::::
+
+A stray paragraph.
+
+::::subfigure
+:::caption
+A dot.
+:::
+
+{image "images/dot.svg" (width := "1cm")}[A dot]
+::::
+:::::
+:::::::
+
+/-
+Multifigures must have at least one subfigure.
+-/
+/--
+error: `multifigure` blocks must contain at least one subfigure
+-/
+#test_msgs in
+#docs (Article) noSubfigures "No Subfigures" :=
+:::::::
+:::::multifigure
+::::caption
+Dots.
+::::
+:::::
+:::::::
+
+/-
+Subfigures must have exactly one caption.
+-/
+/--
+error: `subfigure` blocks must have exactly one caption
+-/
+#test_msgs in
+#docs (Article) captionlessSubfigure "Captionless Subfigure" :=
+:::::::
+:::::multifigure
+::::caption
+Dots.
+::::
+
+::::subfigure
+{image "images/dot.svg" (width := "1cm")}[A dot]
+::::
+:::::
+:::::::
+
+/-
+Subfigures without a `width` must hold only an image or diagram with an inherent size besides their
+caption, and subfigures must be directly inside multifigures, not on their own or in other figures.
+-/
+#test_msgs in
+#docs (Article) badSubfigures "Bad Subfigures" :=
+:::::::
+%%%
+editions := [.html (name := "web"), .latexArticle (name := "tex")]
+%%%
+
+:::::multifigure
+::::caption
+Words.
+::::
+
+::::subfigure
+:::caption
+Some words.
+:::
+
+Some words.
+::::
+:::::
+
+::::subfigure
+:::caption
+A lonely dot.
+:::
+
+{image "images/dot.svg" (width := "1cm")}[A dot]
+::::
+
+:::::figure
+::::subfigure
+:::caption
+A dot in a figure.
+:::
+
+{image "images/dot.svg" (width := "1cm")}[A dot]
+::::
+
+::::caption
+A figure.
+::::
+:::::
+:::::::
+
+/--
+info: at `::::subfigure`: In the edition `web`: `subfigure` blocks need a `width` unless they hold only an image or diagram with an inherent size, besides their caption
+at `::::subfigure`: In the edition `web`: `subfigure` blocks must be directly inside a `multifigure`
+at `::::subfigure`: In the edition `web`: `subfigure` blocks must be directly inside a `multifigure`
+Built the edition `web`: <output>/web/index.html
+at `::::subfigure`: In the edition `tex`: `subfigure` blocks need a `width` unless they hold only an image or diagram with an inherent size, besides their caption
+at `::::subfigure`: In the edition `tex`: `subfigure` blocks must be directly inside a `multifigure`
+at `::::subfigure`: In the edition `tex`: `subfigure` blocks must be directly inside a `multifigure`
+Built the edition `tex`: <output>/tex/main.tex
+6 errors were encountered!
+exit code: 1
+-/
+#test_msgs in
+#eval buildSubfigures badSubfigures.toPart
