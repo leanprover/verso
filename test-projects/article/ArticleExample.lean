@@ -265,6 +265,9 @@ The ledger's cover shows the Society's crest:
 
 ![A lighthouse in a circle](crest.svg)
 
+A smaller copy of the crest marks the ledger's spine:
+{image "crest.svg" (width := "0.2textwidth") (maxHeight := "2cm")}[The crest, small]
+
 Each entry in the ledger was copied out by hand in a fixed form:
 
 ```

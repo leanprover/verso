@@ -9,6 +9,7 @@ public import Verso.Doc.Elab.Monad
 public meta import Verso.Doc.Elab.Inline
 meta import Verso.Doc.Elab.Monad
 public import VersoStem.Extension
+public import VersoStem.PictureSize
 
 open Lean (Json)
 
@@ -53,43 +54,78 @@ def isSvg (path : String) : Bool :=
   (System.FilePath.mk path).extension.map (·.toLower) == some "svg"
 
 /--
-An image that is a file in the project, with its alternative text and its path relative to the
-project root.
+The stylesheet for images. It registers {lit}`--verso-text-width`, which sized images use for the
+text width, and keeps images without a size within the line.
+-/
+def imagesCssFile : CssFile where
+  filename := "verso-images.css"
+  contents := CSS.mk
+    r#"/* The width of the text column, which lengths use for the text width. Genres must set it to
+   100cqi on the children of its text column, where that column is the nearest size container.
+   Because the property is registered as a length, the computed value is inherited as a fixed
+   length and so containers nested in the column don't interfere. */
+@property --verso-text-width {
+    syntax: "<length>";
+    inherits: true;
+    initial-value: 0px;
+}
+
+/* Images without sizes keep their natural sizes, at most the width of the line. */
+img.verso-image:not([style]) {
+    max-width: 100%;
+    height: auto;
+}
+"#
+
+/--
+An image that is a file in the project, with its alternative text, its path relative to the project
+root, and an optional size.
 
 The output refers to the image as a file in an {lit}`images` directory, under the image's own file
 name, with a number added when two image files have the same name. HTML shows the image with
 {lit}`<img>`, and TeX includes it with {lit}`\includegraphics`, or {lit}`\includesvg` for SVG files.
-Genres that use images call {name}`copyImageFiles` to copy them into their output's {lit}`images`
-directory.
+An image without a size keeps its natural size, at most the width of the line. Genres that use
+images call {name}`copyImageFiles` to copy them into their output's {lit}`images` directory.
 -/
-inline_extension Inline.image (alt : String) (path : String) where
-  data := Json.arr #[.str alt, .str path]
+inline_extension Inline.image (alt : String) (path : String) (size : Option PictureSize := none) where
+  data := Json.mkObj <| [("alt", .str alt), ("path", .str path)] ++
+    (size.map (("size", Lean.toJson ·))).toList
   traverse _ data _ := do
-    let .arr #[.str _, .str path] := data
-      | reportError "Expected two-element JSON for an image"; pure none
+    let .ok path := data.getObjValAs? String "path"
+      | reportError "Expected an image's path in its JSON"; pure none
     let files := (← get).imageFiles
     unless files.any (·.1 == path) do
       let name := outputName (files.map (·.2)) path
       modify (·.set imagesKey (files.push (path, name)))
-      if isSvg path then
-        modify (·.addExtensionResources {} ["\\usepackage{svg}"] [])
+    let packages := (if isSvg path then ["\\usepackage{svg}"] else []) ++ ["\\usepackage{adjustbox}"]
+    modify (·.addExtensionResources { extraCssFiles := .ofArray #[imagesCssFile] } packages [])
     pure none
   toHtml :=
     open Verso.Output.Html in
     some <| fun _ _ data _ => do
-      let .arr #[.str alt, .str path] := data
-        | reportError "Expected two-element JSON for an image"; pure .empty
+      let (.ok alt, .ok path) := (data.getObjValAs? String "alt", data.getObjValAs? String "path")
+        | reportError "Expected an image's alternative text and path in its JSON"; pure .empty
+      let size? := (data.getObjValAs? PictureSize "size").toOption
       match (← Doc.Html.HtmlT.state).imageFiles.find? (·.1 == path) with
-      | some (_, name) => pure html%{<img src={s!"images/{name}"} alt={alt}/>}
+      | some (_, name) =>
+        match size? with
+        | none => pure html%{<img class="verso-image" src={s!"images/{name}"} alt={alt}/>}
+        | some size =>
+          pure html%{<img class="verso-image" src={s!"images/{name}"} alt={alt} style={size.cssStyle}/>}
       | none => reportError s!"The image `{path}` wasn't found during traversal"; pure .empty
   toTeX :=
     some <| fun _ _ data _ => do
-      let .arr #[.str _, .str path] := data
-        | reportError "Expected two-element JSON for an image"; pure .empty
+      let .ok path := data.getObjValAs? String "path"
+        | reportError "Expected an image's path in its JSON"; pure .empty
+      let size? := (data.getObjValAs? PictureSize "size").toOption
       match (← Doc.TeX.state).imageFiles.find? (·.1 == path) with
       | some (_, name) =>
-        let command := if isSvg path then "includesvg" else "includegraphics"
-        pure <| .raw s!"\\{command}\{images/{name}}"
+        let svg := isSvg path
+        let command := if svg then "includesvg" else "includegraphics"
+        match size? with
+        | none =>
+          pure <| .raw s!"\\adjustbox\{max width=\\linewidth}\{\\{command}\{images/{name}}}"
+        | some size => pure <| .raw s!"\\{command}[{size.texOptions svg}]\{images/{name}}"
       | none => reportError s!"The image `{path}` wasn't found during traversal"; pure .empty
 
 /--

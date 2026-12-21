@@ -14,7 +14,7 @@
  {"start": {"line": 20, "character": 18}, "end": {"line": 20, "character": 27}},
  "contents":
  {"value":
-  "The width of the current line.\n\nIn a two-column layout, a line is as wide as its column. Indented material, such as a list, has\nnarrower lines than the text around it.\n",
+  "The width of the current line.\n\nIn a two-column layout, line widths match column widths rather than page widths. Indented material,\nsuch as lists, has narrower lines than the text around it.\n",
   "kind": "markdown"}}
 {"textDocument":
  {"uri": "file:///src/tests/interactive/test-cases/length_hover.lean"},
@@ -22,7 +22,7 @@
 {"range":
  {"start": {"line": 20, "character": 32}, "end": {"line": 20, "character": 39}},
  "contents":
- {"value": "One point, as in TeX, which is 1/72.27 of an inch. ",
+ {"value": "One American typographical point \\(1/72.27 of an inch\\). ",
   "kind": "markdown"}}
 {"textDocument":
  {"uri": "file:///src/tests/interactive/test-cases/length_hover.lean"},

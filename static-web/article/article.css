@@ -151,6 +151,14 @@ body {
     grid-row: 1;
     min-width: 0;
     counter-reset: margin-note-reference-counter margin-note-body-counter;
+    /* A size container, so that its children can measure the text column. */
+    container-type: inline-size;
+}
+
+/* The text column's width, for lengths that use the text width. It's set on the column's
+   children because container query units measure an ancestor container. */
+.article-layout > main > * {
+    --verso-text-width: 100cqi;
 }
 
 .article-layout > main::after {
@@ -598,7 +606,8 @@ main table.tabular :is(th, td) > p {
 
 /******** Images ********/
 
-main img {
+/* STEM's stylesheet sizes the document's own images. */
+main img:not(.verso-image) {
     max-width: 100%;
     height: auto;
 }

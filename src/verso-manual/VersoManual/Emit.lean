@@ -275,6 +275,7 @@ def emitTeX (config : Config) (text : Part Manual) : EmitM Unit := do
   ensureDir dir
   let packages := state.texPackages
   let preambleItems := state.texPreambleItems
+  copyImageFiles state dir
   withFile (dir.join "main.tex") .write fun h => do
     if config.verbose then
       IO.println s!"Saving {dir.join "main.tex"}"
@@ -533,6 +534,7 @@ where
     for (src, dest) in config.extraFilesHtml do
       copyRecursively src (dir.join dest)
     state.writeFiles (dir / "-verso-data")
+    copyImageFiles state dir
 
     let rendered ← renderPage config.toConfig <|
       page toc ctxt.path text.titleString titleToShow pageContent state config.toConfig thisPageToc (showNavButtons := false)
@@ -597,6 +599,7 @@ where
     for (src, dest) in config.extraFilesHtml do
       copyRecursively src (root.join dest)
     state.writeFiles (root / "-verso-data")
+    copyImageFiles state root
 
     emitPart titleToShow authors authorshipNote toc opts ctxt state definitionIds linkTargets {} true config.htmlDepth root text
     emitFindHtml toc root state config.toConfig

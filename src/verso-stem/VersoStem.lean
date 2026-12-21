@@ -11,6 +11,8 @@ public import VersoStem.Domains
 public import VersoStem.Diagrams
 public import VersoStem.Draft
 public import VersoStem.Image
+public import VersoStem.ImageRole
+public import VersoStem.PictureSize
 public import VersoStem.ExampleDefs
 public import VersoStem.Ext
 public import VersoStem.Extension
