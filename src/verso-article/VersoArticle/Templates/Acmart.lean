@@ -11,7 +11,7 @@ set_option doc.verso true
 
 public section
 
-open Lean (ToJson FromJson toJson fromJson?)
+open Lean (Name ToJson FromJson toJson fromJson?)
 open Verso.Doc (Part)
 open Verso.Stem
 open Verso.Output (TeX)
@@ -276,10 +276,13 @@ An edition that uses ACM's {lit}`acmart` class.
 
 The edition has the {lit}`anonymous` flag when the options make the article anonymous.
 -/
-def Edition.acmart (name := "acm") (label := "ACM version") (options : AcmartOptions := {}) :
-    Edition where
+def Edition.acmart
+    (name := "acm") (label := "ACM version") (options : AcmartOptions := {})
+    (captionPlacements : List (Name × CaptionPlacement) := [])
+    : Edition where
   name
   label
   properties := Properties.ofList [(`format, "TeX")] |>.setBool `anonymous options.anonymous
   template := ``Template.acmart
   options := toJson options
+  captionPlacements := captionPlacementsOfList captionPlacements

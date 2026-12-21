@@ -9,6 +9,7 @@ public import Lean.Elab.Term
 public meta import Lean.Elab.Term
 public import Lean.Data.Json
 public import Verso.Instances
+public import VersoStem.Traverse
 public meta import VersoArticle.Templates.Ext
 meta import Verso.Instances.Deriving
 
@@ -18,6 +19,7 @@ public section
 
 open Lean (Name Json ToJson FromJson)
 open scoped Verso.Instances
+open Verso.Stem (CaptionPlacement)
 
 namespace Verso.Genre.Article
 
@@ -39,6 +41,11 @@ wins.
 -/
 def Properties.ofList (strings : List (Name × String)) : Properties :=
   { strings := ({} : Lean.NameMap String).insertMany strings }
+
+/-- Caption placements given as a list, in which a later entry for the same counter wins. -/
+def captionPlacementsOfList (placements : List (Name × CaptionPlacement))
+    : Lean.NameMap CaptionPlacement :=
+  ({} : Lean.NameMap CaptionPlacement).insertMany placements
 
 /-- Sets a flag to a value, which is true by default. -/
 def Properties.setBool (properties : Properties) (name : Name) (value : Bool := true) : Properties :=
@@ -111,6 +118,18 @@ structure Edition where
   properties : Properties := {}
   /-- Where the edition's PDF will be published, for editions that produce one. -/
   pdfLocation : Option String := none
+  /--
+  Where the captions of each counter's numbered blocks go in this edition.
+
+  A counter's caption placement is the first of these that gives one:
+  1. This map
+  2. The {lit}`captionPlacements` field of the edition's template
+  3. The {lit}`caption` field of the counter's kind
+
+  The edition constructors take the placements as a list, which {name}`captionPlacementsOfList`
+  converts.
+  -/
+  captionPlacements : Lean.NameMap CaptionPlacement := {}
 deriving BEq, Hashable, Repr, ToJson, FromJson
 
 /--

@@ -240,7 +240,12 @@ n✝ : ℕ
 ## Measurements
 
 The Lighthouse Keepers' Mutual Society kept a ledger of lamp oil, by the number of seagulls that sat
-on each lighthouse's railing at dusk:
+on each lighthouse's railing at dusk. {tableRef "ledger"}[] shows its last full year.
+
+::::numberedTable (tag := "ledger")
+:::caption
+Lamp oil and seagulls in the ledger's last full year.
+:::
 
 :::table +header (align := center)
 *
@@ -260,6 +265,7 @@ on each lighthouse's railing at dusk:
   * 140
   * 0.5
 :::
+::::
 
 The ledger's cover shows the Society's crest:
 
@@ -269,8 +275,10 @@ A smaller copy of the crest marks the ledger's spine:
 {image "crest.svg" (width := "0.2textwidth") (maxHeight := "2cm")}[The crest, small]
 
 The Society's three seals, from its founding, its charter and its dissolution, appear side by side
-on the ledger's last page:
+on the ledger's last page, as {figureRef "seals"}[] shows. The {figureRef "seals"}[missing seal] is
+described in words.
 
+:::::figure (tag := "seals")
 ::::row (align := middle) (minScale := "0.8")
 {image "crest.svg" (width := "5cm")}[The founding seal]
 
@@ -280,6 +288,11 @@ on the ledger's last page:
 The dissolution seal is lost. The ledger describes it as a crest with its lighthouse dark.
 :::
 ::::
+
+:::caption
+The Society's seals, from its founding, its charter and its dissolution.
+:::
+:::::
 
 Its two stamps, for counting gulls and for counting gallons, share the ledger's margin:
 

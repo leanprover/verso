@@ -44,13 +44,21 @@ structure Config where
 
 /--
 Traverses a particular edition of an article until traversal reaches a fixed point, returning the
-traversed article and the final traversal state.
+traversed article and the final traversal state. Each counter's numbered blocks put their captions
+where {name}`captionPlacements` says, or where their kind does.
 -/
-def traverse (doc : Part Article) (config : Config) : BuildM (Part Article × TraverseState) := do
-  let ctx : TraverseContext := { draft := config.draft, permalinkHref := (·.anchor) }
+def traverse
+    (doc : Part Article) (config : Config) (captionPlacements : Lean.NameMap CaptionPlacement := {})
+    : BuildM (Part Article × TraverseState) := do
+  let ctx : TraverseContext := {
+    draft := config.draft
+    permalinkHref := (·.anchor)
+    captionPlacements
+  }
   let mut doc := if config.draft then doc else removeDraftParts doc
   let impls ← read
-  let mut state : TraverseState := TraverseState.initialize {} |>.addSectionSearch "Sections of the article"
+  let mut state : TraverseState :=
+    TraverseState.initialize {} |>.addSectionSearch "Sections of the article"
   for ⟨_, descr⟩ in impls.blockDescrs do
     state := descr.init state
   for ⟨_, descr⟩ in impls.inlineDescrs do
@@ -135,9 +143,14 @@ where
         | reportError s!"The edition `{edition.name}` uses the template `{edition.template}`, \
             which isn't registered."
       try
-        let product ← inEdition edition do
-          let (view, state) ← traverse (footnotesToMarginNotes (forEdition edition doc)) cfg
-          template.build edition view state (cfg.destination / edition.name)
+        let product ←
+          inEdition edition do
+            -- The edition's choices override the template's.
+            let placements :=
+              edition.captionPlacements.foldl (init := template.captionPlacements) (·.insert)
+            let (view, state) ←
+              traverse (footnotesToMarginNotes (forEdition edition doc)) cfg placements
+            template.build edition view state (cfg.destination / edition.name)
         IO.println s!"Built the edition `{edition.name}`: {product}"
       catch e =>
         reportError s!"Building the edition `{edition.name}` failed: {e}"

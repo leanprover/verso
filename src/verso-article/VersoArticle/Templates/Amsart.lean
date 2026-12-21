@@ -11,7 +11,7 @@ set_option doc.verso true
 
 public section
 
-open Lean (ToJson FromJson toJson fromJson?)
+open Lean (Name ToJson FromJson toJson fromJson?)
 open Verso.Doc (Part)
 open Verso.Stem
 open Verso.Output (TeX)
@@ -167,10 +167,13 @@ def Template.amsart : Template where
     writeTeX outDir options.engine (document fonts.preamble) tex.extraFiles fonts.files tex.images
 
 /-- An edition that uses the AMS {lit}`amsart` class. -/
-def Edition.amsart (name := "amsart") (label := "AMS version") (options : AmsartOptions := {}) :
-    Edition where
+def Edition.amsart
+    (name := "amsart") (label := "AMS version") (options : AmsartOptions := {})
+    (captionPlacements : List (Name × CaptionPlacement) := [])
+    : Edition where
   name
   label
   template := ``Template.amsart
   properties := .ofList [(`format, "TeX")]
   options := toJson options
+  captionPlacements := captionPlacementsOfList captionPlacements
