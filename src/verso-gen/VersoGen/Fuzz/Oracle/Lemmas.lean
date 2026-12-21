@@ -38,14 +38,77 @@ public theorem le_commandStart {blocks : Array BlockOutline} {editPos : String.P
   cases m <;> grind [Array.max?_eq_some_iff, Array.max?_eq_none_iff, Array.filter_eq_empty_iff]
 
 /--
-The reuse oracle finds no violation exactly when no top-level block that was elaborated again has
-the range of a block of {name}`requiredReusedBlocks`.
+There are no violations by top-level blocks exactly when no top-level block that was elaborated
+again has the range of a block of {name}`requiredReusedBlocks`.
 -/
-theorem reuseViolation?_eq_none_iff {text : String} {before : Array BlockOutline}
-    {editPos : String.Pos.Raw} {oneEdit : Bool} {prev diags : Array Server.TextDiagnostic} :
-    reuseViolation? text before editPos oneEdit prev diags = none ↔
+theorem blockViolations_eq_empty_iff {before : Array BlockOutline} {editPos : String.Pos.Raw}
+    {oneEdit : Bool} {prev diags : Array Server.TextDiagnostic} :
+    blockViolations before editPos oneEdit prev diags = #[] ↔
       ∀ b ∈ Server.blocksElaboratedAgain prev diags,
         ∀ r ∈ requiredReusedBlocks before editPos oneEdit,
           ¬(r.startPos = b.startPos ∧ r.stopPos = b.stopPos) := by
-  simp only [reuseViolation?, Array.isEmpty_iff, Array.filter_eq_empty_iff]
-  grind [Array.any_eq_true']
+  grind [blockViolations, Array.filter_eq_empty_iff, Array.any_eq_true']
+
+/--
+There are no violations by children exactly when a trace record unchanged from {name}`prev` reports
+each required child with its range and kind. When children are required as
+{name}`childViolations` describes, the required children are those of
+{name}`requiredReusedChildren` that aren't among {name}`childrenAtParseError`, and otherwise those
+of {name}`requiredAcrossStates`.
+-/
+theorem childViolations_eq_empty_iff {before : Array BlockOutline} {editPos : String.Pos.Raw}
+    {oneEdit waited lspEdit : Bool} {prev diags : Array Server.TextDiagnostic}
+    {states : Array (Array Lean.Syntax)} :
+    childViolations before editPos oneEdit waited lspEdit prev diags states = #[] ↔
+      ∀ r ∈ (if oneEdit || waited || lspEdit && (blockRecordAt? prev editPos).isSome &&
+            (newBlockRecord? prev diags editPos).isSome then
+          requiredReusedChildren before (Server.blocksElaboratedAgain prev diags) editPos
+            (excluded := fun r => (childrenAtParseError prev diags editPos).any (sameChild r))
+        else requiredAcrossStates before prev diags editPos states),
+        ∃ c ∈ Server.childrenReused prev diags,
+          r.startPos = c.startPos ∧ r.stopPos = c.stopPos ∧ r.kind = c.kind := by
+  grind [childViolations, sameChild, Array.filter_eq_empty_iff, Array.any_eq_true']
+
+/--
+The reuse oracle finds no violation exactly when no top-level block that was elaborated again has
+the range of a block of {name}`requiredReusedBlocks`, and there are no violations by children as
+{name}`childViolations_eq_empty_iff` states them.
+-/
+theorem reuseViolation?_eq_none_iff {text : String} {before : Array BlockOutline}
+    {editPos : String.Pos.Raw} {oneEdit lspEdit waited : Bool}
+    {prev diags : Array Server.TextDiagnostic} {states : Array (Array Lean.Syntax)} :
+    reuseViolation? text before editPos oneEdit prev diags lspEdit waited states = none ↔
+      (∀ b ∈ Server.blocksElaboratedAgain prev diags,
+        ∀ r ∈ requiredReusedBlocks before editPos oneEdit,
+          ¬(r.startPos = b.startPos ∧ r.stopPos = b.stopPos)) ∧
+      ∀ r ∈ (if oneEdit || waited || lspEdit && (blockRecordAt? prev editPos).isSome &&
+            (newBlockRecord? prev diags editPos).isSome then
+          requiredReusedChildren before (Server.blocksElaboratedAgain prev diags) editPos
+            (excluded := fun r => (childrenAtParseError prev diags editPos).any (sameChild r))
+        else requiredAcrossStates before prev diags editPos states),
+        ∃ c ∈ Server.childrenReused prev diags,
+          r.startPos = c.startPos ∧ r.stopPos = c.stopPos ∧ r.kind = c.kind := by
+  rw [← blockViolations_eq_empty_iff, ← childViolations_eq_empty_iff]
+  grind [reuseViolation?, Array.isEmpty_iff]
+
+/--
+Every child that the reuse oracle requires after an edit sequence that the fuzzer didn't wait
+between has a trace record with its range and kind before the sequence.
+-/
+theorem recorded_of_mem_requiredAcrossStates {before : Array BlockOutline}
+    {prev diags : Array Server.TextDiagnostic} {editPos : String.Pos.Raw}
+    {states : Array (Array Lean.Syntax)} {r : BlockOutline}
+    (h : r ∈ requiredAcrossStates before prev diags editPos states) :
+    ∃ d ∈ prev, Server.isBlocksTrace d ∧
+      ∃ c ∈ Verso.Doc.Concrete.ReuseMeasure.parseBlockChildTrace d.text,
+      r.startPos = c.startPos ∧ r.stopPos = c.stopPos ∧ r.kind = c.kind := by
+  grind [requiredAcrossStates, sameChild, Array.any_eq_true']
+
+/-- Without the states of an edit sequence, the reuse oracle requires no child across them. -/
+theorem requiredAcrossStates_no_states {before : Array BlockOutline}
+    {prev diags : Array Server.TextDiagnostic} {editPos : String.Pos.Raw} :
+    requiredAcrossStates before prev diags editPos #[] = #[] := by
+  have takeNone (xs : Array BlockOutline) : xs.takeWhile (fun _ => false) = #[] := by
+    rw [← Array.toList_inj, Array.toList_takeWhile]
+    cases xs.toList <;> simp [List.takeWhile]
+  simp [requiredAcrossStates, keptPath, requiredReusedChildren, takeNone]

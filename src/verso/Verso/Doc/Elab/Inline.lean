@@ -67,15 +67,6 @@ public partial def elabInline (inline : VersoInline) : DocElabM (TSyntax `term) 
       let some view := InlineView.of ⟨stx⟩
         | throwUnexpected stx
       let exp ← inlineExpandersFor kind
-      for e in exp do
-        try
-          let termStx ← withFreshMacroScope <| e view
-          return termStx
-        catch
-          | ex@(.internal id) =>
-            if id == unsupportedSyntaxExceptionId then pure ()
-            else throw ex
-          | ex => throw ex
-      throwUnexpected stx
+      tryCandidates exp (fun e => withFreshMacroScope <| e view) (throwUnexpected stx)
   | other =>
     throwUnexpected other

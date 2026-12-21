@@ -5,17 +5,25 @@ Author: David Thrane Christiansen
 -/
 module
 public import Lean.Elab.Command
+public import Verso.Doc.Elab.Monad
 
 set_option doc.verso true
 
 /-!
-Incremental elaboration of a command whose work is a sequence of children, such as a top-level block
-and then the child that finishes the document. That child closes the document's parts, checks its
-links and footnotes, and defines the document's constant. The command resolves its snapshot
-bundle with a snapshot that lists a snapshot task for each child, so that the language server
-reports each child as soon as it is done. The task that the parent snapshot lists for a child is
-the result of a promise for the child's snapshot. In a later elaboration of the command, the
-children before the first changed child are reused, as {lit}`runChildren` describes.
+Incremental elaboration of a sequence of children, each of which the language server reports
+through a snapshot of its own. The children of a command are, for example, a top-level block and the
+child that closes the document's parts and defines its constant. The children of a
+block are, for example, the items of a list. A child is reused, with the state after it restored
+from its old snapshot, only when its syntax, the line of its start and the start's columns in
+characters and in UTF-16 code units are unchanged since the previous elaboration and every child
+before it was reused. The first child that isn't reused receives the old snapshot tree of its own
+children, so that reuse continues among them.
+
+A version waits for the old snapshots that it may reuse until they are finished or one of its
+children is cancelled, and cancels the old snapshots that it rules out as soon as it rules them out.
+A version that stops waiting passes the old children on to the next version. A child that is
+interrupted before it elaborates its own children leaves the old snapshot tree that it received to
+the next version.
 -/
 
 namespace Verso.Doc.Elab.Incremental
@@ -23,11 +31,20 @@ namespace Verso.Doc.Elab.Incremental
 open Lean Elab Command Language
 
 /--
-The snapshot of one child of a command, with the command state and info trees from which a later
-elaboration of the command reuses the child.
+The command state after a child, and the number of heartbeats used by the child's elaboration.
 
-When the snapshot is turned into a snapshot tree, the info trees of the snapshot tasks that the child
-logged get the trailing whitespace {name}`CommandChildSnapshot.trailing`.
+The state's messages, info trees, traces and snapshot tasks are empty.
+-/
+public structure SavedCommandState extends Command.State where
+  /-- The number of heartbeats used by the child's elaboration. -/
+  passedHeartbeats : Nat
+
+/--
+The snapshot of one child of a command, which {lit}`runChildren` reuses only for a new child with
+the same syntax without trailing whitespace.
+
+When the snapshot becomes a snapshot tree, {name}`CommandChildSnapshot.trailing` is added to the
+info trees of the snapshot tasks that the child logged.
 -/
 public structure CommandChildSnapshot extends Snapshot where
   /-- The child's syntax without trailing whitespace. -/
@@ -38,17 +55,12 @@ public structure CommandChildSnapshot extends Snapshot where
   -/
   trailing : Substring.Raw := "".toRawSubstring
   /--
-  The line and column of the child's start in the version of the document that it was elaborated in,
-  or {name}`none` when its syntax has no position.
-  -/
-  startPos? : Option Position := none
-  /--
-  The child's info tree with the trailing whitespace {name}`CommandChildSnapshot.trailing`, and with
-  its holes filled by the info trees of the child's asynchronous elaboration tasks, when
-  {name}`CommandChildSnapshot.reportsInfo` is true.
+  The child's info tree with the trailing whitespace {name}`CommandChildSnapshot.trailing` added,
+  and then with its holes filled in, when {name}`CommandChildSnapshot.reportsInfo` is true. It lacks
+  the trees that snapshots under the child report.
 
-  The trees in the filled holes don't have the trailing whitespace. The task finishes when the
-  child's asynchronous elaboration tasks do.
+  The trees in the filled holes are the info trees of the child's asynchronous elaboration tasks,
+  and they don't have the trailing whitespace. The task finishes when those tasks do.
   -/
   info : SnapshotTask SnapshotLeaf
   /--
@@ -66,10 +78,10 @@ public structure CommandChildSnapshot extends Snapshot where
   -/
   lazyAssignment : PersistentHashMap MVarId (Task InfoTree)
   /--
-  The command state after the child, without its messages, info trees, traces and snapshot tasks. It
-  is {name}`none` when the child was interrupted.
+  The command state after the child. It is {name}`none` when the child was interrupted or cancelled,
+  and then the child isn't reused.
   -/
-  state? : Option Command.State
+  state? : Option SavedCommandState
   /-- The snapshot tasks that the child logged. -/
   moreSnaps : Array (SnapshotTask SnapshotTree)
 
@@ -84,14 +96,66 @@ public instance : ToSnapshotTree CommandChildSnapshot where
     withReader (·.compose { addTrailing := s.trailing }) do
       return ⟨← s.toSnapshot.transform, #[info] ++ (← s.moreSnaps.mapM (·.transform))⟩
 
+/--
+The place where a child starts: its line, its column in characters, and its column in UTF-16 code
+units, which is the column of the language server's positions.
+-/
+public structure ChildPlace where
+  /-- The line, counted from 1. -/
+  line : Nat
+  /-- The column in characters, counted from 0. -/
+  column : Nat
+  /-- The column in UTF-16 code units, counted from 0. -/
+  utf16Column : Nat
+deriving BEq, Inhabited
+
+/-- The place of the byte position {name}`pos` in the document whose file map is {name}`fileMap`. -/
+def ChildPlace.of (fileMap : FileMap) (pos : String.Pos.Raw) : ChildPlace :=
+  let { line, column } := fileMap.toPosition pos
+  { line, column, utf16Column := (fileMap.utf8PosToLspPos pos).character }
+
+instance : ToString ChildPlace where
+  toString p := s!"line {p.line}, column {p.column} (UTF-16 column {p.utf16Column})"
+
+/--
+The snapshot tasks of one child in its parent's snapshot: the task of the child's snapshot and, if
+there is one, the snapshot tree of its own children.
+-/
+public structure ChildTasks (α : Type) where
+  /-- The child's syntax without trailing whitespace, which is also that of its snapshot tasks. -/
+  stx : Syntax
+  /--
+  The place of the child's start in the version of the document in which it was elaborated, or
+  {name}`none` when its syntax has no position.
+  -/
+  startPos? : Option ChildPlace := none
+  /-- The snapshot task of the child's snapshot. -/
+  task : SnapshotTask α
+  /--
+  The snapshot task of the tree of the child's own children, or {name}`none` when the child runs
+  without a bundle for them.
+  -/
+  inner : Option (SnapshotTask DynamicSnapshot) := none
+deriving Inhabited
+
+/--
+The snapshot trees of the tasks of {name}`children`, in order. A child's snapshot tree of its own
+children comes before its snapshot.
+-/
+public def ChildTasks.trees [ToSnapshotTree α] (children : Array (ChildTasks α)) :
+    ToSnapshotTreeM (Array (SnapshotTask SnapshotTree)) :=
+  children.foldlM (init := #[]) fun trees c => do
+    let inner ← c.inner.mapM (·.transform)
+    return trees ++ inner.toArray |>.push (← c.task.transform)
+
 /-- The snapshot of a command whose children are elaborated by {lit}`runChildren`. -/
 public structure CommandChildrenSnapshot extends Snapshot where
-  /-- The snapshots of the children, in order. -/
-  children : Array (SnapshotTask CommandChildSnapshot)
+  /-- The snapshot tasks of the children, in order. -/
+  children : Array (ChildTasks CommandChildSnapshot)
 deriving TypeName
 
 public instance : ToSnapshotTree CommandChildrenSnapshot where
-  toSnapshotTreeM s := return ⟨← s.toSnapshot.transform, ← s.children.mapM (·.transform)⟩
+  toSnapshotTreeM s := return ⟨← s.toSnapshot.transform, ← ChildTasks.trees s.children⟩
 
 /--
 The value of the custom info node that groups a child's info trees, in the child's snapshot and in
@@ -100,7 +164,46 @@ the command's info tree.
 structure ChildInfoGroup where
 deriving TypeName
 
-/-- A child of a command whose children are elaborated by {lit}`runChildren`. -/
+/--
+The value of the custom info node that groups info trees that a snapshot of their own reports, such
+as the info trees of a child of a block.
+-/
+structure SnapshotInfoGroup where
+deriving TypeName
+
+/-- The trees {name}`trees` in a group that the snapshots of the enclosing children leave out. -/
+def snapshotInfoGroup (trees : PersistentArray InfoTree) : InfoTree :=
+  .node (.ofCustomInfo { stx := .missing, value := Dynamic.mk SnapshotInfoGroup.mk }) trees
+
+/-- The trees {name}`ts` without the groups of {name}`snapshotInfoGroup`. -/
+partial def withoutSnapshotInfo (ts : PersistentArray InfoTree) : PersistentArray InfoTree :=
+  ts.foldl (init := {}) fun acc t => (go t).elim acc acc.push
+where
+  /-- The tree without the groups, or {name}`none` when the tree is a group. -/
+  go : InfoTree → Option InfoTree
+    | .context i t => (go t).map (.context i)
+    | .node i children =>
+      match i with
+      | .ofCustomInfo { value, .. } =>
+        if (value.get? SnapshotInfoGroup).isSome then none
+        else some (.node i (withoutSnapshotInfo children))
+      | _ => some (.node i (withoutSnapshotInfo children))
+    | .hole id => some (.hole id)
+
+/--
+The length of the longest prefix of {name}`new` in which {name}`agree` is true for each new child
+and the old child at its position.
+-/
+public def agreeingPrefix (agree : α → β → Bool) (old : Array α) (new : Array β) : Nat :=
+  go 0
+where
+  go (i : Nat) : Nat :=
+    if h : i < old.size ∧ i < new.size then
+      if agree old[i] new[i] then go (i + 1) else i
+    else i
+  termination_by old.size - i
+
+/-- A child of a command, elaborated by {lit}`runChildren`. -/
 public structure CommandChild where
   /-- The child's syntax, with its trailing whitespace. -/
   stx : Syntax
@@ -111,11 +214,33 @@ public structure CommandChild where
   reusable : Bool := true
   /-- The description of the child's snapshot in {option}`trace.Elab.snapshotTree`. -/
   desc : String
-  /-- Elaborates the child, given its syntax without trailing whitespace. -/
-  act : Syntax → CommandElabM Unit
+  /--
+  Elaborates the child, given its syntax without trailing whitespace and the snapshot bundle for the
+  child's own children.
+
+  The bundle is {name}`none` when {name}`CommandChild.nonIncremental` is true or when the children
+  run without snapshots, as on the command line. When the child is the first that isn't reused, the
+  bundle's old snapshot is the old child's snapshot tree of its own children, with the old child's
+  syntax.
+  -/
+  act : Syntax → Option (SnapshotBundle DynamicSnapshot) → CommandElabM Unit
+  /--
+  Whether the child runs without a snapshot bundle for its own children and without a snapshot task
+  for them.
+  -/
+  nonIncremental : CommandElabM Bool := pure false
+  /--
+  The range that the editor marks as in progress for the child, or {name}`none` for the range of the
+  child's syntax.
+
+  The editor marks a child until its own children start, and then marks its unfinished children. A
+  child without children of its own is marked until it finishes.
+  -/
+  progressRange? : Option Syntax.Range := none
   /--
   Whether the child's snapshot reports the child's info tree as soon as the child finishes. When it
-  is false, the child's info tree reaches the language server only as part of the command's.
+  is false, the child's info tree reaches the language server only as part of the info tree of the
+  command, or of the child that runs this child.
   -/
   reportsInfo : Bool := true
 
@@ -140,15 +265,15 @@ interrupt that stopped it, if any. Other exceptions are logged. What the child p
 output, and to standard error with {option}`stderrAsMessages`, becomes one message at the start of
 {name}`key`, and its traces become messages too.
 -/
-def runChildAct (c : CommandChild) (key : Syntax) (cancelTk : IO.CancelToken) :
-    CommandElabM (Option Exception) := do
+def runChildAct (c : CommandChild) (key : Syntax) (cancelTk : IO.CancelToken)
+    (bundle? : Option (SnapshotBundle DynamicSnapshot)) : CommandElabM (Option Exception) := do
   -- A Lean command nested in the child can't use the command's bundle.
   withReader (fun ctx => { ctx with
       snap? := none, ref := key, cancelTk? := some cancelTk
       suppressElabErrors := ctx.suppressElabErrors && key.hasMissing }) do
     let (output, result?) ←
       IO.FS.withIsolatedStreams (isolateStderr := Core.stderrAsMessages.get (← getOptions)) do
-        catchAll (c.act key)
+        catchAll (c.act key bundle?)
     let interrupt? ← match result? with
       | none => pure none
       | some ex =>
@@ -184,6 +309,208 @@ def childInfoTree (trees : PersistentArray InfoTree) : CommandElabM InfoTree := 
     .node (.ofCustomInfo { stx := .missing, value := Dynamic.mk ChildInfoGroup.mk }) trees
 
 /--
+The promises for the snapshot tasks of one child, created before the children run, and the tasks'
+cancellation token.
+
+Each child has a cancellation token of its own, so that cancelling an old child that isn't reused
+leaves the tasks of a reused child before it running. The language server cancels the parent through
+its snapshot tree, which reaches every child's token once the parent snapshot is resolved.
+-/
+structure ChildPromises (α : Type) where
+  /-- The child's syntax without trailing whitespace. -/
+  stx : Syntax
+  /-- The place of the child's start, or {name}`none` when its syntax has no position. -/
+  startPos? : Option ChildPlace
+  /-- The promise for the child's snapshot. -/
+  snapshot : IO.Promise α
+  /-- The promise for the snapshot tree of the child's own children, if the child has one. -/
+  inner? : Option (IO.Promise DynamicSnapshot)
+  /-- The cancellation token of the child's snapshot tasks. -/
+  cancelTk : IO.CancelToken
+  /-- The range that the language server shows as in progress for the child, if there is one. -/
+  progressRange? : Option Syntax.Range
+
+/--
+New promises for a child whose syntax without trailing whitespace is {name}`stx`, in the document
+whose file map is {name}`fileMap`. They include a promise for the snapshot tree of the child's own
+children unless {name}`nonIncremental` is true.
+
+The language server shows {name}`progressRange?` as the child's range in progress, or the range of
+{name}`stx` when {name}`progressRange?` is {name}`none`.
+-/
+def ChildPromises.new [Nonempty α] (stx : Syntax) (fileMap : FileMap) (nonIncremental : Bool)
+    (progressRange? : Option Syntax.Range := none) : BaseIO (ChildPromises α) := do
+  let inner? ← if nonIncremental then pure none else some <$> IO.Promise.new
+  return {
+    stx, startPos? := stx.getPos?.map (ChildPlace.of fileMap), snapshot := ← IO.Promise.new
+    progressRange? := progressRange? <|> stx.getRange? (canonicalOnly := true)
+    cancelTk := ← IO.CancelToken.new, inner? }
+
+/--
+Whether the old start {name}`old` and the new start {name}`new` of {name}`stx` are the same place.
+With {option}`trace.Elab.reuse`, a difference is printed.
+-/
+def startsAtSamePlace (opts : Options) (old : Option ChildPlace) (stx : Syntax)
+    (new : Option ChildPlace) : Bool :=
+  if old == new then true
+  else if opts.getBool `trace.Elab.reuse then
+    let describe (p? : Option ChildPlace) := p?.elim "no position" toString
+    dbg_trace s!"reuse stopped: the child moved from {describe old} to {describe new} at {stx}"; false
+  else false
+
+/--
+Whether the old child {name}`old` has the syntax of the new child {name}`new`, positions included,
+and starts at the same place. With {option}`trace.Elab.reuse`, a difference is printed.
+-/
+def ChildTasks.agrees (opts : Options) (old : ChildTasks α) (new : ChildPromises β) : Bool :=
+  old.stx.eqWithInfoAndTraceReuse opts new.stx && startsAtSamePlace opts old.startPos? new.stx
+    new.startPos?
+
+/-- The snapshot tasks by which the parent's snapshot lists the child of {name}`p`. -/
+def ChildPromises.tasks [Inhabited α] (p : ChildPromises α) : ChildTasks α where
+  stx := p.stx
+  startPos? := p.startPos?
+  task := {
+    stx? := some p.stx, task := p.snapshot.resultD default, cancelTk? := p.cancelTk
+    -- A child with a tree of its own children leaves its range to that tree, as tactic blocks do.
+    reportingRange := match p.inner? with
+      | some _ => .skip
+      | none => .ofOptionInheriting p.progressRange? }
+  inner := p.inner?.map fun inner => {
+    stx? := some p.stx, reportingRange := .ofOptionInheriting p.progressRange?
+    task := inner.resultD default, cancelTk? := p.cancelTk }
+
+/-- An old snapshot tree, with the syntax of the child that elaborated it. -/
+abbrev OldTree := SyntaxGuarded (SnapshotTask DynamicSnapshot)
+
+/--
+The snapshot tree of the own children of the only child of {name}`old`, once {name}`old` is
+finished, when {name}`old` is a {name}`CommandChildrenSnapshot` with one child that has such a tree.
+That child's own snapshot is cancelled.
+
+A top-level block that error recovery gave as a null node with one piece of recovered syntax ran
+that piece as the only child of a {name}`CommandChildrenSnapshot`.
+-/
+def onlyChildTree? (old : OldTree) : BaseIO (Option OldTree) := do
+  let some parent := (← IO.wait old.val.task).toTyped? CommandChildrenSnapshot | return none
+  let #[child] := parent.children | return none
+  let some inner := child.inner | return none
+  child.task.cancelRec
+  return some { stx := child.stx, val := inner }
+
+/--
+The snapshot of a child's own children that the child left unelaborated because it was interrupted.
+It is the old tree that the child received, with the syntax of the child that elaborated that tree.
+-/
+public structure UnelaboratedChildren extends Snapshot where
+  /-- The syntax of the child that elaborated {name}`UnelaboratedChildren.tree`. -/
+  stx : Syntax
+  /-- The old tree of the child's own children. -/
+  tree : SnapshotTask DynamicSnapshot
+deriving TypeName
+
+public instance : ToSnapshotTree UnelaboratedChildren where
+  toSnapshotTreeM s := return ⟨← s.toSnapshot.transform, #[← s.tree.transform]⟩
+
+/--
+The old tree {name}`old`, once it is finished, or the tree that it stands for when it is an
+{name}`UnelaboratedChildren`. The result's syntax is that of the child that elaborated the tree.
+-/
+def elaboratedTree (old : OldTree) : BaseIO OldTree := do
+  match (← IO.wait old.val.task).toTyped? UnelaboratedChildren with
+  | some u => return { stx := u.stx, val := u.tree }
+  | none => return old
+
+/--
+The old tree of a child sequence's own children that a bundle's old snapshot {name}`old` stands for,
+once it is finished. It is {name}`elaboratedTree`, or the tree of {name}`onlyChildTree?` in it.
+-/
+def oldChildrenTree (old : OldTree) : BaseIO OldTree := do
+  let old ← elaboratedTree old
+  return (← onlyChildTree? old).getD old
+
+/--
+Resolves the promise {name}`inner` of a child's tree of its own children with an
+{name}`UnelaboratedChildren` of the old tree {name}`t` once that tree is finished, so that the next
+version can reuse the old tree's children. The function returns without waiting for the old tree.
+-/
+def passOnTree (inner : IO.Promise DynamicSnapshot) (t : OldTree) : BaseIO Unit :=
+  discard <| BaseIO.mapTask (sync := true) (t := t.val.task) fun _ => do
+    let t ← elaboratedTree t
+    inner.resolve (.ofTyped ({ diagnostics := .empty, stx := t.stx, tree := t.val } :
+      UnelaboratedChildren))
+
+/--
+Resolves the promise of a child's tree of its own children when the child's elaboration didn't
+resolve it.
+
+An {name}`interrupted` child passes on the old tree {name}`received?` with {name}`passOnTree`.
+Otherwise the promise gets an empty tree, and the old tree is cancelled, since the child didn't use
+it.
+-/
+def finishBundle (promises : ChildPromises α) (received? : Option OldTree) (interrupted : Bool) :
+    BaseIO Unit := do
+  let some inner := promises.inner? | return
+  if ← inner.isResolved then return
+  match received?, interrupted with
+  | some t, true => passOnTree inner t
+  | _, _ =>
+    inner.resolve default
+    if let some t := received? then t.val.cancelRec
+
+/--
+Arranges that the bundle of the child of {name}`promises` is finished with {name}`finishBundle` as an
+interrupted child's once the child's cancellation token is set, and returns the action that finishes
+it when the child ends.
+
+The bundle is finished only once, by whichever of the two comes first. A child that is cancelled
+before it resolves its own bundle thus passes on {name}`received?` without waiting for its
+elaboration to end, also when the elaboration doesn't observe the cancellation.
+-/
+def finishBundleOnCancel (promises : ChildPromises α) (received? : Option OldTree) :
+    BaseIO (Bool → BaseIO Unit) := do
+  if promises.inner?.isNone then return fun _ => pure ()
+  let pending ← IO.mkRef (some received?)
+  promises.cancelTk.onSet do
+    if let some r ← pending.swap none then finishBundle promises r true
+  return fun interrupted => do
+    if let some r ← pending.swap none then finishBundle promises r interrupted
+
+/--
+The old snapshot of the bundle {name}`snap`, whose promise is resolved, or {name}`none` when the
+promise is the old tree passed on to the next version, as {name}`finishBundleOnCancel` describes.
+-/
+def oldUnlessPassedOn (snap : SnapshotBundle DynamicSnapshot) : BaseIO (Option OldTree) := do
+  let passedOn := (← IO.wait snap.new.result?).any fun v =>
+    (v.toTyped? UnelaboratedChildren).isSome
+  return if passedOn then none else snap.old?
+
+/--
+Whether a child that ended with the exception {name}`ex?`, if any, was interrupted. It was when the
+exception is an interrupt or when the child's cancellation token {name}`cancelTk` is set.
+-/
+def wasInterrupted (ex? : Option Exception) (cancelTk : IO.CancelToken) : BaseIO Bool := do
+  return ex?.any (·.isInterrupt) || (← cancelTk.isSet)
+
+/--
+The bundle for the own children of the child of {name}`p`, whose old snapshot is
+{name}`received?`.
+-/
+def ChildPromises.bundle? (p : ChildPromises α) (received? : Option OldTree) :
+    Option (SnapshotBundle DynamicSnapshot) :=
+  p.inner?.map ({ old? := received?, new := · })
+
+/--
+Resolves the promise of a reused child's tree of its own children with the old tree
+{name}`received?`, once that tree is finished, or with an empty tree when there isn't one.
+-/
+def resolveReused (promises : ChildPromises α) (received? : Option OldTree) : BaseIO Unit := do
+  let some inner := promises.inner? | return
+  match received? with
+  | some t => inner.resolve (← IO.wait (← elaboratedTree t).val.task)
+  | none => inner.resolve default
+
+/--
 The task of {name}`CommandChildSnapshot.info` for the child {name}`key` with the info tree
 {name}`tree`, the trailing whitespace {name}`trailing` and the holes {name}`lazyAssignment`. Its
 leaf has the tree only when {name}`reportsInfo` is true.
@@ -192,7 +519,7 @@ def childInfoTask (key : Syntax) (tree : InfoTree) (trailing : Substring.Raw)
     (lazyAssignment : PersistentHashMap MVarId (Task InfoTree)) (reportsInfo : Bool) :
     SnapshotTask SnapshotLeaf :=
   let task : Task SnapshotLeaf := if !reportsInfo then .pure { diagnostics := .empty } else
-    let reported := tree.addTrailing trailing
+    let reported := ((withoutSnapshotInfo.go tree).getD tree).addTrailing trailing
     -- Most children don't have asynchronous elaboration tasks, so their tree is used as it is.
     let info := if lazyAssignment.isEmpty then .pure reported
       else Task.mapList (tasks := lazyAssignment.toList.map (·.2)) fun _ =>
@@ -201,38 +528,42 @@ def childInfoTask (key : Syntax) (tree : InfoTree) (trailing : Substring.Raw)
   { stx? := key, reportingRange := .skip, task, cancelTk? := none }
 
 /--
-Elaborates the child {name}`c`, or restores it from its old snapshot {name}`reused?`, and resolves
-{name}`promise` with the child's snapshot.
+Elaborates the child {name}`c` or restores it from its old snapshot, resolves the child's promises,
+and then rethrows an interrupt in the child.
 
-The child's messages and logged snapshot tasks are moved to its snapshot. The command's info trees
-get the child's info tree with its current trailing whitespace, and the command's
-{name}`InfoState.lazyAssignment` gets the info trees of the child's asynchronous elaboration tasks.
-The child's snapshot reports that tree too when {name}`CommandChild.reportsInfo` is true.
+The child's messages and logged snapshot tasks are moved to its snapshot, and the command's info
+trees get the child's info tree with the current trailing whitespace and with its holes open. The
+child's snapshot reports that tree too when {name}`CommandChild.reportsInfo` is true, and then the
+snapshots of enclosing children leave it out. An elaborated child receives a bundle for its own
+children whose old snapshot is {name}`received?`. The bundle is finished as
+{name}`finishBundleOnCancel` describes. For a reused child, the promise of their tree is resolved
+with {name}`received?`.
 -/
-def runChild (c : CommandChild) (promise : IO.Promise CommandChildSnapshot)
-    (cancelTk : IO.CancelToken) (reused? : Option CommandChildSnapshot) : CommandElabM Unit := do
+def runChild (c : CommandChild) (promises : ChildPromises CommandChildSnapshot)
+    (reused? : Option (CommandChildSnapshot × SavedCommandState)) (received? : Option OldTree) :
+    CommandElabM Unit := do
   let reportsInfo := c.reportsInfo
-  let key := c.stx.unsetTrailing
+  let key := promises.stx
   let trailing := c.stx.getTrailing?.getD "".toRawSubstring
   let messages ← takeMessages
   let tasks ← takeSnapshotTasks
   let trees ← getResetInfoTrees
   let (tree, interrupt?) ← match reused? with
-    | some old =>
+    | some (old, saved) =>
       -- The saved state replaces the current one, except for the fields that the command
       -- accumulates across its children: messages, info trees, traces, snapshot tasks, the linters'
       -- state and the code quality entry tasks.
-      if let some saved := old.state? then
-        modify fun s => { saved with
-          messages := s.messages, infoState := s.infoState, traceState := s.traceState,
-          snapshotTasks := s.snapshotTasks, prevLinterStates := s.prevLinterStates,
-          codeQualityEntryTasks := s.codeQualityEntryTasks }
-      -- The info trees of the child's asynchronous elaboration tasks don't get the child's trailing
-      -- whitespace.
+      modify fun s => { saved.toState with
+        messages := s.messages, infoState := s.infoState, traceState := s.traceState,
+        snapshotTasks := s.snapshotTasks, prevLinterStates := s.prevLinterStates,
+        codeQualityEntryTasks := s.codeQualityEntryTasks }
+      -- As `Core.withRestoreOrSaveFull` does, the child's heartbeats are added.
+      IO.addHeartbeats saved.passedHeartbeats
       modifyInfoState fun s => { s with
         lazyAssignment := old.lazyAssignment.foldl (init := s.lazyAssignment) fun acc k v =>
           acc.insert k v }
-      promise.resolve <| if old.reportsInfo == reportsInfo then old else
+      resolveReused promises received?
+      promises.snapshot.resolve <| if old.reportsInfo == reportsInfo then old else
         { old with
           reportsInfo
           info := childInfoTask key old.tree old.trailing old.lazyAssignment reportsInfo }
@@ -240,119 +571,700 @@ def runChild (c : CommandChild) (promise : IO.Promise CommandChildSnapshot)
     | none =>
       -- The child runs with an empty map of asynchronous info trees, so that the map after it has
       -- exactly the child's entries. The command's entries are restored with the child's added.
+      -- The child's entries don't get the trailing whitespace.
       let commandLazy := (← getInfoState).lazyAssignment
       modifyInfoState fun s => { s with lazyAssignment := {} }
+      let startHeartbeats ← IO.getNumHeartbeats
+      let finish ← finishBundleOnCancel promises received?
       let (interrupt?, lazyAssignment) ←
         try
-          let interrupt? ← runChildAct c key cancelTk
+          let interrupt? ← runChildAct c key promises.cancelTk (promises.bundle? received?)
           pure (interrupt?, (← getInfoState).lazyAssignment)
         finally
           modifyInfoState fun s => { s with
             lazyAssignment := s.lazyAssignment.foldl (init := commandLazy) fun acc k v =>
               acc.insert k v }
-      let interrupted := interrupt?.isSome || (← cancelTk.isSet)
+      let passedHeartbeats := (← IO.getNumHeartbeats) - startHeartbeats
+      let interrupted ← wasInterrupted interrupt? promises.cancelTk
+      finish interrupted
       let childMessages ← takeMessages
       let childTasks ← takeSnapshotTasks
       let childTrees ← getResetInfoTrees
       let tree ← childInfoTree childTrees
       let s ← get
-      let state? := if interrupted then none else some { s with traceState := {}, infoState := {} }
-      promise.resolve {
+      let state? := if interrupted then none
+        else some { toState := { s with traceState := {}, infoState := {} }, passedHeartbeats }
+      promises.snapshot.resolve {
         desc := c.desc
         diagnostics := ← Snapshot.Diagnostics.ofMessageLog childMessages
-        stx := key, trailing, startPos? := key.getPos?.map (← getFileMap).toPosition, tree
-        lazyAssignment, state?, reportsInfo, moreSnaps := childTasks
+        stx := key, trailing, tree, lazyAssignment, state?, reportsInfo
+        moreSnaps := childTasks
         info := childInfoTask key tree trailing lazyAssignment reportsInfo
       }
       pure (tree.addTrailing trailing, interrupt?)
   modify fun s => { s with messages, snapshotTasks := tasks }
+  let tree := if reportsInfo then snapshotInfoGroup #[tree].toPArray' else tree
   modifyInfoState fun s => { s with trees := trees.push tree }
   -- The child's snapshot is resolved, so an interrupt can be rethrown.
   if let some ex := interrupt? then throw ex
 
 /--
-Waits for the snapshot task {name}`old` of an old child that may be reused, unless
-{name}`cancelTk`, the new child's cancellation token, is set first. In that case, no command will
-use the old child, so it is cancelled, and the result is {name}`none`.
+Resolves the promises of a child that didn't run with empty snapshots, and cancels the old child
+{name}`old?` at its position with its tree of its own children.
 -/
-def waitForOldChild (old : SnapshotTask CommandChildSnapshot) (cancelTk : IO.CancelToken) :
-    BaseIO (Option CommandChildSnapshot) := do
-  let cancelled ← IO.Promise.new (α := Unit)
-  cancelTk.onSet (cancelled.resolve ())
-  discard <| IO.waitAny
-    [old.task.map (sync := true) fun _ => (), cancelled.result?.map (sync := true) fun _ => ()]
-  if ← IO.hasFinished old.task then return some old.get
-  old.cancelRec
-  return none
+def resolveUnrun [Inhabited α] [ToSnapshotTree α] (promises : ChildPromises α)
+    (old? : Option (ChildTasks α)) : BaseIO Unit := do
+  if let some o := old? then
+    o.task.cancelRec
+    if let some t := o.inner then t.cancelRec
+  if let some inner := promises.inner? then inner.resolve default
+  promises.snapshot.resolve default
+
+/-- Cancels the old children {name}`old` from the position {name}`start` on, with their own trees. -/
+def cancelOldFrom [ToSnapshotTree α] (old : Array (ChildTasks α)) (start : Nat) : BaseIO Unit := do
+  for o in old.extract start do
+    o.task.cancelRec
+    if let some t := o.inner then t.cancelRec
 
 /--
-Runs {name}`children` in order and reports each through a snapshot of its own, in a
-{name}`CommandChildrenSnapshot` with which {name}`snap` is resolved at once.
+The old child {name}`o`'s snapshot tree of its own children, with its syntax, when the child of
+{name}`promises` has such a tree and starts at the old child's place.
+-/
+def oldTreeAtSamePlace? (opts : Options) (promises : ChildPromises α) (o : ChildTasks α) :
+    Option OldTree :=
+  if promises.inner?.isNone then none else o.inner.bind fun t =>
+    if o.startPos?.isNone || startsAtSamePlace opts o.startPos? promises.stx promises.startPos? then
+      some { stx := o.stx, val := t }
+    else none
 
-A child is reused from the old command's child at its position when every child before it was
-reused, {name}`CommandChild.reusable` is true, the old child wasn't interrupted, and both have the
-same syntax without trailing whitespace, source positions included, and start on the same line and
-column. An exception in a child is
-logged among its messages and the next child runs, while an interrupt stops the sequence and is
-rethrown once every child's snapshot task is finished.
+/--
+Passes on the old children to the next version, from position {name}`start` up to position
+{name}`agreeing`, and returns the position of the first child whose promises are still unresolved.
+
+Each child before position {name}`agreeing` gets its old child's snapshot once that is finished, and
+setting the child's cancellation token cancels the old child. The child's tree of its own children
+gets the old child's tree, as {name}`passOnTree` describes. The child at position {name}`agreeing`
+gets only the tree, when it starts at the old child's place, and an empty snapshot.
+-/
+def passOnOld [Inhabited α] [ToSnapshotTree α] (opts : Options)
+    (children : Array (γ × ChildPromises α)) (old : Array (ChildTasks α)) (start agreeing : Nat) :
+    BaseIO Nat := do
+  for i in start...agreeing do
+    let (some (_, promises), some o) := (children[i]?, old[i]?) | continue
+    discard <| BaseIO.mapTask (sync := true) (t := o.task.task) promises.snapshot.resolve
+    promises.cancelTk.onSet o.task.cancelRec
+    match promises.inner?, oldTreeAtSamePlace? opts promises o with
+    | some inner, some t => passOnTree inner t
+    | some inner, none => inner.resolve default
+    | none, _ => if let some t := o.inner then t.cancelRec
+  let (some (_, promises), some o) := (children[agreeing]?, old[agreeing]?) | return agreeing
+  let (some inner, some t) := (promises.inner?, oldTreeAtSamePlace? opts promises o)
+    | return agreeing
+  passOnTree inner t
+  promises.snapshot.resolve default
+  return agreeing + 1
+
+/--
+Runs {name}`children` in order with {name}`run` and returns the results, and on every exit path
+resolves the promises of the children that didn't run.
+
+A child is reused only when it is among the first {name}`agreeing` children, every child before it
+was reused, and {name}`reuse` returns a value for its old child in {name}`old`. The first child that
+isn't reused receives the old child's snapshot tree of its own children when it starts at the old
+child's place. Every other old snapshot that isn't reused is cancelled.
+
+The old snapshot of a child among the first {name}`agreeing` children is awaited until it is
+finished or the cancellation token of one of the children is set. A reused child then has its old
+snapshot, which the next version can reuse in turn. When a token is set first, the old children are
+passed on to the next version with {name}`passOnOld`, and the function throws the interrupt
+exception.
+
+No child after the first child that isn't reused gets old data, so the old children after that
+child are cancelled as soon as that child is known, before that child runs. The child at position
+{name}`agreeing` is never reused, so its old child and the old children after it are cancelled
+before the first child runs. That old child's tree of its own children is cancelled only when the
+child doesn't receive it.
+-/
+def runWithOldChildren [Monad m] [MonadLiftT BaseIO m] [MonadFinally m] [MonadOptions m]
+    [MonadError m] [Inhabited α] [ToSnapshotTree α]
+    (children : Array (γ × ChildPromises α)) (old : Array (ChildTasks α)) (agreeing : Nat)
+    (reuse : γ → α → m (Option ρ))
+    (run : γ → ChildPromises α → Option ρ → Option OldTree → m β) : m (Array β) := do
+  let opts ← getOptions
+  let started ← (IO.mkRef 0 : BaseIO _)
+  -- Resolved once the cancellation token of one of the children is set.
+  let cancelled : IO.Promise Unit ← (IO.Promise.new : BaseIO _)
+  if agreeing > 0 then
+    for (_, promises) in children do
+      (promises.cancelTk.onSet (cancelled.resolve ()) : BaseIO Unit)
+  try
+    (cancelOldFrom old (min (agreeing + 1) children.size) : BaseIO Unit)
+    if agreeing < children.size then
+      if let some o := old[agreeing]? then (o.task.cancelRec : BaseIO Unit)
+    let mut reusing := true
+    let mut results := #[]
+    for (c, promises) in children, i in 0...children.size do
+      let received := if reusing then old[i]?.bind (oldTreeAtSamePlace? opts promises) else none
+      if received.isNone then
+        if let some t := old[i]?.bind (·.inner) then (t.cancelRec : BaseIO Unit)
+      let mut reused? := none
+      if let some o := old[i]? then
+        if reusing && i < agreeing then
+          let some snap ← (waitUnlessResolved cancelled o.task.task : BaseIO _)
+            | (started.set (← passOnOld opts children old i agreeing) : BaseIO Unit)
+              throwInterruptException
+          reused? ← reuse c snap
+        if reused?.isNone then o.task.cancelRec
+      if reusing && reused?.isNone then (cancelOldFrom old (i + 1) : BaseIO Unit)
+      reusing := reusing && reused?.isSome
+      (started.set (i + 1) : BaseIO Unit)
+      results := results.push (← run c promises reused? received)
+    return results
+  finally
+    let started ← (started.get : BaseIO _)
+    for (_, promises) in children.extract started, i in started...children.size do
+      (resolveUnrun promises old[i]? : BaseIO Unit)
+
+/--
+Makes the old snapshot of the bundle {name}`snap` the snapshot tree of the own children of the only
+child of a new {name}`CommandChildrenSnapshot`, unless the old snapshot is a
+{name}`CommandChildrenSnapshot` already. The old snapshot is finished.
+
+It applies to a top-level block that error recovery gives as a null node with one piece of recovered
+syntax, and that parsed without an error in the previous version. The only child doesn't have a
+saved state, so the piece itself is elaborated again.
+-/
+def wrapAsOnlyChild (snap : SnapshotBundle DynamicSnapshot) : SnapshotBundle DynamicSnapshot :=
+  Id.run do
+  let some old := snap.old? | return snap
+  if (old.val.get.toTyped? CommandChildrenSnapshot).isSome then return snap
+  let parent : CommandChildrenSnapshot := {
+    diagnostics := .empty
+    children := #[{ stx := old.stx, task := .finished (some old.stx) default, inner := old.val }] }
+  return { snap with old? := some { old with val := .finished none (.ofTyped parent) } }
+
+/--
+Runs the children of a command in order and reports each through a snapshot of its own.
+
+A child is reused when it is reusable, every child before it was reused, and the old child at its
+position has the same syntax without trailing whitespace, starts at the same place, and
+wasn't interrupted or cancelled. An exception in a child is logged among its messages and the next
+child runs, while an interrupt stops the sequence and is rethrown after every child's snapshot task
+is finished.
+
+The function resolves the promise of {name}`snap` before it waits for the old snapshot, so that the
+next version never waits for this wait. It waits for the old snapshot of each child that it may
+reuse until the snapshot is finished or a child is cancelled, and then passes the old children on
+to the next version. It cancels the old children after the first child that isn't reused. The first
+child that isn't reused receives the old tree of its own children. When that child is cancelled
+before it resolves its own bundle, the next version receives that old tree in turn, without waiting
+for the child to end. The child's own children then run without the old tree.
+
+With {name}`wrapOld`, an old snapshot that isn't a
+{name}`CommandChildrenSnapshot` is the tree of the own children of an old child at the first
+position.
 -/
 public def runChildren (snap : SnapshotBundle DynamicSnapshot) (desc : String)
-    (children : Array CommandChild) : CommandElabM Unit := do
+    (children : Array CommandChild) (wrapOld := false) : CommandElabM Unit := do
   let opts ← getOptions
+  let fileMap ← getFileMap
+  let children ← children.mapM fun c =>
+    return (c, ← ChildPromises.new c.stx.unsetTrailing fileMap (← c.nonIncremental)
+      c.progressRange?)
+  snap.new.resolve (.ofTyped
+    ({ desc, diagnostics := .empty, children := children.map (·.2.tasks) } :
+      CommandChildrenSnapshot))
+  let snap := { snap with old? := ← (← oldUnlessPassedOn snap).mapM (liftM <| elaboratedTree ·) }
+  let snap := if wrapOld then wrapAsOnlyChild snap else snap
   let oldParent? := snap.old?.bind (·.val.get.toTyped? CommandChildrenSnapshot)
   if let some old := snap.old? then
     if oldParent?.isNone then
       if opts.getBool `trace.Elab.reuse then
         IO.eprintln s!"reuse stopped: the old command has no child snapshots at {old.stx}"
       old.val.cancelRec
-  let promises ← children.mapM fun _ => IO.Promise.new (α := CommandChildSnapshot)
-  -- Each child has a cancellation token of its own, so that cancelling an old child that isn't
-  -- reused leaves the tasks of a reused child before it running. The language server cancels the
-  -- command through its snapshot tree, which reaches every child's token once the parent snapshot
-  -- is resolved. An old child that a new child waits for is cancelled by the wait when the new
-  -- child's token is set.
-  let cancelTks ← children.mapM fun _ => IO.CancelToken.new
-  try
-    snap.new.resolve <| .ofTyped ({
-      desc, diagnostics := .empty
-      children := (children.zip promises).zipWith (fun (c, promise) cancelTk =>
-        { stx? := some c.stx.unsetTrailing, task := promise.resultD default,
-          cancelTk? := cancelTk })
-        cancelTks
-    } : CommandChildrenSnapshot)
-    let fileMap ← getFileMap
-    let mut reusing := true
-    for c in children, promise in promises, cancelTk in cancelTks, i in 0...children.size do
-      let old? := oldParent?.bind (·.children[i]?)
-      let mut reused? := none
-      if let some old := old? then
-        if reusing && c.reusable then
-          if old.stx?.any (·.eqWithInfoAndTraceReuse opts c.stx.unsetTrailing) then
-            -- A cancellation during the wait stops the sequence as an interrupt does.
-            let some oldSnap ← waitForOldChild old cancelTk
-              | throwInterruptException
-            -- An edit of the same length can add or remove a line before the child, and the old
-            -- child's messages would then be on the old lines.
-            let startPos? := c.stx.getPos?.map fileMap.toPosition
-            if oldSnap.state?.isNone then
-              if opts.getBool `trace.Elab.reuse then
-                IO.eprintln s!"reuse stopped: the old child was interrupted at {oldSnap.stx}"
-            else if oldSnap.startPos? != startPos? then
-              if opts.getBool `trace.Elab.reuse then
-                IO.eprintln s!"reuse stopped: the child moved from line \
-                  {oldSnap.startPos?.map (·.line)} to line {startPos?.map (·.line)} at {oldSnap.stx}"
-            else
-              reused? := some oldSnap
-        -- An old child that isn't reused is cancelled, so that the work for its text stops.
-        if reused?.isNone then old.cancelRec
-      reusing := reusing && reused?.isSome
-      runChild c promise cancelTk reused?
-    -- Old children without a new child at their position are cancelled. The child that finishes the
-    -- document is such a child when the old command was `addLastBlockCmd`, the Lean command of the
-    -- last top-level block, and the new one is `addBlockCmd`, that of another top-level block.
-    if let some old := oldParent? then
-      for oldChild in old.children[children.size:] do oldChild.cancelRec
-  finally
-    -- Resolving a promise again has no effect, so this only resolves the promises of children that
-    -- didn't run.
-    for promise in promises do promise.resolve default
+  let old := oldParent?.map (·.children) |>.getD #[]
+  let agree (old : ChildTasks CommandChildSnapshot)
+      (c : CommandChild × ChildPromises CommandChildSnapshot) :=
+    c.1.reusable && old.agrees opts c.2
+  let reuse (_ : CommandChild) (old : CommandChildSnapshot) := do
+    let some saved := old.state?
+      | if opts.getBool `trace.Elab.reuse then
+          IO.eprintln s!"reuse stopped: the old child was interrupted at {old.stx}"
+        return none
+    return some (old, saved)
+  -- An old child without a new child at its position is cancelled. When a block is added after the
+  -- last top-level block, the command of the block before it changes from `addLastBlockCmd` to
+  -- `addBlockCmd`, and the old command's last child, which finishes the document, is such a child.
+  discard <| runWithOldChildren children old (agreeingPrefix agree old children) reuse runChild
+
+/-! # The Children of a Block -/
+
+/--
+Whether the elaboration errors of a child of a block are suppressed, and whether the child ends at a
+parse error. A child is reused only when both are as they were for the old child.
+-/
+public structure ChildErrorSettings where
+  /-- Whether the child's elaboration errors are suppressed. -/
+  suppressElabErrors : Bool
+  /-- The child's {name}`DocElabContext.inParseErrorRecovery`. -/
+  inParseErrorRecovery : Bool
+deriving DecidableEq
+
+/--
+What reusing a child of a block restores: the state after the child and its term. It also records
+whether the child's elaboration errors were suppressed and whether the child ended at a parse error.
+-/
+public structure BlockChildResult where
+  /-- The state after the child, without its info trees, traces and snapshot tasks. -/
+  state : DocElabM.SavedState
+  term : Term
+  /-- Whether the child's errors were suppressed and whether it ended at a parse error. -/
+  errorSettings : ChildErrorSettings
+
+/-- The snapshot of one child run by {lit}`elabChildrenUsing`. -/
+public structure BlockChildSnapshot extends Snapshot where
+  /-- The child's syntax without trailing whitespace. -/
+  stx : Syntax
+  /--
+  The trailing whitespace of the child's syntax in the version of the document in which it was
+  elaborated.
+  -/
+  trailing : Substring.Raw := "".toRawSubstring
+  /--
+  The child's info trees with the trailing whitespace {name}`BlockChildSnapshot.trailing` and with
+  their holes filled in. They are inside a context node with the command context after the child.
+  They lack the trees that snapshots under the child report.
+  -/
+  info : SnapshotTask SnapshotLeaf
+  /--
+  The child's info trees without trailing whitespace. {name}`BlockChildSnapshot.lazyAssignment` has
+  the info trees that fill their holes.
+  -/
+  trees : PersistentArray InfoTree
+  /--
+  The info trees of the child's asynchronous elaboration tasks, keyed by the holes filled by them.
+  -/
+  lazyAssignment : PersistentHashMap MVarId (Task InfoTree)
+  /--
+  What reusing the child restores, or {name}`none` when the child threw an exception or was
+  cancelled.
+  -/
+  result? : Option BlockChildResult
+  /-- The snapshot tasks logged by the child. -/
+  moreSnaps : Array (SnapshotTask SnapshotTree)
+
+public instance : Inhabited BlockChildSnapshot where
+  default := {
+    toSnapshot := default, stx := .missing, info := .finished none default, trees := {},
+    lazyAssignment := {}, result? := none, moreSnaps := #[] }
+
+public instance : ToSnapshotTree BlockChildSnapshot where
+  toSnapshotTreeM s := do
+    let info ← s.info.transform
+    withReader (·.compose { addTrailing := s.trailing }) do
+      return ⟨← s.toSnapshot.transform, #[info] ++ (← s.moreSnaps.mapM (·.transform))⟩
+
+/-- The snapshot of the children run by one call of {lit}`elabChildrenUsing`. -/
+public structure BlockChildrenSnapshot extends Snapshot where
+  /-- The snapshot tasks of the children, in order. -/
+  children : Array (ChildTasks BlockChildSnapshot)
+  /-- The declaration name of the candidate that ran the children, if there was one. -/
+  candidate? : Option Name
+deriving TypeName
+
+public instance : ToSnapshotTree BlockChildrenSnapshot where
+  toSnapshotTreeM s := return ⟨← s.toSnapshot.transform, ← ChildTasks.trees s.children⟩
+
+/--
+Runs {name}`act` and returns its result or its exception, including an interrupt and a runtime
+exception, which are rethrown by {lit}`try` and {lit}`catch` in {name}`CoreM`.
+-/
+def catchAllCore (act : CoreM α) : CoreM (Except Exception α) := fun ctx s => do
+  match ← (act ctx s).toBaseIO with
+  | .ok a => pure (.ok a)
+  | .error ex => pure (.error ex)
+
+/-- Runs {name}`act` and returns its result or any exception thrown by it. -/
+def observingAll (act : DocElabM α) : DocElabM (Except Exception α) :=
+  controlAt CoreM fun runInBase => do
+    match ← catchAllCore (runInBase (Except.ok <$> act)) with
+    | .ok r => pure r
+    | .error ex => runInBase (pure (.error ex))
+
+/--
+Adds the messages {name}`child` of a child of a block that has a snapshot to the message log as
+reported messages, after the log's reported messages.
+
+The language server reports them only through the child's snapshot. They stay visible to checks
+such as {name}`MessageLog.hasErrors`. The message kinds of {name}`child` are added to the log's.
+-/
+def addChildMessages (child : MessageLog) : DocElabM Unit := do
+  let log ← Core.getMessageLog
+  Core.setMessageLog { log with
+    reported := child.reportedPlusUnreported.foldl (init := log.reported) (·.push ·)
+    loggedKinds := log.loggedKinds ∪ child.loggedKinds }
+
+/--
+Runs {name}`act` with a message log that has no messages, and then appends what it logged to the
+log from before, also when it throws an exception.
+
+The log that {name}`act` starts with has the message kinds of the log from before.
+-/
+def withOwnMessageLog (act : DocElabM α) : DocElabM α := do
+  let before ← Core.getMessageLog
+  Core.setMessageLog { loggedKinds := before.loggedKinds }
+  let result ← observingAll act
+  Core.setMessageLog (before ++ (← Core.getMessageLog))
+  match result with
+  | .ok a => return a
+  | .error ex => throw ex
+
+/--
+Groups a child's info trees under a custom info node, inside a context node with the command context
+after the child.
+-/
+def blockChildInfoTree (trees : PersistentArray InfoTree) : DocElabM InfoTree := do
+  let ctx ← liftM (m := TermElabM) CommandContextInfo.save
+  return .context (.commandCtx ctx) <|
+    .node (.ofCustomInfo { stx := .missing, value := Dynamic.mk ChildInfoGroup.mk }) trees
+
+/--
+Decides whether the child {name}`stx` of a block ends at a parse error and whether its elaboration
+errors are suppressed.
+
+The child ends at a parse error when it is the block's last child, as {name}`last` says, and the
+context's {name}`DocElabContext.inParseErrorRecovery` is true. Its elaboration errors are suppressed
+when the context's are and the child contains {name}`Syntax.missing` or ends at a parse error.
+-/
+public def childErrorSettings (stx : Syntax) (last : Bool) : DocElabM ChildErrorSettings := do
+  let inParseErrorRecovery := (← readThe DocElabContext).inParseErrorRecovery && last
+  return {
+    suppressElabErrors :=
+      (← readThe Core.Context).suppressElabErrors && (stx.hasMissing || inParseErrorRecovery)
+    inParseErrorRecovery }
+
+/--
+Runs {name}`act` with the suppression of elaboration errors and
+{name}`DocElabContext.inParseErrorRecovery` set as {name}`settings` says.
+-/
+public def withChildErrorSettings (settings : ChildErrorSettings) (act : DocElabM α) :
+    DocElabM α :=
+  withTheReader DocElabContext
+    ({ · with inParseErrorRecovery := settings.inParseErrorRecovery }) <|
+    withTheReader Core.Context ({ · with suppressElabErrors := settings.suppressElabErrors }) act
+
+/--
+The context's snapshot bundle, or {name}`none` when there is none or its promise is resolved. The
+promise is resolved once the bundle's children have run, or once the child that owns the bundle is
+cancelled.
+-/
+public def unusedBundle? : DocElabM (Option (SnapshotBundle DynamicSnapshot)) := do
+  let some snap := (← readThe DocElabContext).snap? | return none
+  if ← snap.new.isResolved then return none
+  return some snap
+
+/-- A child of a block, as run by {lit}`elabChildrenUsing`. -/
+structure BlockChild where
+  /-- The child's syntax, with its trailing whitespace. -/
+  stx : Syntax
+  /-- Whether the child's elaboration errors are suppressed and whether it ends at a parse error. -/
+  errorSettings : ChildErrorSettings
+
+/--
+Restores a reused child of a block from its old snapshot {name}`old`, and resolves the child's
+promises with it. Returns the child's info trees with the current trailing whitespace
+{name}`trailing`.
+
+The state after the old child is restored, except for the message log. The message log gets the old
+child's messages as reported messages, as {name}`addChildMessages` describes. The promise of the
+child's tree of its own children is resolved with the old tree {name}`received?`.
+-/
+def restoreBlockChild (promises : ChildPromises BlockChildSnapshot) (old : BlockChildSnapshot)
+    (result : BlockChildResult) (trailing : Substring.Raw) (received? : Option OldTree) :
+    DocElabM (PersistentArray InfoTree) := do
+  let log ← Core.getMessageLog
+  result.state.restore
+  Core.setMessageLog log
+  addChildMessages old.diagnostics.msgLog
+  modifyInfoState fun s => { s with
+    lazyAssignment := old.lazyAssignment.foldl (init := s.lazyAssignment) fun acc k v =>
+      acc.insert k v }
+  resolveReused promises received?
+  promises.snapshot.resolve old
+  return old.trees.map (·.addTrailing trailing)
+
+/--
+Runs {name}`act`, and logs what it prints to standard output, and to standard error with
+{option}`stderrAsMessages`, as one message at the start of {name}`ref`.
+-/
+def withOutputAsMessage (ref : Syntax) (act : DocElabM α) : DocElabM α := do
+  let (output, result) ←
+    IO.FS.withIsolatedStreams (isolateStderr := Core.stderrAsMessages.get (← getOptions)) do
+      observingAll act
+  unless output.isEmpty do
+    let ctx ← readThe Core.Context
+    modifyThe Core.State fun s => { s with messages := s.messages.add {
+      fileName := ctx.fileName, severity := .information, data := output
+      pos := ctx.fileMap.toPosition (ref.getPos?.getD 0) } }
+  match result with
+  | .ok a => return a
+  | .error ex => throw ex
+
+/--
+Elaborates {name}`child` with {name}`act`, and returns the term or the exception and the number of
+heartbeats used.
+
+The child runs with a bundle for its own children, whose old snapshot is {name}`received?`, and with
+the cancellation token of {name}`promises`. Its traces and what it prints become messages, as
+{name}`withOutputAsMessage` describes.
+-/
+def elabBlockChild (act : Syntax → DocElabM Term) (child : BlockChild)
+    (promises : ChildPromises BlockChildSnapshot) (received? : Option OldTree) :
+    DocElabM (Except Exception Term × Nat) := do
+  let startHeartbeats ← IO.getNumHeartbeats
+  let result ←
+    withTheReader DocElabContext ({ · with snap? := promises.bundle? received? }) <|
+    withChildErrorSettings child.errorSettings <|
+    withTheReader Core.Context
+      ({ · with ref := promises.stx, cancelTk? := some promises.cancelTk }) do
+      let result ← observingAll (withOutputAsMessage promises.stx (act promises.stx))
+      addTraceAsMessages
+      return result
+  return (result, (← IO.getNumHeartbeats) - startHeartbeats)
+
+/--
+The snapshot of an elaborated child of a block, and the child's info trees with the current
+trailing whitespace {name}`trailing`.
+
+The child's messages are the message log after the child, which started with no messages and with
+the message kinds of {name}`before`. The snapshot keeps them with the kinds that the child logged.
+The message log becomes {name}`before` with the child's messages added, as
+{name}`addChildMessages` describes. The info trees of the child's asynchronous elaboration tasks are
+the entries of the info state's {name}`InfoState.lazyAssignment`, which the child started with
+empty. The snapshot saves the state after the child when {name}`result` is a term and the child
+wasn't cancelled.
+-/
+def blockChildSnapshot (child : BlockChild) (promises : ChildPromises BlockChildSnapshot)
+    (trailing : Substring.Raw) (result : Except Exception Term) (passedHeartbeats : Nat)
+    (before : MessageLog) : DocElabM (BlockChildSnapshot × PersistentArray InfoTree) := do
+  let log ← Core.getMessageLog
+  let childMessages := { log with loggedKinds := log.loggedKinds \ before.loggedKinds }
+  Core.setMessageLog before
+  addChildMessages childMessages
+  let childTasks ← Core.getAndEmptySnapshotTasks
+  let s ← getInfoState
+  let childTrees :=
+    if s.assignment.isEmpty then s.trees else s.trees.map (·.substitute s.assignment)
+  let lazyAssignment := s.lazyAssignment
+  let withTrailing := childTrees.map (·.addTrailing trailing)
+  let tree ← blockChildInfoTree (withoutSnapshotInfo withTrailing)
+  -- Most children don't have asynchronous elaboration tasks, so their tree is used as it is.
+  let info := if lazyAssignment.isEmpty then .pure tree
+    else Task.mapList (tasks := lazyAssignment.toList.map (·.2)) fun _ =>
+      tree.substitute (lazyAssignment.map (·.get))
+  let result? ← match result with
+    | .ok term =>
+      if ← promises.cancelTk.isSet then pure none
+      else
+        pure (some {
+          state := ← DocElabM.saveState passedHeartbeats, term
+          errorSettings := child.errorSettings })
+    | .error _ => pure none
+  let snapshot := {
+    desc := "child"
+    diagnostics := ← Snapshot.Diagnostics.ofMessageLog childMessages
+    stx := promises.stx, trailing, trees := childTrees, lazyAssignment, result?
+    moreSnaps := childTasks
+    info := {
+      stx? := promises.stx, reportingRange := .skip, cancelTk? := none
+      task := info.map (sync := true) fun t => { diagnostics := .empty, infoTree? := some t } }
+  }
+  return (snapshot, withTrailing)
+
+/--
+Elaborates a child of a block or restores it from its old snapshot, resolves the child's promises,
+and then returns the child's term or rethrows its exception.
+
+The child starts with a message log that has no messages and has the block's message kinds. Its
+messages and logged snapshot tasks are moved to its snapshot, and its messages are added to the
+block's message log as reported messages. The child's info trees go to the block's info trees in a
+group that the snapshots of the enclosing children leave out, since the child's snapshot reports
+them.
+-/
+def runBlockChild (act : Syntax → DocElabM Term) (child : BlockChild)
+    (promises : ChildPromises BlockChildSnapshot)
+    (reused? : Option (BlockChildSnapshot × BlockChildResult)) (received? : Option OldTree) :
+    DocElabM Term := do
+  let trailing := child.stx.getTrailing?.getD "".toRawSubstring
+  let tasks ← Core.getAndEmptySnapshotTasks
+  let trees ← getResetInfoTrees
+  let traces := (← getTraceState).traces
+  modifyTraceState fun s => { s with traces := {} }
+  -- `childTrees` are the child's info trees with the current trailing whitespace.
+  let restoreAround (childTrees : PersistentArray InfoTree) : DocElabM Unit := do
+    modifyThe Core.State fun s => { s with snapshotTasks := tasks }
+    modifyTraceState fun s => { s with traces := traces ++ s.traces }
+    modifyInfoState fun s => { s with
+      trees := if childTrees.isEmpty then trees else trees.push (snapshotInfoGroup childTrees) }
+  if let some (old, result) := reused? then
+    restoreAround (← restoreBlockChild promises old result trailing received?)
+    return result.term
+  let log ← Core.getMessageLog
+  Core.setMessageLog { loggedKinds := log.loggedKinds }
+  -- The child runs with an empty map of asynchronous info trees, so that the map after it has
+  -- exactly the child's entries. The block's entries are restored with the child's added.
+  let blockLazy := (← getInfoState).lazyAssignment
+  modifyInfoState fun s => { s with lazyAssignment := {} }
+  let finish ← finishBundleOnCancel promises received?
+  let (result, snapshot, childTrees) ←
+    try
+      let (result, passedHeartbeats) ← elabBlockChild act child promises received?
+      let ex? := match result with | .error ex => some ex | .ok _ => none
+      finish (← wasInterrupted ex? promises.cancelTk)
+      let (snapshot, childTrees) ← blockChildSnapshot child promises trailing result
+        passedHeartbeats log
+      pure (result, snapshot, childTrees)
+    finally
+      modifyInfoState fun s => { s with
+        lazyAssignment := s.lazyAssignment.foldl (init := blockLazy) fun acc k v =>
+          acc.insert k v }
+  promises.snapshot.resolve snapshot
+  restoreAround childTrees
+  match result with
+  | .ok term => return term
+  | .error ex => throw ex
+
+/--
+Elaborates the children of a block in order with {name}`act` and rethrows a child's exception.
+
+Each child runs on its syntax without trailing whitespace, and what it prints becomes a message at
+its start, as {name}`withOutputAsMessage` describes. The child's
+{name}`PartElabM.State.blockHasMissing` says whether that syntax contains {name}`Syntax.missing`.
+
+Each child starts with a message log that has no messages, so it doesn't see the messages of the
+block or of the earlier children. The log has the block's message kinds. After a child, elaborated or reused, the block's message log has the child's
+messages added. They are reported messages when the child has a snapshot of its own.
+
+With an unused snapshot bundle in the context, it reports each child through a snapshot of its own,
+with a bundle for the child's own children unless {name}`nonIncremental` is true, and it reuses the
+unchanged children before an edit that were run by the same candidate
+({name}`DocElabContext.candidate?`) and start at the old children's places. The caller
+must make sure that the children's elaboration depends on nothing that the caller computed before
+them, apart from syntax compared with {lit}`withNarrowedReuse`.
+
+The bundle's promise is resolved before the function waits for the bundle's old snapshot. The
+function waits for the old snapshots of the children that it may reuse until they are finished or
+a child is cancelled, and then passes the old children on to the next version. It cancels the old
+children after the first child that isn't reused. That child receives the old tree of its own
+children. When it is cancelled before it resolves its own bundle, the next version receives that
+old tree in turn, without waiting for the child to end. The child's own children then run without
+the old tree.
+
+An expander that rejects its block throws {name}`throwUnsupportedSyntax` before it calls this
+function, as {name}`tryCandidates` describes.
+-/
+public def elabChildrenUsing (children : Array Syntax) (act : Syntax → DocElabM Term)
+    (nonIncremental : Syntax → DocElabM Bool := fun _ => pure false) : DocElabM (Array Term) := do
+  let act (stx : Syntax) :=
+    withTheReader PartElabM.State ({ · with blockHasMissing := stx.hasMissing }) (act stx)
+  let snap? ← unusedBundle?
+  let children ← children.mapIdxM fun i stx => do
+    return {
+      stx, errorSettings := ← childErrorSettings stx (i + 1 == children.size) : BlockChild }
+  withTheReader DocElabContext ({ · with snap? := none }) do
+  let some snap := snap?
+    | children.mapM fun c =>
+        -- As with a bundle, child expanders are passed their syntax without trailing whitespace.
+        let stx := c.stx.unsetTrailing
+        withOwnMessageLog <|
+          withChildErrorSettings c.errorSettings (withOutputAsMessage stx (act stx))
+  let opts ← getOptions
+  let candidate? := (← readThe DocElabContext).candidate?
+  let fileMap ← getFileMap
+  let children ← children.mapM fun c =>
+    return (c, ← ChildPromises.new c.stx.unsetTrailing fileMap (← nonIncremental c.stx))
+  snap.new.resolve (.ofTyped ({
+      desc := "children", diagnostics := .empty, children := children.map (·.2.tasks), candidate?
+    } : BlockChildrenSnapshot))
+  let old? ← (← oldUnlessPassedOn snap).mapM (liftM <| oldChildrenTree ·)
+  -- Children that ran outside of any candidate aren't reused.
+  let oldParent? := old?.bind (·.val.get.toTyped? BlockChildrenSnapshot) |>.filter fun old =>
+    candidate?.isSome && old.candidate? == candidate?
+  if let some old := old? then
+    if oldParent?.isNone then
+      if opts.getBool `trace.Elab.reuse then
+        IO.eprintln s!"reuse stopped: the old block has no child snapshots of the same \
+          candidate at {old.stx}"
+      old.val.cancelRec
+  let old := oldParent?.map (·.children) |>.getD #[]
+  let agree (old : ChildTasks BlockChildSnapshot)
+      (c : BlockChild × ChildPromises BlockChildSnapshot) :=
+    old.agrees opts c.2
+  -- With `trace.Elab.reuse`, the comparison prints where the syntax differs, and the output becomes
+  -- a message at the first child that disagrees.
+  let (output, agreeing) ← match oldParent? with
+    | none => pure ("", 0)
+    | some _ => IO.FS.withIsolatedStreams do return agreeingPrefix agree old children
+  unless output.isEmpty do
+    if let some (c, _) := children[agreeing]? then logInfoAt c.stx output
+  -- A child among the first `agreeing` is reused when the children before it were reused, its old
+  -- child returned a term, and its error settings equal the old child's.
+  let reuse (c : BlockChild) (old : BlockChildSnapshot) := do
+    let some result := old.result?
+      | if opts.getBool `trace.Elab.reuse then
+          IO.eprintln s!"reuse stopped: the old child threw an exception or was cancelled at \
+            {old.stx}"
+        return none
+    if result.errorSettings != c.errorSettings then
+      if opts.getBool `trace.Elab.reuse then
+        IO.eprintln s!"reuse stopped: the old child differs in suppressed errors or in ending at \
+          a parse error at {old.stx}"
+      return none
+    return some (old, result)
+  runWithOldChildren children old agreeing reuse (runBlockChild act)
+
+/--
+Runs {name}`act` with the context's bundle, whose old snapshot is used only when {name}`outer`
+selects the same syntax from {name}`stx` and from the old block or item that elaborated it. An old
+snapshot that isn't used is cancelled.
+
+{name}`stx` is the syntax of a block or item that runs children, and {name}`outer` selects the part
+of {name}`stx` outside of those children that the block or item may elaborate before them.
+{name}`outer` returns {name}`none` for syntax of another shape, and the old snapshot of such a
+block or item isn't used.
+
+The comparison is made at once with the syntax of the bundle's old snapshot. Only when that differs
+does the function wait for the old snapshot. The old block or item has been cancelled by then. When
+it was cancelled before its children, its snapshot is the tree that it received, as
+{name}`finishBundleOnCancel` describes, so the wait doesn't depend on the old block or item ending.
+An old top-level block that error recovery gave as one
+piece of recovered syntax is then compared through that piece.
+
+An old snapshot that an interrupted child left as {name}`UnelaboratedChildren` is compared with the
+syntax of the child that elaborated its tree. When the comparison at once agrees, this second
+comparison is made once the old snapshot is finished, without delaying {name}`act`.
+-/
+public def withNarrowedReuse (outer : Syntax → Option Syntax) (stx : Syntax) (act : DocElabM α) :
+    DocElabM α := do
+  let some snap := (← readThe DocElabContext).snap? | act
+  let some old := snap.old? | act
+  let opts ← getOptions
+  let agrees (oldStx : Syntax) := match outer stx, outer oldStx with
+    | some new, some old => new.eqWithInfoAndTraceReuse opts old
+    | _, _ => false
+  let withOld (old : OldTree) :=
+    withTheReader DocElabContext ({ · with snap? := some { snap with old? := some old } }) act
+  if agrees old.stx then
+    let task ← BaseIO.bindTask (sync := true) old.val.task fun v => do
+      let some u := v.toTyped? UnelaboratedChildren | return .pure v
+      if agrees u.stx then return u.tree.task
+      u.tree.cancelRec
+      return .pure default
+    return ← withOld { old with val := { old.val with task } }
+  let old ← elaboratedTree old
+  if agrees old.stx then return ← withOld old
+  let old? ← match ← onlyChildTree? old with
+    | some piece => pure (if agrees piece.stx then some piece else none)
+    | none => pure none
+  if old?.isNone then old.val.cancelRec
+  withTheReader DocElabContext ({ · with snap? := some { snap with old? } }) act

@@ -15,12 +15,13 @@ release_note
   version := ⟨4, 38, 0⟩
   breaking := true
   tag := "incremental-top-level-blocks"
-  prs := [1146]
+  prs := [1146, 1147]
 
-#doc (Manual) "Reuse of Unchanged Top-Level Blocks" =>
+#doc (Manual) "Nested Incremental Elaboration" =>
 
 Verso now supports Lean's incrementality mechanism.
 When a top-level block is unmodified, Verso now skips re-elaborating it and reuses the cached elaboration results.
-This is an important step towards full nested incrementality, but it changes only the internals of Verso rather than the user-visible behavior.
+Additionally, when a list item, description list item, or the contents of a block quote are unmodified, Verso skips re-elaboration, down to any level of nesting.
+This nested incrementality is available only to built-in blocks.
 
 The fields `blocks` and `priorParts` of `Verso.Doc.Elab.PartFrame` and the field `useSites` of `Verso.Doc.Elab.DocUses` are now `Lean.PersistentArray`s instead of `Array`s, and the link and footnote tables of `Verso.Doc.Elab.DocElabM.State` and `Verso.Doc.Elab.PartElabM.State` are now `Lean.PersistentHashMap`s instead of `Std.HashMap`s.

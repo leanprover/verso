@@ -1,0 +1,154 @@
+{"version": 5,
+ "uri": "file:///src/tests/interactive/test-cases/nested_reuse.lean",
+ "isIncremental": false,
+ "diagnostics":
+ [{"source": "Lean 4",
+   "severity": 3,
+   "range":
+   {"start": {"line": 29, "character": 20},
+    "end": {"line": 29, "character": 28}},
+   "message":
+   "Elaborated while the meetings were on: Tuesday, Tuesday, Tuesday, Tuesday",
+   "fullRange":
+   {"start": {"line": 29, "character": 20},
+    "end": {"line": 29, "character": 28}}},
+  {"source": "Lean 4",
+   "severity": 3,
+   "range":
+   {"start": {"line": 31, "character": 21},
+    "end": {"line": 31, "character": 29}},
+   "message":
+   "Elaborated while the meetings were on: Tuesday, Tuesday, Tuesday, Tuesday",
+   "fullRange":
+   {"start": {"line": 31, "character": 21},
+    "end": {"line": 31, "character": 29}}},
+  {"source": "Lean 4",
+   "severity": 3,
+   "range":
+   {"start": {"line": 33, "character": 20},
+    "end": {"line": 33, "character": 28}},
+   "message":
+   "Elaborated while the meetings were on: Fridays, Tuesday, Tuesday, Tuesday",
+   "fullRange":
+   {"start": {"line": 33, "character": 20},
+    "end": {"line": 33, "character": 28}}},
+  {"source": "Lean 4",
+   "severity": 3,
+   "range":
+   {"start": {"line": 38, "character": 19},
+    "end": {"line": 38, "character": 27}},
+   "message":
+   "Elaborated while the meetings were on: Fridays, Tuesday, Tuesday, Tuesday",
+   "fullRange":
+   {"start": {"line": 38, "character": 19},
+    "end": {"line": 38, "character": 27}}},
+  {"source": "Lean 4",
+   "severity": 3,
+   "range":
+   {"start": {"line": 42, "character": 12},
+    "end": {"line": 42, "character": 20}},
+   "message":
+   "Elaborated while the meetings were on: Fridays, Tuesday, Tuesday, Tuesday",
+   "fullRange":
+   {"start": {"line": 42, "character": 12},
+    "end": {"line": 42, "character": 20}}},
+  {"source": "Lean 4",
+   "severity": 3,
+   "range":
+   {"start": {"line": 46, "character": 11},
+    "end": {"line": 46, "character": 19}},
+   "message":
+   "Elaborated while the meetings were on: Fridays, Tuesday, Tuesday, Tuesday",
+   "fullRange":
+   {"start": {"line": 46, "character": 11},
+    "end": {"line": 46, "character": 19}}},
+  {"source": "Lean 4",
+   "severity": 3,
+   "range":
+   {"start": {"line": 50, "character": 20},
+    "end": {"line": 50, "character": 28}},
+   "message":
+   "Elaborated while the meetings were on: Fridays, Fridays, Tuesday, Tuesday",
+   "fullRange":
+   {"start": {"line": 50, "character": 20},
+    "end": {"line": 50, "character": 28}}},
+  {"source": "Lean 4",
+   "severity": 3,
+   "range":
+   {"start": {"line": 54, "character": 19},
+    "end": {"line": 54, "character": 27}},
+   "message":
+   "Elaborated while the meetings were on: Fridays, Fridays, Tuesday, Tuesday",
+   "fullRange":
+   {"start": {"line": 54, "character": 19},
+    "end": {"line": 54, "character": 27}}},
+  {"source": "Lean 4",
+   "severity": 3,
+   "range":
+   {"start": {"line": 56, "character": 20},
+    "end": {"line": 56, "character": 28}},
+   "message":
+   "Elaborated while the meetings were on: Fridays, Fridays, Tuesday, Tuesday",
+   "fullRange":
+   {"start": {"line": 56, "character": 20},
+    "end": {"line": 56, "character": 28}}},
+  {"source": "Lean 4",
+   "severity": 3,
+   "range":
+   {"start": {"line": 58, "character": 20},
+    "end": {"line": 58, "character": 28}},
+   "message":
+   "Elaborated while the meetings were on: Fridays, Fridays, Fridays, Tuesday",
+   "fullRange":
+   {"start": {"line": 58, "character": 20},
+    "end": {"line": 58, "character": 28}}},
+  {"source": "Lean 4",
+   "severity": 3,
+   "range":
+   {"start": {"line": 62, "character": 17},
+    "end": {"line": 62, "character": 25}},
+   "message":
+   "Elaborated while the meetings were on: Fridays, Fridays, Fridays, Tuesday",
+   "fullRange":
+   {"start": {"line": 62, "character": 17},
+    "end": {"line": 62, "character": 25}}},
+  {"source": "Lean 4",
+   "severity": 3,
+   "range":
+   {"start": {"line": 64, "character": 18},
+    "end": {"line": 64, "character": 26}},
+   "message":
+   "Elaborated while the meetings were on: Fridays, Fridays, Fridays, Tuesday",
+   "fullRange":
+   {"start": {"line": 64, "character": 18},
+    "end": {"line": 64, "character": 26}}},
+  {"source": "Lean 4",
+   "severity": 3,
+   "range":
+   {"start": {"line": 66, "character": 20},
+    "end": {"line": 66, "character": 28}},
+   "message":
+   "Elaborated while the meetings were on: Fridays, Fridays, Fridays, Tuesday",
+   "fullRange":
+   {"start": {"line": 66, "character": 20},
+    "end": {"line": 66, "character": 28}}},
+  {"source": "Lean 4",
+   "severity": 3,
+   "range":
+   {"start": {"line": 68, "character": 19},
+    "end": {"line": 68, "character": 27}},
+   "message":
+   "Elaborated while the meetings were on: Fridays, Fridays, Fridays, Tuesday",
+   "fullRange":
+   {"start": {"line": 68, "character": 19},
+    "end": {"line": 68, "character": 27}}},
+  {"source": "Lean 4",
+   "severity": 3,
+   "range":
+   {"start": {"line": 70, "character": 22},
+    "end": {"line": 70, "character": 30}},
+   "message":
+   "Elaborated while the meetings were on: Fridays, Fridays, Fridays, Fridays",
+   "fullRange":
+   {"start": {"line": 70, "character": 22},
+    "end": {"line": 70, "character": 30}}}]}

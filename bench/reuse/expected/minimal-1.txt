@@ -2,10 +2,10 @@ base: total 55 errors 0
 edit 1 deleteSibling wholeHunks
   reused 12 (21.8%) reusable 12 (21.8%) total 55 boundary reuse stopped errors 0
 edit 2 insertSibling typing
-  reused 15 (28.8%) reusable 19 (36.5%) total 52 boundary reuse stopped errors 0
+  reused 18 (34.6%) reusable 19 (36.5%) total 52 boundary reuse stopped errors 0
 edit 3 wrap typo
-  reused 15 (28.3%) reusable 24 (45.3%) total 53 boundary reuse stopped errors 0
+  reused 24 (45.3%) reusable 24 (45.3%) total 53 boundary reuse stopped errors 0
 edit 4 changeLines typo
-  reused 32 (59.3%) reusable 40 (74.1%) total 54 boundary reuse stopped errors 0
+  reused 40 (74.1%) reusable 40 (74.1%) total 54 boundary reuse stopped errors 0
 edit 5 deleteSibling wholeHunks
   reused 49 (90.7%) reusable 49 (90.7%) total 54 boundary reuse stopped errors 0
