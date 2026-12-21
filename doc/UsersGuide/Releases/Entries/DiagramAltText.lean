@@ -16,7 +16,7 @@ release_note
   version := ⟨4, 38, 0⟩
   breaking := true
   tag := "diagram-alt-text"
-  prs := []
+  prs := [1207]
 
 #doc (Manual) "Diagrams Require Alt Text" =>
 
