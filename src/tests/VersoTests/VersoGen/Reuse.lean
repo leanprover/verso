@@ -210,7 +210,8 @@ def reuseComputation : Test := do
       (measure blocks firstEnd #[] (after := sameLengthReplacement))
   result "nested blocks that end the last top-level block are reusable only if unchanged" do
     -- The last top-level block is a blockquote, whose last paragraph ends where it ends. The text
-    -- ends with a blank line, so a paragraph appended after it leaves the quote's syntax unchanged.
+    -- ends with a blank line, so that the paragraph's last token ends with its line break both
+    -- before and after the text is appended, as in the language server.
     let quoteText := "First paragraph.\n\n> Second paragraph.\n\n  Third paragraph.\n\n"
     let quoteBlocks ← outline quoteText
     let quoteAppended ← outline (quoteText ++ "A paragraph after the quote.\n")

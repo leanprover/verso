@@ -87,14 +87,14 @@ run_cmd withoutModifyingEnv do
 
 /--
 Logs the trailing whitespace of the syntax of a top-level paragraph that starts with "Trailing", and
-rejects every paragraph.
+then adds the paragraph to the current part. It rejects the other paragraphs.
 -/
 @[part_command Lean.Doc.Parser.Block.para]
 public meta def logTrailingWhitespaceOfParagraph : PartCommand
   | .para v => do
-    if (v.stx.raw.reprint.getD "").trimAscii.startsWith "Trailing" then
-      logInfo m!"{repr (v.stx.raw.getTrailing?.map (·.toString))}"
-    throwUnsupportedSyntax
+    unless (v.stx.raw.reprint.getD "").trimAscii.startsWith "Trailing" do throwUnsupportedSyntax
+    logInfo m!"{repr (v.stx.raw.getTrailing?.map (·.toString))}"
+    PartElabM.elabAndAddBlock (elabBlock ⟨v.stx.raw⟩)
   | _ => throwUnsupportedSyntax
 
 /--

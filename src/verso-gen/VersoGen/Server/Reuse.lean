@@ -235,6 +235,16 @@ public def blocksElaboratedAgain (prev diags : Array TextDiagnostic) : Array Blo
   diags.filter (fun d => isBlocksTrace d && !prev.contains d) |>.flatMap (parseBlocksTrace ·.text)
 
 /--
+The outlines of the children of lists, description lists, block quotes, and items of lists and
+description lists that were reused, as described by the trace records in {name}`diags`. A child's
+trace record shows that the child was reused when {name}`prev`, the diagnostics before the edit,
+also contains it.
+-/
+public def childrenReused (prev diags : Array TextDiagnostic) : Array BlockOutline :=
+  diags.filter (fun d => isBlocksTrace d && prev.contains d)
+    |>.flatMap (parseBlockChildTrace ·.text)
+
+/--
 Measures reuse after an edit whose first changed character is at {name}`editPos`. {name}`before` are
 the block outlines before the edit, {name}`prev` the diagnostics before the edit, and {name}`text`
 and {name}`diags` the text and the diagnostics after it.

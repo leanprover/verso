@@ -108,7 +108,7 @@ meta def tableSlots (input : String) : CommandElabM Nat := do
   let mut counted : Std.HashSet USize := {}
   let mut slots := 0
   for c in parent.children do
-    let some s := (← IO.wait c.task).state? | continue
+    let some s := (← IO.wait c.task.task).state? | continue
     let (n, counted') ← (countNewSlotsOfTables (docEnvironmentExt.getState s.env)).run counted
     slots := slots + n
     counted := counted'

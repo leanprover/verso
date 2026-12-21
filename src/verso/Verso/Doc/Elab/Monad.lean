@@ -169,6 +169,33 @@ public structure DocElabContext where
   block is elaborated are also assigned based on it.
   -/
   declName : Name := docConstName
+
+  /--
+  The snapshot bundle for the children of the block that is being elaborated, in the language
+  server.
+
+  {lit}`Incremental.elabChildrenUsing` reports the children through the bundle and reuses the
+  children of its old snapshot. {lit}`elabBlock` gives the bundle only to the block's expanders that
+  have the attribute {lit}`incremental`.
+  -/
+  snap? : Option (Language.SnapshotBundle Language.DynamicSnapshot) := none
+
+  /--
+  The declaration name of the candidate that is running, or {lean}`none` outside of any candidate.
+
+  The _candidates_ of a block, directive or code block are its expanders, which are tried in order
+  until one doesn't reject it. Only the candidate that ran a block's children reuses them.
+  -/
+  candidate? : Option Name := none
+
+  /--
+  Whether the syntax that is being elaborated ends at a parse error.
+
+  The recovered syntax of a top-level block is the blocks that its parser finished before a parse
+  error, each one a piece. Its last piece ends at the parse error, and within that piece, so does
+  the last child of each block, as {lit}`Incremental.childErrorSettings` decides.
+  -/
+  inParseErrorRecovery : Bool := false
 deriving Inhabited
 
 /--
@@ -235,7 +262,9 @@ public structure PartElabM.State where
   nextBlockIndex : Nat := 0
   /--
   Whether the top-level block being elaborated contains {lean}`Syntax.missing`, which marks a block
-  with a parse error. Such a block is partial syntax.
+  with a parse error. Such a block is partial syntax. In a child of a block, it says whether the
+  child contains {lean}`Syntax.missing`, and in the term of a description list item, whether the
+  term contains it.
   -/
   blockHasMissing : Bool := false
 deriving Inhabited
@@ -358,7 +387,11 @@ public instance instMonadWithReaderOfDocElabM : MonadWithReaderOf Term.Context D
 
 public instance : MonadReaderOf DocElabContext DocElabM := inferInstanceAs <| MonadReaderOf DocElabContext (ReaderT DocElabContext (ReaderT PartElabM.State (StateT DocElabM.State TermElabM)))
 
+public instance : MonadWithReaderOf DocElabContext DocElabM := inferInstanceAs <| MonadWithReaderOf DocElabContext (ReaderT DocElabContext (ReaderT PartElabM.State (StateT DocElabM.State TermElabM)))
+
 public instance instMonadReaderOfDocElabM : MonadReaderOf PartElabM.State DocElabM := inferInstanceAs <| MonadReaderOf PartElabM.State (ReaderT DocElabContext (ReaderT PartElabM.State (StateT DocElabM.State TermElabM)))
+
+public instance : MonadWithReaderOf PartElabM.State DocElabM := inferInstanceAs <| MonadWithReaderOf PartElabM.State (ReaderT DocElabContext (ReaderT PartElabM.State (StateT DocElabM.State TermElabM)))
 
 public def DocElabM.withFileMap (fileMap : FileMap) (act : DocElabM α) : DocElabM α :=
   fun ρ ρ' σ ctxt σ' mctxt rw cctxt => act ρ ρ' σ ctxt σ' mctxt rw {cctxt with fileMap := fileMap}
@@ -374,6 +407,65 @@ public def PartElabM.liftDocElabM (act : DocElabM α) : PartElabM α := do
   pure out
 
 public instance : MonadLift DocElabM PartElabM := ⟨PartElabM.liftDocElabM⟩
+
+/--
+The value of {name}`t` once it is finished, or {name}`none` when {name}`stop` is resolved first.
+-/
+public def waitUnlessResolved (stop : IO.Promise Unit) (t : Task α) : BaseIO (Option α) := do
+  unless (← stop.isResolved) || (← IO.hasFinished t) do
+    -- Unlike `IO.waitAny`, `IO.wait` lets the task manager run other tasks meanwhile.
+    let either : IO.Promise Unit ← IO.Promise.new
+    discard <| BaseIO.mapTask (sync := true) (fun _ => either.resolve ()) t
+    discard <| BaseIO.mapTask (sync := true) (fun _ => either.resolve ()) stop.result?
+    discard <| IO.wait either.result?
+  if ← IO.hasFinished t then return some t.get
+  return none
+
+/--
+The state of {name}`DocElabM` together with the state of the term elaboration in which it runs.
+-/
+public structure DocElabM.SavedState where
+  /--
+  The state of the term elaboration, with the number of heartbeats used by the elaboration that led
+  to it.
+  -/
+  term : Term.SavedState
+  doc : DocElabM.State
+
+/--
+Saves the state, with the message log and without the info trees, traces and snapshot tasks of the
+term elaboration.
+
+{name}`passedHeartbeats` is the number of heartbeats used by the elaboration that led to the state.
+-/
+public def DocElabM.saveState (passedHeartbeats : Nat) : DocElabM DocElabM.SavedState := do
+  let core ← getThe Core.State
+  return {
+    term := {
+      «meta» := {
+        core := {
+          toState := { core with infoState := {}, traceState := {}, snapshotTasks := #[] }
+          passedHeartbeats }
+        «meta» := ← getThe Meta.State }
+      «elab» := ← getThe Term.State }
+    doc := ← getThe DocElabM.State }
+
+/--
+Restores the state {name}`s` and adds its heartbeats to the current heartbeats, as
+{name}`Core.withRestoreOrSaveFull` does.
+
+The message log is restored. The info state, traces, snapshot tasks and recorded dependencies of
+the term elaboration keep their current values.
+-/
+public def DocElabM.SavedState.restore (s : DocElabM.SavedState) : DocElabM Unit := do
+  let core := s.term.«meta».core
+  modifyThe Core.State fun cur => { core.toState with
+    infoState := cur.infoState, traceState := cur.traceState,
+    snapshotTasks := cur.snapshotTasks, recordedDeps := cur.recordedDeps }
+  set s.term.«meta».«meta»
+  set s.term.«elab»
+  set s.doc
+  IO.addHeartbeats core.passedHeartbeats
 
 public def PartElabM.State.currentLevel (state : PartElabM.State) : Nat := state.partContext.level
 
@@ -533,11 +625,15 @@ public def PartElabM.addBlock (block : Term) : PartElabM Unit := do
 /--
 Elaborates a block with {name}`elabBlock` and adds it to the current part as {name}`addBlock` does.
 
-The block is elaborated with a fresh document reconstruction placeholder, which differs from the
-context's placeholder and becomes the parameter of the block's definition.
+The block is elaborated with the document reconstruction placeholder {lit}`docReconstInBlock`, which
+becomes the parameter of the block's definition and doesn't capture an identifier in the document.
+Every block uses the same placeholder, so the reused terms of a block's children refer to the
+parameter after an edit of the block.
 -/
 public def PartElabM.elabAndAddBlock (elabBlock : PartElabM Term) : PartElabM Unit := do
-  let placeholder := mkIdent (← mkFreshUserName `docReconstInBlock)
+  -- Lean's reserved macro scope keeps the parameter from capturing an identifier in the document.
+  let placeholder :=
+    mkIdent (addMacroScope (← getMainModule) `docReconstInBlock reservedMacroScope)
   let block ←
     withTheReader DocElabContext ({ · with docReconstructionPlaceholder := some placeholder })
       elabBlock
@@ -915,17 +1011,83 @@ where
       d1.labelStx.raw.getPos?.getD 0 ≤ d2.labelStx.raw.getPos?.getD 0
 
 
+/--
+Runs {name}`run` on each of {name}`candidates` in order, and returns the result of the first
+candidate that doesn't reject the syntax, or the result of {name}`allRejected` when each of them
+rejects it.
+
+A candidate rejects the syntax by throwing the exception of {name}`throwUnsupportedSyntax`. The next
+candidate runs in the state from before the rejecting one. That state covers the environment, the
+message log, the info trees, the term elaborator's and the meta state, and, in {name}`DocElabM` and
+{name}`PartElabM`, the document's and the part's elaboration states. Traces are kept.
+
+A candidate that rejects the syntax throws the exception before it elaborates any of its content.
+Content that was elaborated before the rejection is elaborated again by the next candidate, and the
+language server can show its messages twice.
+-/
+public def tryCandidates [Monad m] [MonadLiftT TermElabM m] [MonadExcept Exception m]
+    (candidates : Array α) (run : α → m β) (allRejected : m β) : m β := do
+  for candidate in candidates do
+    let saved ← (Term.saveState : TermElabM Term.SavedState)
+    try
+      return ← run candidate
+    catch
+      | ex@(.internal id) =>
+        unless id == unsupportedSyntaxExceptionId do throw ex
+        (saved.restore (restoreInfo := true) : TermElabM Unit)
+      | ex => throw ex
+  allRejected
+
 public abbrev BlockExpander := BlockView → DocElabM (TSyntax `term)
 
 initialize blockExpanderAttr : KeyedDeclsAttribute BlockExpander ←
   mkDocExpanderAttribute `block_expander ``BlockExpander "Indicates that this function expands block elements of a given name" `blockExpanderAttr
 
+/--
+Runs {name}`act`, the candidate {name}`declName`, with {name}`declName` as the context's
+{name}`DocElabContext.candidate?`.
+
+The candidate sees the context's snapshot bundle only when its declaration has the attribute
+{lit}`incremental`.
+-/
+def withCandidate (declName : Name) (act : DocElabM α) : DocElabM α :=
+  withTheReader DocElabContext ({ · with candidate? := some declName }) do
+  if ← isIncrementalElab declName then act
+  else
+    let result ← withTheReader DocElabContext ({ · with snap? := none }) act
+    if let some snap := (← readThe DocElabContext).snap? then
+      if let some old := snap.old? then
+        if (← getOptions).getBool `trace.Elab.reuse then
+          unless ← snap.new.isResolved do
+            IO.eprintln s!"reuse stopped: a candidate that isn't incremental elaborated the block \
+              at {old.stx}"
+    return result
+
 unsafe def blockExpandersForUnsafe (x : Name) : DocElabM (Array BlockExpander) := do
   let expanders := blockExpanderAttr.getEntries (← getEnv) x
-  return expanders.map (·.value) |>.toArray
+  return expanders.map (fun e view => withCandidate e.declName (e.value view)) |>.toArray
 
+/--
+The block expanders for the syntax kind {name}`x`, in the order in which they are tried.
+
+Each expander runs with its declaration name as the context's {name}`DocElabContext.candidate?`, and
+with the context's snapshot bundle only when it has the attribute {lit}`incremental`.
+-/
 @[implemented_by blockExpandersForUnsafe]
 public opaque blockExpandersFor (x : Name) : DocElabM (Array BlockExpander)
+
+/--
+Whether a block expander registered for the kind of {name}`block` has the attribute
+{lit}`incremental`.
+
+A block whose kind doesn't have an incremental expander elaborates its children without a snapshot
+bundle. The built-in expanders of directives, code blocks, lists, description lists and block
+quotes are incremental.
+-/
+public def hasIncrementalExpander [Monad m] [MonadEnv m] [MonadLiftT IO m] (block : VersoBlock) :
+    m Bool := do
+  let .node _ kind _ := block.raw | return false
+  (blockExpanderAttr.getEntries (← getEnv) kind).anyM (isIncrementalElab ·.declName)
 
 -- We eagerly rebuild a `NameMap` from imported entries instead of keeping the
 -- exported arrays sorted and doing binary search at lookup time, which is the
@@ -1205,6 +1367,10 @@ unsafe initialize registerBuiltinAttribute {
 
     addDocStringCore' n (← findSimpleDocString? (← getEnv) declName)
 
+    -- The block expander for code blocks runs the generated declaration as a candidate, so the
+    -- declaration has the attribute `incremental` when the user's expander has it.
+    if incrementalAttr.hasTag (← getEnv) declName then incrementalAttr.setTag n
+
     modifyEnv fun env =>
       codeBlockExpanderExt.addEntry env (blockName, n)
 }
@@ -1215,15 +1381,22 @@ private unsafe def codeBlockExpandersForUnsafe' (x : Name) : DocElabM (Array (Co
     let e ← evalConst CodeBlockExpander n
     let doc? ← findDocString? (← getEnv) n
     let sig := expanderSignatureExt.getState (← getEnv) |>.find? n
-    return (e, doc?, sig)
+    return (fun args code => withCandidate n (e args code), doc?, sig)
 
 private unsafe def codeBlockExpandersForUnsafe'' (x : Name) : DocElabM (Array CodeBlockExpander) := do
   let expanders := codeBlockExpanderAttr.getEntries (← getEnv) x
-  return expanders.map (·.value) |>.toArray
+  return expanders.map (fun e args code => withCandidate e.declName (e.value args code)) |>.toArray
 
 private unsafe def codeBlockExpandersForUnsafe (x : Name) : DocElabM (Array (CodeBlockExpander × Option String × Option SigDoc)) := do
   return (← codeBlockExpandersForUnsafe' x) ++ (← codeBlockExpandersForUnsafe'' x).map (·, none, none)
 
+/--
+The code block expanders for the name {name}`x`, in the order in which they are tried, with their
+documentation and signatures.
+
+Each expander runs with its declaration name as the context's {name}`DocElabContext.candidate?`, and
+with the context's snapshot bundle only when it has the attribute {lit}`incremental`.
+-/
 @[implemented_by codeBlockExpandersForUnsafe]
 public opaque codeBlockExpandersFor (x : Name) : DocElabM (Array (CodeBlockExpander × Option String × Option SigDoc))
 
@@ -1297,6 +1470,10 @@ unsafe initialize registerBuiltinAttribute {
 
     addDocStringCore' n (← findSimpleDocString? (← getEnv) declName)
 
+    -- The block expander for directives runs the generated declaration as a candidate, so the
+    -- declaration has the attribute `incremental` when the user's expander has it.
+    if incrementalAttr.hasTag (← getEnv) declName then incrementalAttr.setTag n
+
     modifyEnv fun env =>
       directiveExpanderExt.addEntry env (directiveName, n)
 }
@@ -1307,15 +1484,22 @@ private unsafe def directiveExpandersForUnsafe' (x : Name) : DocElabM (Array (Di
     let e ← evalConst DirectiveExpander n
     let doc? ← findDocString? (← getEnv) n
     let sig := expanderSignatureExt.getState (← getEnv) |>.find? n
-    return (e, doc?, sig)
+    return (fun args blocks => withCandidate n (e args blocks), doc?, sig)
 
 private unsafe def directiveExpandersForUnsafe'' (x : Name) : DocElabM (Array DirectiveExpander) := do
   let expanders := directiveExpanderAttr.getEntries (← getEnv) x
-  return expanders.map (·.value) |>.toArray
+  return expanders.map (fun e args blocks => withCandidate e.declName (e.value args blocks)) |>.toArray
 
 private unsafe def directiveExpandersForUnsafe (x : Name) : DocElabM (Array (DirectiveExpander × Option String × Option SigDoc)) := do
   return (← directiveExpandersForUnsafe' x) ++ (← directiveExpandersForUnsafe'' x).map (·, none, none)
 
+/--
+The directive expanders for the name {name}`x`, in the order in which they are tried, with their
+documentation and signatures.
+
+Each expander runs with its declaration name as the context's {name}`DocElabContext.candidate?`, and
+with the context's snapshot bundle only when it has the attribute {lit}`incremental`.
+-/
 @[implemented_by directiveExpandersForUnsafe]
 public opaque directiveExpandersFor (x : Name) : DocElabM (Array (DirectiveExpander × Option String × Option SigDoc))
 
