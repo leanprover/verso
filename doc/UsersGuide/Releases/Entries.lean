@@ -41,6 +41,7 @@ public import UsersGuide.Releases.Entries.MissingDocstringMetric
 public import UsersGuide.Releases.Entries.ReleaseNotesChapter
 public import UsersGuide.Releases.Entries.RoleDiagnostics
 public import UsersGuide.Releases.Entries.ScopedVariableHighlighting
+public import UsersGuide.Releases.Entries.SearchMount
 public import UsersGuide.Releases.Entries.SearchPriority
 public import UsersGuide.Releases.Entries.SearchShortcut
 public import UsersGuide.Releases.Entries.SharedRenderingContexts
