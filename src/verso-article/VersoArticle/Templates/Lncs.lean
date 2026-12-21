@@ -11,7 +11,7 @@ set_option doc.verso true
 
 public section
 
-open Lean (ToJson FromJson toJson fromJson?)
+open Lean (Name ToJson FromJson toJson fromJson?)
 open Verso.Doc (Part)
 open Verso.Stem
 open Verso.Output (TeX)
@@ -189,10 +189,13 @@ def Template.lncs : Template where
     writeTeX outDir options.engine (document fonts.preamble) tex.extraFiles fonts.files tex.images
 
 /-- An edition that uses Springer's {lit}`llncs` class, for Lecture Notes in Computer Science. -/
-def Edition.lncs (name := "lncs") (label := "LNCS version") (options : LncsOptions := {}) :
-    Edition where
+def Edition.lncs
+    (name := "lncs") (label := "LNCS version") (options : LncsOptions := {})
+    (captionPlacements : List (Name × CaptionPlacement) := [])
+    : Edition where
   name
   label
   template := ``Template.lncs
   properties := .ofList [(`format, "TeX")]
   options := toJson options
+  captionPlacements := captionPlacementsOfList captionPlacements

@@ -12,6 +12,7 @@ set_option doc.verso true
 
 public section
 
+open Lean (Name)
 open Verso.Doc (Part)
 open Verso.Stem
 
@@ -32,6 +33,11 @@ structure Template where
   build product.
   -/
   build : Edition → Part Article → TraverseState → (outDir : System.FilePath) → BuildM System.FilePath
+  /--
+  Where the captions of each counter's numbered blocks go in the template's editions. Counters that
+  aren't listed fall back to their kind's placement.
+  -/
+  captionPlacements : Lean.NameMap CaptionPlacement := {}
 
 /-- Article templates by their declaration names. -/
 abbrev Templates := Lean.NameMap Template

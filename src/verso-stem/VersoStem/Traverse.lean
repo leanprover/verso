@@ -456,12 +456,33 @@ structure PermalinkTarget where
 def PermalinkTarget.anchor (target : PermalinkTarget) : Option String :=
   target.htmlId.map (s!"#{·}")
 
-/--
-Information that tracks the current context of traversal for a document.
--/
+/-- How a counter numbers its blocks in HTML. -/
+inductive NumberingScheme where
+  /--
+  Blocks are numbered within the sections at the given depth, such as 2.1 and 2.2 for depth 1. The
+  count restarts in each such section. Blocks outside numbered sections at that depth are numbered
+  through the document, as are all blocks at depth 0.
+  -/
+  | withinSections (depth : Nat)
+deriving DecidableEq, Repr, Inhabited
+
+/-- Blocks are numbered 1, 2, 3 through the document. -/
+abbrev NumberingScheme.document : NumberingScheme := .withinSections 0
+
+/-- Where a numbered block's caption goes, relative to its content. -/
+inductive CaptionPlacement where
+  /-- The caption comes before the content, as is usual for tables. -/
+  | above
+  /-- The caption comes after the content, as is usual for figures. -/
+  | below
+deriving DecidableEq, Hashable, Repr, ToJson, FromJson
+
+/-- Information that tracks the current context of traversal for a document. -/
 structure TraverseContext where
-  /-- The current URL path - will be {lean (type:="Path")}`#[]` for non-HTML output or in the root -/
-  path : Path := #[]
+  /--
+  The current URL path - will be {lean (type:="Path")}`Path.root` for non-HTML output or in the root
+  -/
+  path : Path := .root
   /-- The path from the root to the current header -/
   headers : Array PartHeader := #[]
   /-- The path from the current header to the current block -/
@@ -473,6 +494,17 @@ structure TraverseContext where
   permalinks point. The default makes no links, so the HTML doesn't show permalink widgets.
   -/
   permalinkHref : PermalinkTarget → Option String := fun _ => none
+  /--
+  The numbering scheme of each counter of numbered blocks. Counters have the full names of the
+  directives of numbered blocks. The genre that builds the context decides them. Counters that
+  aren't listed are numbered through the document.
+  -/
+  numberingSchemes : Lean.NameMap NumberingScheme := {}
+  /--
+  Where the captions of each counter's numbered blocks go. Counters that aren't listed use their
+  kind's placement.
+  -/
+  captionPlacements : Lean.NameMap CaptionPlacement := {}
 def TraverseContext.inFile (self : TraverseContext) (file : String) : TraverseContext :=
   {self with path := self.path.push file}
 

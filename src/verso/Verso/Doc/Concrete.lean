@@ -169,7 +169,7 @@ public meta def document : Parser where
             let endPos :=
               if contentsEnd ≤ c.inputString.rawEndPos then contentsEnd else c.inputString.rawEndPos
             let s :=
-              Verso.Parser.document (blockContext := { maxDirective := some (colons - 1) })
+              Verso.Parser.document (blockContext := { maxDirective := some colons })
                 (c.setEndPos endPos (by unfold endPos; split <;> simp [*])) s
             if s.hasError then
               s
@@ -201,7 +201,7 @@ where
     else
       -- The blocks start at or right of the colons' column, which a saved position enforces.
       let startPos := s.pos
-      let blockContext := {maxDirective := some (opener.length - 1)}
+      let blockContext := {maxDirective := some opener.length}
       let s := adaptCacheableContextFn ({ · with savedPos? := indent })
         (ignoreFn Lean.Doc.Parser.lineTailWsFn >> blocksFn blockContext) c s
       if s.hasError then s

@@ -25,7 +25,7 @@ open Verso.Doc (Part)
 open Verso.Stem
 open Verso.Output Html
 open Lean (Html)
-open Lean (ToJson FromJson toJson fromJson?)
+open Lean (Name ToJson FromJson toJson fromJson?)
 
 /-- The stylesheet for the page layout of HTML editions. -/
 def articleCss : String := include_str "../../../../static-web/article/article.css"
@@ -293,10 +293,13 @@ def Template.html : Template where
     return index
 
 /-- The HTML edition, which every article has unless it lists its editions. -/
-def Edition.html (name := "html") (label := "HTML version") (options : HtmlOptions := {}) :
-    Edition where
+def Edition.html
+    (name := "html") (label := "HTML version") (options : HtmlOptions := {})
+    (captionPlacements : List (Name × CaptionPlacement) := [])
+    : Edition where
   name
   label
   template := ``Template.html
   properties := .ofList [(`format, "HTML")]
   options := toJson options
+  captionPlacements := captionPlacementsOfList captionPlacements

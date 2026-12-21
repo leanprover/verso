@@ -30,6 +30,14 @@ Shows JSON as a `json%` term.
 public scoped instance : Repr Json where
   reprPrec v := Repr.addAppParen <| "json%" ++ v.render
 
+/-- Name maps are equal when they have the same entries. -/
+public scoped instance [BEq α] : BEq (NameMap α) where
+  beq x y := x.toList == y.toList
+
+/-- Hashes a name map's entries, which are ordered by name. -/
+public scoped instance [Hashable α] : Hashable (NameMap α) where
+  hash m := hash m.toList
+
 end Verso.Instances
 
 instance : Quote String (k := ``docComment) where
