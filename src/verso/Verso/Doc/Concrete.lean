@@ -348,8 +348,8 @@ def versoBlock.parenthesizer := PrettyPrinter.Parenthesizer.visitToken
 @[combinator_formatter block]
 def versoBlock.formatter := PrettyPrinter.Formatter.visitAtom Name.anonymous
 
-scoped syntax (name := addBlockCmd) block : command
-scoped syntax (name := addLastBlockCmd) block : command
+scoped syntax (name := addBlockCmd) block+ : command
+scoped syntax (name := addLastBlockCmd) block+ : command
 end
 
 /-!
@@ -364,24 +364,32 @@ private meta def replaceCategoryParser (cat : Name) (p : ParserFn) : Command.Com
     fun n => if n == cat then p else st n)
 
 /--
-The ending position of the last Verso command that was successfully parsed.
+Parses top-level blocks for as long as the next one begins with a Lean comment.
 
-The Lean command parser automatically skips whitespace and comments, but Lean comments can be Verso text, so we need to rewind and handle this ourself.
+Because Verso replaces Lean's command parser with its own block parser, it is subject to the way
+that Lean's parser skips whitespace after a command. This would cause blocks that begin with
+something that could be a Lean comment to lose some of their content. Continuing to parse blocks
+that begin this way means that Lean never gets to skip these supposed comments.
 -/
-meta initialize lastVersoEndPosExt : EnvExtension (Option String.Pos.Raw) ← registerEnvExtension (pure none)
+private meta partial def commentLedBlocksFn : ParserFn := fun c s =>
+  let skipped := Lean.Parser.whitespace c s
+  if c.atEnd s.pos || skipped.hasError || skipped.pos == s.pos then s
+  else
+    let s := blockCommandRecovery c s
+    if s.hasError then s else commentLedBlocksFn c s
 
 /--
-Parses each top-level block as either an `addBlockCmd` or an `addLastBlockCmd`. (This is what
-Verso uses to replace the command parser.)
+Parses a top-level block, along with any following blocks that begin with a Lean comment, as an
+`addBlockCmd` or an `addLastBlockCmd`. (This is what Verso uses to replace the command parser.)
 -/
 private meta def versoBlockCommandFn : ParserFn := fun c s =>
   let iniSz  := s.stackSize
-  let lastPos? := lastVersoEndPosExt.getState c.env
-  let s := lastPos? |>.map s.setPos |>.getD s
-  let s := blockCommandRecovery c s
+  let s := (blockCommandRecovery >> commentLedBlocksFn) c s
   if s.hasError then s
-  else if c.atEnd s.pos then s.mkNode ``addLastBlockCmd iniSz
-  else s.mkNode ``addBlockCmd iniSz
+  else
+    let s := s.mkNode nullKind iniSz
+    if c.atEnd s.pos then s.mkNode ``addLastBlockCmd iniSz
+    else s.mkNode ``addBlockCmd iniSz
 
 elab (name := docTerm') "#doc" "(" genre:term ")" title:str docArrow text:completeDocument eoi : term => do
   findGenreTm genre
@@ -514,16 +522,42 @@ def emptyDocument.parenthesizer := PrettyPrinter.Parenthesizer.visitArgs (pure (
 @[combinator_formatter emptyDocument]
 def emptyDocument.formatter := PrettyPrinter.Formatter.visitArgs (pure ())
 
+/--
+Parses the top-level blocks right after the `=>` of a `#doc` command that begin with a Lean comment.
+-/
+public meta def commentLedBlocks : Parser :=
+  withAntiquot (mkAntiquot "commentLedBlocks" `Verso.Parser.commentLedBlocks) {
+    fn := fun c s =>
+      let iniSz := s.stackSize
+      let s := Verso.Doc.Concrete.commentLedBlocksFn c s
+      if s.hasError then s else s.mkNode `Verso.Parser.commentLedBlocks iniSz
+  }
+
+@[combinator_parenthesizer commentLedBlocks]
+def commentLedBlocks.parenthesizer := PrettyPrinter.Parenthesizer.visitArgs (pure ())
+
+@[combinator_formatter commentLedBlocks]
+def commentLedBlocks.formatter := PrettyPrinter.Formatter.visitArgs (pure ())
+
 end Verso.Parser
 
 namespace Verso.Doc.Concrete
 
 open Lean Verso Parser Doc Elab
 
-syntax (name := replaceDoc) "#doc " "(" term ") " str docArrow (emptyDocument)? : command
+syntax (name := replaceDoc) "#doc " "(" term ") " str docArrow commentLedBlocks (emptyDocument)? : command
+
+/--
+Elaborates `blocks` as the document's next top-level blocks.
+
+An error in one block is logged and the remaining blocks still run. An interrupt is rethrown.
+-/
+private meta def runVersoBlocks (blocks : Array VersoBlock) : Command.CommandElabM Unit :=
+  for b in blocks do
+    withLogging <| runVersoBlock b
 
 elab_rules : command
-  | `(command|#doc ( $genreSyntax:term ) $title:str =>%$tok $[$empty]?) => open Lean Parser Elab Command in do
+  | `(command|#doc ( $genreSyntax:term ) $title:str => $leading:commentLedBlocks $[$empty]?) => open Lean Parser Elab Command in do
   startDoc genreSyntax title
 
   -- Sets up basic incremental evaluation of documents by replacing Lean's command-by-command parser
@@ -531,40 +565,24 @@ elab_rules : command
   modifyEnv fun env => originalCatParserExt.setState env (categoryParserFnExtension.getState env)
   replaceCategoryParser `command versoBlockCommandFn
 
-  -- The document's first block starts after the arrow's trailing whitespace.
-  if let some contentStart := tok.getTrailingTailPos? then
-    modifyEnv fun env => lastVersoEndPosExt.setState env (some contentStart)
+  runVersoBlocks <| leading.raw.getArgs.map (⟨·⟩)
 
-  -- Edge case: if there are no blocks after the =>, the replacement command parser isn't called, so
-  -- this command finishes the document. Its syntax ends with `emptyDocument` exactly in this case.
+  -- The replacement command parser isn't called when there are no blocks after this command's
+  -- blocks, so this command finishes the document. Its syntax ends with `emptyDocument` exactly in
+  -- this case.
   if empty.isSome then
     finishDoc
 
-open Command in
-/--
-Updates the saved Verso parser position to the end of `b`'s trailing whitespace.
--/
-private meta def updatePos (b : VersoBlock) : CommandElabM Unit := do
-  let endPos? :=
-    if b.raw.isMissing then
-      none
-    else
-      b.raw.getTrailingTailPos?
-  modifyEnv fun env => lastVersoEndPosExt.setState env endPos?
-
 @[command_elab addBlockCmd]
 public meta def elabVersoBlock : Command.CommandElab
-  | `(addBlockCmd| $b:block) => do
-    updatePos b
-    runVersoBlock b
+  | `(addBlockCmd| $bs:block*) => runVersoBlocks bs
   | _ => throwUnsupportedSyntax
 
 @[command_elab addLastBlockCmd]
 public meta def elabVersoLastBlock : Command.CommandElab
-  | `(addLastBlockCmd| $b:block) => do
-    updatePos b
-    -- Verso finishes the document even when its last block fails. An interrupt is rethrown, and then
-    -- Verso does not finish the document.
-    withLogging <| runVersoBlock b
+  | `(addLastBlockCmd| $bs:block*) => do
+    -- Verso finishes the document even when a block fails. An interrupt is rethrown, and then Verso
+    -- does not finish the document.
+    runVersoBlocks bs
     finishDoc
   | _ => throwUnsupportedSyntax
