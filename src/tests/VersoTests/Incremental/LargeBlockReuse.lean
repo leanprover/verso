@@ -17,7 +17,7 @@ auxiliary definitions that contain the elements of a block's large arrays, and t
 definition refers to them. A reused block restores the environment that was saved after it, so its
 chunks must be part of that environment. After an edit in a late item of a large list, the items
 before it are reused, and the list's chunks are made again when the list is compiled. The children
-of a large incremental directive behave in the same way.
+of a large incremental directive behave in the same way, also when they are elaborated by priority.
 
 A failure means that after an edit that reuses the large block, the document differs from a fresh
 elaboration of the same text, or can't be evaluated. The tests elaborate documents with Lean's
@@ -42,6 +42,20 @@ public meta def forest : Verso.Doc.Elab.IncrementalDirectiveExpanderOf Unit
   | (), contents =>
     return Verso.Doc.Elab.Incremental.elabChildrenThen contents
       fun xs => ``(Verso.Doc.Block.concat $xs)
+
+/-- Priority 1 for a block that uses the role {name}`stamp`, and 0 for every other block. -/
+meta def stampedFirst (b : Lean.Doc.VersoBlock) : Verso.Doc.Elab.CallbackM Nat :=
+  return if (b.raw.find? fun s => s.isIdent && s.getId == `stamp).isSome then 1 else 0
+
+/--
+A directive whose value is its children's blocks, which elaborates the blocks that use the role
+{name}`stamp` first.
+-/
+@[directive]
+public meta def grove : Verso.Doc.Elab.IncrementalDirectiveExpanderOf Unit
+  | (), contents =>
+    return Verso.Doc.Elab.Incremental.elabChildrenThen contents
+      (fun xs => ``(Verso.Doc.Block.concat $xs)) (priority := stampedFirst)
 
 /--
 Elaborates {name}`input` as commands in the current environment, reusing the results of the
@@ -121,6 +135,23 @@ meta def largeDirective : String := Id.run do
   for i in 1...950 do
     out := out ++ s!"Tree number {i} grows in the forest.\n\n"
   return out ++ ":::\n"
+
+/--
+The directive {name}`grove` with 951 paragraphs, whose array of blocks is compiled in chunks. The
+last paragraph has the role {lit}`stamp`, so it is elaborated first.
+-/
+meta def largePriorityDirective : String := Id.run do
+  let mut out := ":::grove\n"
+  for i in 0...950 do
+    out := out ++ s!"Tree number {i} grows in the forest.\n\n"
+  return out ++ "Tree number 950 {stamp}[] grows in the forest.\n:::\n"
+
+/--
+{name}`largePriorityDirective` with an edit in its paragraph number 940. The edit keeps the text's
+length, so the children after it keep their positions.
+-/
+meta def editedLargePriorityDirective : String :=
+  largePriorityDirective.replace "Tree number 940 grows" "Tree number 940 rises"
 
 /-- {name}`largeDirective` with an edit in its paragraph number 940. -/
 meta def editedLargeDirective : String :=
@@ -212,3 +243,17 @@ run_cmd do
     #docs (Verso.Doc.Genre.none) trees \"Trees\" :=\n:::::::\n" ++ directive ++
     "Leaves change color in the fall.\n:::::::\n"
   checkReused (docs largeDirective) (docs editedLargeDirective) `trees
+
+/-
+After an edit in a large incremental directive whose children are elaborated by priority, the
+children before the edited one in the order of elaboration are reused. Among them is the last child,
+which comes after the edit in the text and keeps its position. The directive is compiled in chunks.
+-/
+/-- info: reused: true, chunks: true, same as a fresh elaboration: true -/
+#test_msgs in
+run_cmd do
+  let doc (directive : String) :=
+    "open Verso.Tests.Incremental.LargeBlockReuse\n\n\
+      #doc (Verso.Doc.Genre.none) \"Trees\" =>\n\n" ++ directive
+  checkReused (doc largePriorityDirective) (doc editedLargePriorityDirective)
+    (docName (← getMainModule))

@@ -6,6 +6,7 @@ Author: David Thrane Christiansen
 module
 public import Lean.Data.Position
 public import Verso.Doc.Concrete.BlockOutline
+import Std.Data.HashMap
 
 set_option doc.verso true
 
@@ -22,7 +23,8 @@ The block size of a block syntax node is the number of block syntax nodes in its
 itself. List items and description list items count as blocks. Reuse is prefix-based at every
 level. The reused size is the total size of the largest block syntax nodes that end at or before
 the reuse boundary. The reusable size is the total size of the largest block syntax nodes that the
-edit leaves unchanged.
+edit leaves unchanged. Children elaborated out of source order, such as those of a directive with
+priorities, are measured along the order of elaboration that their trace records give.
 -/
 
 namespace Verso.Doc.Concrete.ReuseMeasure
@@ -70,13 +72,86 @@ public def parseBlockChildTrace (msg : String) : Array BlockOutline :=
 public def totalSize (blocks : Array BlockOutline) : Nat := blocks.foldl (· + ·.size) 0
 
 /--
+Whether two block outlines have the same range and kind. A list with one item has the item's
+range, so children are matched by kind as well.
+-/
+@[expose] public def sameChild (r b : BlockOutline) : Bool :=
+  r.startPos == b.startPos && r.stopPos == b.stopPos && r.kind == b.kind
+
+/--
+The place in the order of elaboration that one of the trace records {name}`records` gives a child
+for which {name}`same` is true.
+-/
+public def placeOf? (records : Array BlockElabOutline) (same : BlockOutline → Bool) :
+    Option Nat :=
+  records.findSome? fun r => if r.blocks[0]?.any same then r.place? else none
+
+/--
+The places in the order of elaboration that the trace records {name}`records` give, by the
+{name}`key` of each record's first block. For each key, the first record with a place counts.
+-/
+def placesBy [BEq α] [Hashable α] (key : BlockOutline → α)
+    (records : Array BlockElabOutline) : Std.HashMap α Nat :=
+  records.foldl (init := {}) fun places r =>
+    match r.blocks[0]?, r.place? with
+    | some b, some place => places.insertIfNew (key b) place
+    | _, _ => places
+
+/-- The range and kind of a block outline, which {name}`sameChild` compares. -/
+def rangeKey (b : BlockOutline) : String.Pos.Raw × String.Pos.Raw × Name :=
+  (b.startPos, b.stopPos, b.kind)
+
+/--
+The children of {name}`p` in the order of elaboration given by the trace records {name}`before`, up
+to the first child whose place differs in one of the states whose trace records are {name}`later`.
+
+A child without a place in {name}`before` is at its index in source order. In a state of
+{name}`later`, a child's record is the one with the child's start and kind, since a child that
+contains the edit ends elsewhere there. A child without a record in a state of {name}`later` keeps
+its place there.
+-/
+public def childrenInOrder (before : Array BlockElabOutline)
+    (later : Array (Array BlockElabOutline)) (p : BlockOutline) : Array BlockOutline :=
+  let places := placesBy rangeKey before
+  let placed := p.children.zipIdx.map fun (k, i) => (places.getD (rangeKey k) i, k)
+  let ordered := placed.qsort (·.1 < ·.1)
+  let startKey (b : BlockOutline) := (b.startPos, b.kind)
+  let laterPlaces := later.map (placesBy startKey)
+  ordered.zipIdx.takeWhile (fun ((place, k), i) =>
+    place == i && laterPlaces.all fun places => places[startKey k]?.all (· == i))
+    |>.map (·.1.2)
+
+/--
+Whether the trace records {name}`records` show that the children of {name}`p` are elaborated in an
+order other than source order.
+-/
+def elaboratedOutOfOrder (records : Array BlockElabOutline) (p : BlockOutline) : Bool :=
+  p.children.zipIdx.any fun (k, i) => (placeOf? records (sameChild k)).any (· != i)
+
+/--
+The total size of the largest block syntax nodes among {name}`blocks` that are among the reused
+children {name}`reusedChildren`.
+-/
+def recordedReusedSize (blocks reusedChildren : Array BlockOutline) : Nat :=
+  blocks.foldl (init := 0) fun acc b =>
+    if reusedChildren.any (sameChild b) then acc + b.size
+    else acc + recordedReusedSize b.children reusedChildren
+decreasing_by have := Array.sizeOf_lt_of_mem ‹b ∈ blocks›; cases b; grind
+
+/--
 The total size of the largest block syntax nodes that end at or before a position. Nodes without a
 range are left out, but their children are counted.
+
+When the trace records {name}`records` show that a node's children are elaborated out of source
+order, the children are counted by {name}`recordedReusedSize` with the reused children
+{name}`reusedChildren`.
 -/
-def reusedSize (blocks : Array BlockOutline) (boundary : String.Pos.Raw) : Nat :=
+def reusedSize (blocks : Array BlockOutline) (boundary : String.Pos.Raw)
+    (records : Array BlockElabOutline) (reusedChildren : Array BlockOutline) : Nat :=
   blocks.foldl (init := 0) fun acc b =>
     if b.range?.isSome && b.stopPos ≤ boundary then acc + b.size
-    else acc + reusedSize b.children boundary
+    else if elaboratedOutOfOrder records b then acc + recordedReusedSize b.children reusedChildren
+    else acc + reusedSize b.children boundary records reusedChildren
 decreasing_by have := Array.sizeOf_lt_of_mem ‹b ∈ blocks›; cases b; grind
 
 /--
@@ -108,13 +183,35 @@ def unchangedBy (editPos : String.Pos.Raw) (after : Array BlockOutline)
 def lastStop? (blocks : Array BlockOutline) : Option String.Pos.Raw :=
   (blocks.getMax? fun last b => last.startPos < b.startPos).map (·.stopPos)
 
-/-- The total size of the largest block syntax nodes that {name}`unchangedBy` finds unchanged. -/
+/--
+The total size of the largest block syntax nodes that {name}`unchangedBy` finds unchanged.
+
+When the trace records {name}`records` show that a node's children are elaborated out of source
+order, the children are reusable along the order of {name}`childrenInOrder`, with the trace records
+{name}`later` after the edit. The reusable children are the unchanged ones before the first changed
+child in that order, and a child with an equal outline after the edit is unchanged. The first
+changed child's own reusable nodes count too.
+-/
 def reusableSize (blocks : Array BlockOutline) (editPos : String.Pos.Raw)
-    (after : Array BlockOutline) (lastStop : Option String.Pos.Raw := none) : Nat :=
+    (after : Array BlockOutline) (lastStop : Option String.Pos.Raw)
+    (records later : Array BlockElabOutline) : Nat :=
   blocks.foldl (init := 0) fun acc b =>
     if unchangedBy editPos after lastStop b then acc + b.size
-    else acc + reusableSize b.children editPos after lastStop
-decreasing_by have := Array.sizeOf_lt_of_mem ‹b ∈ blocks›; cases b; grind
+    else if elaboratedOutOfOrder records b then
+      let ordered := childrenInOrder records #[later] b
+      let kept := ordered.takeWhile fun k =>
+        unchangedBy editPos after lastStop k || after.contains k
+      let next? := ordered[kept.size]?
+      acc + b.children.foldl (init := 0) fun acc k =>
+        if kept.contains k then acc + k.size
+        else if next? == some k then
+          acc + reusableSize k.children editPos after lastStop records later
+        else acc
+    else acc + reusableSize b.children editPos after lastStop records later
+decreasing_by
+  all_goals have := Array.sizeOf_lt_of_mem ‹b ∈ blocks›
+  · have := Array.sizeOf_lt_of_mem ‹k ∈ b.children›; cases b; cases k; grind
+  · cases b; grind
 
 /-- Where a reuse boundary came from. -/
 public inductive BoundarySource where
@@ -145,10 +242,15 @@ top-level block syntax nodes {name}`blocks` before the edit and {name}`after` it
 are the positions of the {lit}`reuse stopped` messages that are new since before the edit.
 {name}`newBlocks?`, if it is given, lists the top-level blocks whose trace records are new since
 before the edit, which shows that they were elaborated after it.
+
+{name}`childRecords` and {name}`childRecordsAfter` are the trace records of children before and
+after the edit. A child whose record is unchanged was reused. They give the reuse inside nodes whose
+children are elaborated out of source order.
 -/
 public def measure (blocks : Array BlockOutline) (editPos : String.Pos.Raw)
     (newStops : Array String.Pos.Raw) (after : Array BlockOutline := #[])
-    (newBlocks? : Option (Array BlockOutline) := none) : ReuseResult :=
+    (newBlocks? : Option (Array BlockOutline) := none)
+    (childRecords childRecordsAfter : Array BlockElabOutline := #[]) : ReuseResult :=
   let fallback : String.Pos.Raw := (blocks.map (·.startPos) |>.filter (· ≤ editPos)).max?.getD 0
   -- The new `reuse stopped` messages give a boundary: the latest one at or before the edit, or else
   -- the earliest one after it. An edit in the whitespace after a block can lead to a message after
@@ -181,8 +283,9 @@ public def measure (blocks : Array BlockOutline) (editPos : String.Pos.Raw)
     | none, none => if newBlocks?.isSome then capped editPos .nothingElaborated
       else (fallback, .enclosingBlock)
   let after := after.flatMap BlockOutline.flatten
-  { reused := reusedSize blocks boundary,
-    reusable := reusableSize blocks editPos after (lastStop? blocks),
+  let reusedChildren := childRecordsAfter.filter childRecords.contains |>.flatMap (·.blocks)
+  { reused := reusedSize blocks boundary childRecords reusedChildren,
+    reusable := reusableSize blocks editPos after (lastStop? blocks) childRecords childRecordsAfter,
     total := totalSize blocks, boundarySource := source }
 
 /-- A size as a percentage of a total, with one decimal. -/
