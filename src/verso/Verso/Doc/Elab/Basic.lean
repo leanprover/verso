@@ -31,22 +31,26 @@ public inductive FinishedPart where
 deriving Repr, BEq
 
 /--
-From a finished part, constructs syntax that denotes its {lean}`Part` value.
+From a finished part, constructs syntax that denotes its {lean}`Part` value. The term of each part's
+array of blocks is that of {name}`blocksTerm`, which by default is the array literal of the blocks.
 -/
 public partial def FinishedPart.toSyntax [Monad m] [MonadQuotation m]
     (genre : TSyntax `term)
+    (blocksTerm : Array (TSyntax `term) → m Term := fun blocks => do
+      -- Adding type annotations works around a limitation in list and array elaboration, where
+      -- intermediate let bindings introduced by "chunking" the elaboration may fail to infer types
+      let typedBlocks ← blocks.mapM fun b => `(($b : Block $genre))
+      `(#[$typedBlocks,*]))
     : FinishedPart → m Term
   | .mk _rangeStx _selectionStx titleInlines titleString metadata blocks subParts _endPos => do
-    let subStx ← subParts.mapM (toSyntax genre)
+    let subStx ← subParts.mapM (toSyntax genre blocksTerm)
     let metaStx ←
       match metadata with
       | none => ``(none)
       | some stx => ``(some $stx)
     let metaStx ← ``(($metaStx : Option (Verso.Doc.Genre.PartMetadata $genre)))
-    -- Adding type annotations works around a limitation in list and array elaboration, where intermediate
-    -- let bindings introduced by "chunking" the elaboration may fail to infer types
-    let typedBlocks ← blocks.mapM fun b => `(($b : Block $genre))
-    ``(Part.mk #[$titleInlines,*] $(quote titleString) $metaStx #[$typedBlocks,*] #[$subStx,*])
+    ``(Part.mk #[$titleInlines,*] $(quote titleString) $metaStx $(← blocksTerm blocks)
+      #[$subStx,*])
   | .included name => ``(VersoDoc.toPart $name)
 
 /-- Replace a finished part's metadata, preserving its source-range anchors and contents. -/

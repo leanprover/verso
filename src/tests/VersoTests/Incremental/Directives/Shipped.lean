@@ -173,6 +173,57 @@ run_cmd do
     out := out.push s!"{(← reportedAt tree).filter (·.2.startsWith "#[") |>.map (·.2)}"
   logInfo ("\n".intercalate out.toList)
 
+/-- A role whose term has the type {name}`Nat` where an inline is expected. -/
+@[role]
+def mistypedInCell : Verso.Doc.Elab.RoleExpanderOf Unit
+  | (), _ => ``(Verso.Doc.Inline.text (5 : Nat))
+
+unsafe def evalManualDocUnsafe (env : Environment) (opts : Options) (n : Name) :
+    IO (Verso.Doc.VersoDoc Verso.Genre.Manual) :=
+  IO.ofExcept <| env.evalConst (Verso.Doc.VersoDoc Verso.Genre.Manual) opts n (checkMeta := false)
+
+/--
+Evaluates the document of the genre {name}`Verso.Genre.Manual` that is defined by the constant
+{name}`n` of {name}`env`.
+-/
+@[implemented_by evalManualDocUnsafe]
+opaque evalManualDoc (env : Environment) (opts : Options) (n : Name) :
+    IO (Verso.Doc.VersoDoc Verso.Genre.Manual)
+
+open Verso.Stem in
+/-- The contents of the cells of the tables in the block {name}`b`, at any depth. -/
+partial def tableCells (b : Verso.Doc.Block Verso.Genre.Manual) :
+    Array (Array (Verso.Doc.Block Verso.Genre.Manual)) :=
+  match b with
+  | .other b' bs =>
+    if b'.name == ``Block.table then
+      bs.flatMap fun | .ul cells => cells.map (·.contents) | _ => #[]
+    else bs.flatMap tableCells
+  | .concat bs => bs.flatMap tableCells
+  | _ => #[]
+
+/-
+A table of 65 rows has its first row's cell in the header and its last row's text in the last
+cell, also when the first row's cell has an error, which makes the chunk of the first 64 cells fail
+to compile.
+-/
+/--
+info: cells: 65, header: #[para ], last: #[para Row 64]
+-/
+#test_msgs in
+run_cmd do
+  let rows := String.join <| (List.range 65).map fun i =>
+    s!"*\n  * Row {i}\
+      {if i == 0 then " {Verso.Tests.Incremental.Directives.Shipped.mistypedInCell}[]" else ""}\n"
+  let st ← elabInput (docs "Verso.Genre.Manual" "Verso.Genre.Manual"
+    s!":::table +header\n{rows}:::\n") none
+  waitForAll (toSnapshotTree st.initialSnap)
+  let doc ← evalManualDoc st.commandState.env (← getOptions) `trees
+  let cells := doc.toPart.content.flatMap tableCells
+  let describe (cell : Option (Array (Verso.Doc.Block Verso.Genre.Manual))) :=
+    s!"{(cell.getD #[]).map summary}"
+  logInfo m!"cells: {cells.size}, header: {describe cells[0]?}, last: {describe cells.back?}"
+
 /- Reuse of a table's rows and cells after an edit in its last cell. -/
 /--
 info: first row reused: true, first cell of the second row reused: true

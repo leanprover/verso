@@ -588,10 +588,10 @@ partial def topLevelBlocks (part : Part) : Array Block :=
 /--
 The numbers of top-level blocks and of children of containers in generated documents are those of
 their sizes. In small documents, containers have one to four children and items one or two. Medium
-documents have 36 top-level blocks, and those that are containers have three to eight children,
-with one to three in each item. In very large documents, some top-level containers have 20 to 200
-children; the test uses 120 top-level blocks in place of 480. Every other container is as in small
-documents. Sizes that are none of the three, with five top-level blocks and every top-level
+documents have 36 top-level blocks, and those that are containers have three to eight or 60 to 140
+children, with one to three in each item. In very large documents, some top-level containers have
+20 to 200 children; the test uses 120 top-level blocks in place of 480. Every other container is as
+in small documents. Sizes that are none of the three, with five top-level blocks and every top-level
 container large with six children, give such documents.
 -/
 @[test]
@@ -613,8 +613,9 @@ def containerSizesPerClass : Test := do
       let (outer, inner) := cs.partition (·.outermost)
       assertTrue (inner.all small) "every container inside a top-level block's is small"
       assertTrue (outer.all fun c => if c.item then 1 ≤ c.children && c.children ≤ 3
-          else 3 ≤ c.children && c.children ≤ 8)
-        "every top-level container has three to eight children and one to three in each item"
+          else 3 ≤ c.children && c.children ≤ 8 || 60 ≤ c.children && c.children ≤ 140)
+        "every top-level container has three to eight or 60 to 140 children, and one to three in \
+          each item"
     result s!"{p.name} very large" do
       let cs ← sample { Sizes.veryLarge with topLevelBlocks := 120, parts := 40 } (List.range 3)
       let large (c : ContainerSize) :=

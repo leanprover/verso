@@ -51,7 +51,7 @@ public meta def warningList : BlockExpander
     let genre := (← readThe DocElabContext).genreSyntax
     let items ← Incremental.elabChildrenByPriority (v.items.map (·.stx.raw)) fun item _ => do
       let blocks ← Incremental.elabChildren (item[1].getArgs.map (⟨·⟩))
-      ``(Verso.Doc.ListItem.mk (α := Verso.Doc.Block $(⟨genre⟩)) #[$blocks,*])
+      ``(Verso.Doc.ListItem.mk (α := Verso.Doc.Block $(⟨genre⟩)) $blocks)
     let log ← Core.getMessageLog
     logInfo m!"after the items: errors {log.hasErrors}, \
       messages {log.reportedPlusUnreported.size}"
