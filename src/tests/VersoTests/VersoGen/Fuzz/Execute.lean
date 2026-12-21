@@ -260,6 +260,90 @@ def reuseFailureOneBlockBefore : Test := do
   | f => failHere s!"expected a reuse failure, got {(f.map (·.describe)).getD "none"}"
 
 /--
+Tests that a reuse violation from the reuse fault is reported after the LSP edit at which the fault
+is sent, with the delay {name}`Delay.waitForDiagnostics`. In the second case, only the check of the
+last LSP edit can find the violation, since no block ends before the whole sequence's first change.
+-/
+@[test]
+def reuseFailureAfterLaterLspEdit : Test := do
+  if ← skipped then return
+  let base : Part := .mk "Trees" (blocks := #[para "Oaks grow slowly.", para "Birches grow fast.",
+    para "Maples turn red.", para "Pines stay green.", para "Elms stand tall."])
+  -- In the fuzz run, a link is inserted into the paragraph at the path and the link's definition at
+  -- the end of the document, as two LSP edits.
+  let failure (path : List Nat) (name : String) : TestM (Option Failure) := do
+    let link : Unidentified.Edit := .reference (.mk 1 (.link #[.text "acorns"] (.ref "acorns"))
+      (.linkDef "acorns" "https://example.com/acorns") .documentEnd)
+    let script ← IO.ofExcept <| pathScript manualProfile base [(.mk path link, .wholeHunks)]
+    let config :=
+      { testRunConfig with languageServerChecks := false, intermediateStates := .none, hovers := 0 }
+    let run : Run := { delay := .waitForDiagnostics, hoverSeed := 0, config, script }
+    execute { testConfig name with injectedFault := some .reuse } run
+  let expect (edit : String) (f : Option Failure) : TestM Unit := match f with
+    | some (.reuse _ detail) =>
+      assertTrue (detail.startsWith s!"after LSP edit {edit}") s!"reported elsewhere: {detail}"
+    | f => failHere s!"expected a reuse failure, got {(f.map (·.describe)).getD "none"}"
+  result "a violation after an LSP edit that isn't the last" do
+    -- With the link in the third paragraph, the first two paragraphs end before the first LSP edit.
+    expect "1 of 2" (← failure [2] "reuse-first-lsp-edit")
+  result "a violation after the last LSP edit, which follows a change before it" do
+    -- After the first LSP edit, in the first paragraph, the oracle requires no block to be reused,
+    -- since no block ends before that edit. After the second, at the end of the document, it
+    -- requires the first four paragraphs to be reused.
+    expect "2 of 2" (← failure [0] "reuse-last-lsp-edit")
+
+/--
+A fuzz run of seed 1066, shrunk, whose edit wraps a part's code block in a blockquote and is sent
+with the {lit}`garbage` splitting strategy. The fuzzer waits for the diagnostics after each LSP
+edit, and the language server checks, the comparison of intermediate states and hovers are off.
+-/
+def unclosedCodeRun : Except String Run := do
+  fromJson? <| ← Json.parse r#"{
+    "hoverSeed": 717580911, "delay": "waitForDiagnostics",
+    "config": {"timeLimit": 60000, "languageServerChecks": false, "intermediateStates": "none",
+      "hovers": 0, "proofStates": 0},
+    "script": {"provenance": "byPath", "profile": "manual",
+      "edits": [{"steps": 2, "splitSeed": 423281781, "split": "garbage",
+        "edit": {"sibling": {"edit": {"wrap":
+          {"stop": 1, "start": 0, "container": {"blockquote": {"id": 99}}}}}}}],
+      "base": {"title": "Lorem", "metadata": [], "id": 0, "blocks": [],
+        "subParts": [{"title": "Nisi", "subParts": [], "metadata": [], "id": 17,
+          "blocks": [{"code": {"name": "lean", "id": 42, "args": "",
+            "lines": [{"text": "def suspendisse_9c222b2f : Nat := 47", "id": 43}]}}]}]}}}"#
+
+/--
+Tests that the reuse oracle accepts an LSP edit that extends the last top-level block before it, so
+that the server elaborates that block again. The fuzz run of {name}`unclosedCodeRun` is approved by
+every oracle, while {name}`reuseViolation?` with {lit}`oneEdit` true reports a violation after one
+of its LSP edits.
+-/
+@[test]
+def reuseAllowsExtendedBlock : Test := do
+  if ← skipped then return
+  let run ← IO.ofExcept unclosedCodeRun
+  let replayed ← IO.ofExcept run.script.replay
+  let path := scratchDir "." "fuzz-execute" / "reuse-extended-block-replay.lean"
+  let strict ← withServer "." reuseTraceOptions fun server => do
+    let doc ← server.openDoc path replayed.texts[0]!
+    let mut prev ← doc.diagnostics
+    let mut text := replayed.texts[0]!
+    let mut strict := false
+    for e in replayed.sequences.flatten do
+      let last := text
+      text := applyTextEdit text e
+      doc.change e
+      let diags ← doc.diagnostics
+      let editPos := last.firstDiffPos text
+      strict := strict ||
+        (reuseViolation? text (blockOutlines prev) editPos (oneEdit := true) prev diags).isSome
+      prev := diags
+    return strict
+  try IO.FS.removeFile path catch _ => pure ()
+  assertTrue strict "the rule for one LSP edit reports no LSP edit of the run"
+  if let some f ← execute (testConfig "reuse-extended-block") run then
+    failHere s!"the fuzz run fails: {f.describe}"
+
+/--
 Tests that the language server oracle fails when the responses to LSP requests disagree with the
 surface document. With the language server fault, the fuzzer adds a sub-part to the surface
 document, so the document symbols lack it.

@@ -856,11 +856,38 @@ def newWrapper (p : GenreProfile) (defs : Refs) : LoremGen (Option Inline) := do
 /-- The edits of a paragraph. -/
 def paragraphEdits (p : GenreProfile) (z : Zipper ι) (content : Array (Inline ι)) :
     List (LoremGen (Option Unidentified.Edit)) :=
-  let texts := content.zipIdx.filterMap fun (inl, i) =>
+  -- The words of each text inline, with the inline's index.
+  let textWords := content.zipIdx.filterMap fun (inl, i) =>
     match inl with
-    | .text _ s => some (i, (s.split ' ').length)
+    | .text _ s => some (i, (s.split ' ').toArray)
     | _ => none
+  let texts := textWords.map fun (i, ws) => (i, ws.size)
   let defs := z.root.defs
+  -- These edits keep the text's length, and so the positions of the blocks after the paragraph.
+  -- Each is twice as likely as each of the other edits.
+  let sameLength : List (LoremGen (Option Unidentified.Edit)) := [
+    -- Replace a word by another word of the same length.
+    do
+      if h : textWords.size = 0 then return none else
+      let ⟨k, _, hk⟩ ← Gen.chooseNatLt 0 textWords.size (by grind)
+      let (i, ws) := textWords[k]
+      if h : ws.size = 0 then return none else
+      let ⟨j, _, hj⟩ ← Gen.chooseNatLt 0 ws.size (by grind)
+      let size := ws[j].utf8ByteSize
+      let sameLength := latinWords.filter fun w => w.utf8ByteSize == size && w != ws[j].copy
+      if h : sameLength.size = 0 then return none else
+      let ⟨l, _, hl⟩ ← Gen.chooseNatLt 0 sameLength.size (by grind)
+      return some (.editText i j 1 sameLength[l]),
+    -- Replace the space between two words by a line break.
+    do
+      if h : textWords.size = 0 then return none else
+      let ⟨k, _, hk⟩ ← Gen.chooseNatLt 0 textWords.size (by grind)
+      let (i, ws) := textWords[k]
+      if h : ws.size < 2 then return none else
+      let ⟨j, _, hj⟩ ← Gen.chooseNatLt 0 (ws.size - 1) (by grind)
+      return some (.editText i j 2 (ws[j].copy ++ "\n" ++ ws[j + 1].copy))
+  ]
+  sameLength ++ sameLength ++
   [ -- Insert text.
     do
       if h : texts.size = 0 then return none else

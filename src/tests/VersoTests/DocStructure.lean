@@ -19,7 +19,7 @@ set_option doc.verso true
 Tests of the parts that document elaboration produces.
 
 The sample documents in {lit}`VersoTests.DocStructure` are elaborated three ways: block by block by
-the {lit}`#doc` command, and all at once by {lit}`#docs` and by the {lit}`#doc` term. All three
+the {lit}`#doc` command and by {lit}`#docs`, and all at once by the {lit}`#doc` term. All three
 must produce the same parts. The tests compare them with golden files.
 -/
 
@@ -28,7 +28,7 @@ open Errata
 
 namespace Verso.Tests.DocStructure.Docs
 
-/- The document of `VersoTests.DocStructure.Nesting`, elaborated all at once by `#docs`. -/
+/- The document of `VersoTests.DocStructure.Nesting`, elaborated by `#docs`. -/
 #docs (StructuralTesting) nesting "Nesting" :=
 :::::::
 
@@ -82,7 +82,7 @@ Text in three.
 Text in three C.
 :::::::
 
-/- The document of `VersoTests.DocStructure.Metadata`, elaborated all at once by `#docs`. -/
+/- The document of `VersoTests.DocStructure.Metadata`, elaborated by `#docs`. -/
 #docs (StructuralTesting) metadata "Metadata" :=
 :::::::
 %%%
@@ -123,7 +123,7 @@ number := 3
 Text in second nested, with [another link][other].
 :::::::
 
-/- The document of `VersoTests.DocStructure.Includes`, elaborated all at once by `#docs`. -/
+/- The document of `VersoTests.DocStructure.Includes`, elaborated by `#docs`. -/
 #docs (StructuralTesting) includes "Includes" :=
 :::::::
 
@@ -182,7 +182,7 @@ def docCommand : Test :=
     ("includes", %doc VersoTests.DocStructure.Includes)
   ]
 
-/-- The documents elaborated all at once by {lit}`#docs` match the golden files. -/
+/-- The documents elaborated block by block by {lit}`#docs` match the golden files. -/
 @[test]
 def docsCommand : Test :=
   checkStructure "docs-command" [

@@ -14,9 +14,9 @@ edit 6 new block in a directive
 edit 7 two regions, early then late
   reused 0 (0.0%) reusable 0 (0.0%) total 23 boundary reuse stopped errors 0
 edit 8 blank line between blocks
-  reused 3 (13.0%) reusable 12 (52.2%) total 23 boundary reuse stopped errors 0
+  reused 12 (52.2%) reusable 12 (52.2%) total 23 boundary trace record errors 0
 edit 9 new block at the end
-  reused 22 (95.7%) reusable 22 (95.7%) total 23 boundary reuse stopped errors 0
+  reused 23 (100.0%) reusable 23 (100.0%) total 23 boundary trace record errors 0
 edit 10 in a list item
   reused 13 (54.2%) reusable 14 (58.3%) total 24 boundary reuse stopped errors 0
 edit 11 end of a paragraph again

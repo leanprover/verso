@@ -79,6 +79,10 @@ public partial def FinishedPart.toTOC : FinishedPart → TOC
   | .included name => .included name
 
 
+/-- Shows a persistent array as the array of its elements. -/
+private local instance [Repr α] : Repr (PersistentArray α) where
+  reprPrec a n := reprPrec a.toArray n
+
 /--
 Information describing a part still under construction.
 
@@ -95,18 +99,23 @@ public structure PartFrame where
   selectionSyntax : Syntax
   expandedTitle : Option (String × Array (TSyntax `term)) := none
   metadata : Option (TSyntax `term)
-  blocks : Array (TSyntax `term)
+  /--
+  The blocks of the part represented by this frame, in document order. Frames that are saved at
+  different points of the part share the blocks that they have in common.
+  -/
+  blocks : PersistentArray (TSyntax `term)
   /--
   The sibling parts at the same nesting level as the part represented by this frame. These siblings
   are earlier in the document and have the same parent.
   -/
-  priorParts : Array FinishedPart
+  priorParts : PersistentArray FinishedPart
 deriving Repr, Inhabited
 
 /-- Turn an previously active {name}`PartFrame` into a {name}`FinishedPart`. -/
 public def PartFrame.close (fr : PartFrame) (endPos : String.Pos.Raw) : FinishedPart :=
   let (titlePreview, titleInlines) := fr.expandedTitle.getD ("<anonymous>", #[])
-  .mk fr.rangeSyntax fr.selectionSyntax titleInlines titlePreview fr.metadata fr.blocks fr.priorParts endPos
+  .mk fr.rangeSyntax fr.selectionSyntax titleInlines titlePreview fr.metadata fr.blocks.toArray
+    fr.priorParts.toArray endPos
 
 
 /-- A link or footnote definition in a document. -/
@@ -121,8 +130,13 @@ public structure DocDef (α : Type) where
   position : Position
 deriving Repr
 
+/-- The uses of a link or footnote label in a document. -/
 public structure DocUses where
-  useSites : Array Syntax := {}
+  /--
+  The syntax of each use of the label, in order of elaboration. States that are saved at different
+  points of the document share the uses that they have in common.
+  -/
+  useSites : PersistentArray Syntax := {}
 deriving Repr
 
 public def DocUses.add (uses : DocUses) (loc : Syntax) : DocUses := {uses with useSites := uses.useSites.push loc}

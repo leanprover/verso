@@ -247,7 +247,7 @@ where
       fallback cmd
   fallback (cmd : VersoBlock) : PartElabM Unit := do
     if (← getThe PartElabM.State).partContext.priorParts.size > 0 then
-      let which := (← getThe PartElabM.State).partContext.priorParts.back?.map fun
+      let which := (← getThe PartElabM.State).partContext.priorParts.findSomeRev? some |>.map fun
         | .mk _ _ _ titleString .. => s!" (namely “{titleString}”)"
         | .included n => s!" (namely `{unDocName n.getId}`)"
       let which := which.getD ""
@@ -289,9 +289,9 @@ public meta partial def _root_.Lean.Doc.Parser.Block.footnote_ref.command : Part
     -- The footnote uses in the contents are tracked so we can check for cycles when finishing the doc
     let mut contentUses := #[]
     for (label, uses) in (← getThe DocElabM.State).footnoteRefs do
-      let known := before[label]?.map (·.useSites.size) |>.getD 0
-      for use in uses.useSites.extract known do
-        contentUses := contentUses.push (label, use)
+      let known := before.find? label |>.map (·.useSites.size) |>.getD 0
+      contentUses := uses.useSites.foldl (init := contentUses) (start := known) fun acc use =>
+        acc.push (label, use)
     addFootnoteDef v.name contents contentUses
   | _ => throwUnsupportedSyntax
 
@@ -342,8 +342,8 @@ public meta partial def _root_.Lean.Doc.Parser.Block.header.command : PartComman
       selectionSyntax := stx,
       expandedTitle := some (titleString, titleBits),
       metadata := none,
-      blocks := #[],
-      priorParts := #[]
+      blocks := {},
+      priorParts := {}
     }
 
   | _ => throwUnsupportedSyntax

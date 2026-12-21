@@ -46,12 +46,11 @@
  "profile": "minimal",
  "edits":
  [{"steps": 12,
-   "splitSeed": 340555834,
-   "split": "typo",
-   "permuteSeed": 81484656,
+   "splitSeed": 206072535,
+   "split": "wholeHunks",
    "edit": {"sibling": {"edit": {"delete": {"index": 0}}}}},
   {"steps": 10,
-   "splitSeed": 1058886809,
+   "splitSeed": 361125920,
    "split": "typing",
    "edit":
    {"sibling":
@@ -60,62 +59,51 @@
       {"node":
        {"block":
         {"block":
-         {"code":
-          {"name": "plain",
-           "lines":
-           [{"text": "porttitor condimentum fringilla viverra felis",
-             "id": 150}],
-           "id": 149,
-           "args": ""}}}},
-       "index": 0}}}}},
-  {"steps": 24,
-   "splitSeed": 527450092,
-   "split": "garbage",
-   "permuteSeed": 916726473,
-   "edit":
-   {"sibling":
-    {"edit":
-     {"insert":
-      {"node":
-       {"item":
-        {"item":
-         {"id": 151,
-          "blocks":
-          [{"para":
-            {"id": 152,
-             "content":
-             [{"text":
-               {"str":
-                "Dapibus felis convallis rutrum dignissim sapien luctus elementum porttitor metus interdum integer.",
-                "id": 153}},
-              {"text": {"str": "Integer tristique enim", "id": 154}},
-              {"text": {"str": "elementum feugiat.", "id": 155}},
-              {"image":
-               {"url": "https://example.com/consequat.png",
-                "id": 156,
-                "alt": "posuere"}}]}}]}}},
+         {"para":
+          {"id": 149,
+           "content":
+           [{"text": {"str": "Felis", "id": 150}},
+            {"role":
+             {"name": "highlight",
+              "id": 151,
+              "content": [{"text": {"str": "vehicula", "id": 152}}],
+              "args": ""}},
+            {"text":
+             {"str":
+              "neque pharetra scelerisque fringilla tempus habitant sollicitudin dictum pulvinar.",
+              "id": 153}},
+            {"text":
+             {"str": "Accumsan urna sodales quam rhoncus nisl risus.",
+              "id": 154}},
+            {"text":
+             {"str":
+              "Consequat iaculis dapibus felis convallis rutrum dignissim sapien luctus.",
+              "id": 155}}]}}}},
        "index": 1}}}}},
   {"steps": 4,
-   "splitSeed": 892124519,
-   "split": "wholeHunks",
-   "edit":
-   {"part": {"edit": {"addMetadata": {"value": "true", "field": "draft"}}}}},
-  {"steps": 1,
-   "splitSeed": 150615387,
+   "splitSeed": 292053896,
    "split": "typo",
-   "permuteSeed": 808962540,
    "edit":
    {"sibling":
     {"edit":
-     {"insert":
-      {"node":
-       {"block":
-        {"block":
-         {"linkDef":
-          {"url": "https://example.com/porttitor",
-           "label": "tincidunt-28442",
-           "id": 157}}}},
-       "index": 0}}}}}],
+     {"wrap":
+      {"stop": 1,
+       "start": 0,
+       "container": {"directive": {"name": "note", "id": 156, "args": ""}}}}}}},
+  {"steps": 18,
+   "splitSeed": 501107706,
+   "split": "typo",
+   "edit":
+   {"code":
+    {"edit":
+     {"start": 0,
+      "lines": [{"text": "metus nunc lobortis", "id": 157}],
+      "label": "insert line",
+      "count": 0}}}},
+  {"steps": 5,
+   "splitSeed": 586201773,
+   "split": "wholeHunks",
+   "edit": {"sibling": {"edit": {"delete": {"index": 0}}}}}],
  "base":
  {"title": "Lorem ipsum dolor sit",
   "subParts":

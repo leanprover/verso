@@ -302,8 +302,8 @@ private partial def addPartFromMarkdownAux {m} [Monad m]
       selectionSyntax := titleSyntax
       expandedTitle := some (titleText, txtStxs)
       metadata := none
-      blocks := #[]
-      priorParts := #[]
+      blocks := {}
+      priorParts := {}
     }
   | b => do
     PartElabM.addBlock (← blockFromMarkdownAux b)

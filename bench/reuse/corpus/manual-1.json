@@ -46,12 +46,12 @@
  "profile": "manual",
  "edits":
  [{"steps": 1,
-   "splitSeed": 36938341,
+   "splitSeed": 123709628,
    "split": "typing",
    "edit": {"sibling": {"edit": {"reparent": {"index": 0}}}}},
   {"steps": 3,
-   "splitSeed": 744461907,
-   "split": "typo",
+   "splitSeed": 170377301,
+   "split": "garbage",
    "edit":
    {"sibling":
     {"edit":
@@ -60,48 +60,34 @@
        {"block":
         {"block":
          {"linkDef":
-          {"url": "https://example.com/volutpat",
-           "label": "tincidunt-23071",
+          {"url": "https://example.com/aliquam",
+           "label": "ante-79205",
            "id": 82}}}},
        "index": 1}}}}},
-  {"steps": 7,
-   "splitSeed": 897498823,
-   "split": "typing",
-   "edit": {"sibling": {"edit": {"deparent": {"index": 0}}}}},
-  {"steps": 9,
-   "splitSeed": 283311561,
-   "split": "typing",
+  {"steps": 10,
+   "splitSeed": 714682187,
+   "split": "wholeHunks",
    "edit":
    {"sibling":
     {"edit":
      {"insert":
       {"node":
-       {"block":
-        {"block":
-         {"ul":
-          {"items":
-           [{"id": 84,
-             "blocks":
-             [{"code":
-               {"name": "lean",
-                "lines": [{"text": "example : 2 < 32 := by decide", "id": 86}],
-                "id": 85,
-                "args": ""}}]},
-            {"id": 87,
-             "blocks":
-             [{"para":
-               {"id": 88,
-                "content":
-                [{"text":
-                  {"str":
-                   "Imperdiet porta donec quam leo hendrerit etiam suspendisse vestibulum.",
-                   "id": 89}},
-                 {"text":
-                  {"str":
-                   "Ultricies massa luctus vestibulum habitant consequat hendrerit eleifend integer laoreet.",
-                   "id": 90}}]}}]}],
-           "id": 83}}}},
-       "index": 1}}}}}],
+       {"item":
+        {"item":
+         {"id": 83,
+          "blocks":
+          [{"para":
+            {"id": 84,
+             "content":
+             [{"text":
+               {"str":
+                "Ultricies lacus ante neque at tincidunt diam semper a blandit aliquam dignissim.",
+                "id": 85}}]}}]}}},
+       "index": 1}}}}},
+  {"steps": 4,
+   "splitSeed": 377873174,
+   "split": "typing",
+   "edit": {"sibling": {"edit": {"delete": {"index": 0}}}}}],
  "base":
  {"title": "Lorem ipsum dolor sit",
   "subParts":
