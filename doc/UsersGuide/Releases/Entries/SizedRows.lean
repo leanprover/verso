@@ -16,7 +16,7 @@ release_note
   version := ⟨4, 38, 0⟩
   breaking := true
   tag := "sized-rows"
-  prs := []
+  prs := [1202]
 
 #doc (Manual) "Rows Scaling Update" =>
 
