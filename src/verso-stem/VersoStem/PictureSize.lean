@@ -27,9 +27,7 @@ public structure PictureSize where
   maxHeight : Option Length := none
   /-- CSS declarations that replace the generated inline style, such as {lit}`width: 30vw`. -/
   css : Option String := none
-  /--
-  {lit}`\includegraphics` options that replace the generated ones, such as {lit}`height=4cm`.
-  -/
+  /-- {lit}`\includegraphics` options that replace the generated ones, such as {lit}`height=4cm`. -/
   tex : Option String := none
 deriving DecidableEq, Repr, ToJson, FromJson
 
@@ -42,8 +40,7 @@ A maximum height uses {lit}`object-fit: contain` so the picture keeps its aspect
 centered in a box that has the given width.
 -/
 public def cssStyle (size : PictureSize) : String :=
-  size.css.getD <|
-    match size.maxHeight with
+  size.css.getD <| match size.maxHeight with
     | none => s!"width: {size.width.toCss}"
     | some h => s!"width: {size.width.toCss}; max-height: {h.toCss}; object-fit: contain"
 
@@ -55,8 +52,7 @@ height. The {lit}`svg` package's {lit}`\includesvg` keeps the aspect ratio by it
 {name}`svg` omits {lit}`keepaspectratio`.
 -/
 public def texOptions (size : PictureSize) (svg : Bool := false) : String :=
-  size.tex.getD <|
-    match size.maxHeight with
+  size.tex.getD <| match size.maxHeight with
     | none => s!"width={size.width.toTeX}"
     | some h =>
       s!"width={size.width.toTeX},height={h.toTeX}" ++ (if svg then "" else ",keepaspectratio")

@@ -10,6 +10,7 @@ import VersoTests.VersoArticle.Editions
 import VersoTests.VersoArticle.FrontMatter
 import VersoTests.VersoArticle.Headings
 import VersoTests.VersoArticle.Images
+import VersoTests.VersoArticle.Rows
 import VersoTests.VersoArticle.Included
 import VersoTests.VersoArticle.LeanCode
 import VersoTests.VersoArticle.Numbering

@@ -56,6 +56,12 @@ def StemGenre.ofBlock (b : Stem.Block) : Genre.Block g := h.block ▸ b
 /-- Converts a STEM inline to the genre's inlines. -/
 def StemGenre.ofInline (i : Stem.Inline) : Genre.Inline g := h.inline ▸ i
 
+/-- Converts one of the genre's blocks to a STEM block. -/
+def StemGenre.toBlock (b : Genre.Block g) : Stem.Block := h.block ▸ b
+
+/-- Converts one of the genre's inlines to a STEM inline. -/
+def StemGenre.toInline (i : Genre.Inline g) : Stem.Inline := h.inline ▸ i
+
 /--
 Converts a document inline from one STEM genre to another.
 

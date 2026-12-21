@@ -11,6 +11,8 @@ public meta import VersoStem.InlineLean.Scopes
 public import VersoIlluminate
 public meta import VersoIlluminate
 public meta import Verso.Doc.Elab.Monad
+public import VersoStem.Length
+public meta import VersoStem.LengthSyntax
 
 public section
 
@@ -55,27 +57,45 @@ structure DiagramConfig where
   cssWidth : CssWidth
   texWidth : Option String
   inline : Bool
-deriving Quote
+  /-- The length of one diagram unit, as a term of type {name}`Length`. -/
+  unit : Option (ArgParse.WithSyntax Term)
 
-section
-variable [Monad m] [MonadInfoTree m] [MonadLiftT CoreM m] [MonadEnv m] [MonadError m]
+open Verso.Stem.LengthSyntax in
+/--
+A length, given as the name of a definition of type {name}`Length` or as a length in a string, such
+as {lit}`"1mm"`. The result is a term of type {name}`Length`.
+-/
+meta def namedOrStringLength : ValDesc DocElabM Term where
+  description := "the name of a length or a length as a string, such as \"1mm\""
+  signature := { ident := true, string := true, num := false }
+  get
+    | .name x => do
+      discard <| realizeGlobalConstNoOverloadWithInfo x
+      pure x
+    | .str s => do
+      match ← parseLengthStrLit s with
+      | some stx =>
+        Verso.Doc.EmbeddedLeanSyntax.save stx
+        pure (quote (← elabLength stx))
+      | none => pure (quote (0 : Length))
+    | other => throwError "Expected the name of a length or a length as a string, got {repr other}"
 
 /-- Argument parser for `DiagramConfig`. -/
-meta def DiagramConfig.parse : ArgParse m DiagramConfig :=
+meta def DiagramConfig.parse : ArgParse DocElabM DiagramConfig :=
   DiagramConfig.mk <$>
     (CssWidth.width <$> .named' `cssWidth false <|>
       CssWidth.scale <$> .named `cssScale .float false <|>
       pure .full)
     <*> .named' `texWidth true
     <*> .flag `inline false
+    <*> .named `unit (.withSyntax namedOrStringLength) true
 
-meta instance : FromArgs DiagramConfig m := ⟨DiagramConfig.parse⟩
-
-end
+meta instance : FromArgs DiagramConfig DocElabM := ⟨DiagramConfig.parse⟩
 
 block_extension Block.diagram
-    (svg : String) (cssWidth : String) (texWidth : String) (inline : Bool) where
-  data := Json.arr #[.str svg, .str cssWidth, .str texWidth, .bool inline]
+    (svg : String) (cssWidth : String) (texWidth : String) (inline : Bool)
+    (width : Option Length := none) where
+  data := Json.arr #[.str svg, .str cssWidth, .str texWidth, .bool inline, Lean.toJson width]
   extraCss := [
     r#"
 .diagram svg text[font-family="text"] {
@@ -90,8 +110,11 @@ block_extension Block.diagram
   toHtml :=
     open Verso.Output.Html in
     some <| fun _ _ _ data _ => do
-      let .arr #[.str svgStr, .str css, .str _tex, .bool isInline] := data
-        | reportError "Expected four-element JSON for diagram" *> pure .empty
+      let .arr #[.str svgStr, .str css, .str _tex, .bool isInline, width] := data
+        | reportError "Expected five-element JSON for diagram" *> pure .empty
+      let css := match Lean.fromJson? (α := Option Length) width with
+        | .ok (some w) => w.toCss
+        | _ => css
       let style :=
         ";".intercalate <|
           s!"width: {css}" ::
@@ -104,8 +127,11 @@ block_extension Block.diagram
   usePackages := ["\\usepackage{svg}"]
   toTeX :=
     some <| fun _ _ _ data _ => do
-      let .arr #[.str svgStr, .str _css, .str tex, .bool isInline] := data
-        | reportError "Expected four-element JSON for diagram" *> pure .empty
+      let .arr #[.str svgStr, .str _css, .str tex, .bool isInline, width] := data
+        | reportError "Expected five-element JSON for diagram" *> pure .empty
+      let tex := match Lean.fromJson? (α := Option Length) width with
+        | .ok (some w) => w.toTeX
+        | _ => tex
       let filename ← modifyGet fun s =>
         let fn := extraFileName s.extraFiles s!"diagram-{svgStr.hash}" "svg" svgStr
         (fn, { s with extraFiles := s.extraFiles.insert fn svgStr })
@@ -114,7 +140,6 @@ block_extension Block.diagram
         pure (.raw s!"\\includesvg[width={tex}]\{{filename}}")
       else
         pure (.raw s!"\\begin\{center}\\includesvg[width={tex}]\{{filename}}\\end\{center}\n")
-
 
 open Verso.Illuminate in
 /--
@@ -152,15 +177,25 @@ those, the document compiles to HTML but the PDF build will fail when it reaches
 @[code_block]
 meta def diagram : CodeBlockExpanderOf DiagramConfig
   | cfg, str => do
-    let (svg, diagramWidth) ← elabAndStoreDiagram str
-      (scope := fun act => runWithOpenDecls <| runWithVariables fun _ => act)
+    let (svg, diagramWidth) ←
+      elabAndStoreDiagram str
+        (scope := fun act => runWithOpenDecls <| runWithVariables fun _ => act)
     let cssWidth : String :=
       match cfg.cssWidth with
       | .full => "100%"
       | .width w => w
-      | .scale s =>
-        if diagramWidth > 0 then s!"{diagramWidth * s}em" else "100%"
+      | .scale s => if diagramWidth > 0 then s!"{diagramWidth * s}em" else "100%"
+    let width : Term ←
+      match cfg.unit with
+      | none => `(none)
+      | some unit =>
+        unless cfg.cssWidth matches .full && cfg.texWidth.isNone do
+          throwErrorAt unit.syntax
+            "A diagram with a unit can't also have `cssWidth`, `cssScale` or `texWidth`"
+        -- The viewBox width, in diagram units, rounded to three decimal places.
+        let units : Rat := mkRat (diagramWidth * 1000).round.toUInt64.toNat 1000
+        `(some (($(quote units) : Rat) * ($(unit.val) : Length)))
     ``(Verso.Doc.Block.other
         (Block.diagram $(quote svg) $(quote cssWidth)
-        $(quote <| cfg.texWidth.getD "\\textwidth") $(quote cfg.inline))
+        $(quote <| cfg.texWidth.getD "\\textwidth") $(quote cfg.inline) $width)
         #[Verso.Doc.Block.code $(quote str.getVersoCodeBlock)])

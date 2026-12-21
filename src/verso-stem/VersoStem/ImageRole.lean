@@ -17,6 +17,7 @@ set_option doc.verso true
 namespace Verso.Stem
 
 open Lean Elab Verso Doc Elab ArgParse
+open Verso.Stem.LengthSyntax
 
 /-- The arguments of the {lit}`image` role. -/
 public structure ImageArgs where
@@ -33,20 +34,9 @@ public structure ImageArgs where
 
 public meta instance : FromArgs ImageArgs DocElabM where
   fromArgs :=
-    ImageArgs.mk <$> .positional `path .strLit <*> .named `width .length false <*>
-      .named `maxHeight (.withSyntax .length) true <*> .named `css .string true <*>
-      .named `tex .string true
-
-/-- Syntax for a rational number. -/
-meta def quoteRat (k : Rat) : MacroM Term := do
-  let num : Term ←
-    if k.num ≥ 0 then `(($(quote k.num.toNat) : Int)) else `((-$(quote k.num.natAbs) : Int))
-  `(mkRat $num $(quote k.den))
-
-/-- Syntax for a length. -/
-meta def quoteLength (x : Length) : MacroM Term := do
-  `(({ textWidth := $(← quoteRat x.textWidth), lineWidth := $(← quoteRat x.lineWidth),
-       em := $(← quoteRat x.em), ex := $(← quoteRat x.ex), cm := $(← quoteRat x.cm) } : Length))
+    ImageArgs.mk <$> .positional `path .strLit <*> .named `width .length false
+      <*> .named `maxHeight (.withSyntax .length) true <*> .named `css .string true
+      <*> .named `tex .string true
 
 /--
 An image with a size, given as {lit}`{image "plot.png" (width := "0.5textwidth")}[A plot]`.
@@ -59,7 +49,7 @@ optional, and it can't use the line width, which CSS measures only in widths. {l
 -/
 @[role]
 public meta def image : RoleExpanderOf ImageArgs
-  | {path, width, maxHeight, css, tex}, content => do
+  | { path, width, maxHeight, css, tex }, content => do
     let alt := inlineToString (← getEnv) (mkNullNode content)
     let path ←
       match ← resolveImageFile (← getFileName) path.getString with
@@ -70,9 +60,9 @@ public meta def image : RoleExpanderOf ImageArgs
         throwErrorAt h.syntax "Maximum height settings can't use the line width"
     let maxHeight : Term ←
       match maxHeight with
-      | some h => liftMacroM do `(some $(← quoteLength h.val))
+      | some h => `(some $(quote h.val))
       | none => `(none)
-    let width ← liftMacroM <| quoteLength width
+    let width := quote width
     ``(Doc.Inline.other
         (Inline.image $(quote alt) $(quote path)
           (some (PictureSize.mk $width $maxHeight $(quote css) $(quote tex))))

@@ -14,6 +14,7 @@ public section
 namespace Verso.Integration.DiagramDoc
 
 open Verso Genre Manual
+open Verso.Stem (middle)
 
 #docs (Manual) doc "Diagrams in the Manual genre" :=
 :::::::
@@ -28,15 +29,14 @@ A standalone diagram:
 Illuminate.Diagram.rect 30 20 (fill := Illuminate.Color.white)
 ```
 
-A pair of diagrams composed inside a row, exercising both the row directive (which lives in
-core `VersoManual`) and the `inline` flag on the diagram block:
+A pair of diagrams at one scale, composed inside a row:
 
-:::row (align := "middle")
-```diagram +inline (cssWidth := "5em") (texWidth := "5em")
+:::row (align := middle)
+```diagram (unit := "0.5mm")
 Illuminate.Diagram.rect 20 20 (fill := Illuminate.Color.white)
 ```
 
-```diagram +inline (cssWidth := "5em") (texWidth := "5em")
+```diagram (unit := "0.5mm")
 Illuminate.Diagram.text "hi" {}
 ```
 :::

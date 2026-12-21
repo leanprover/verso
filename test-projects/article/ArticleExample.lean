@@ -268,6 +268,37 @@ The ledger's cover shows the Society's crest:
 A smaller copy of the crest marks the ledger's spine:
 {image "crest.svg" (width := "0.2textwidth") (maxHeight := "2cm")}[The crest, small]
 
+The Society's three seals, from its founding, its charter and its dissolution, appear side by side
+on the ledger's last page:
+
+::::row (align := middle) (minScale := "0.8")
+{image "crest.svg" (width := "5cm")}[The founding seal]
+
+{image "crest.svg" (width := "2.5cm")}[The charter seal]
+
+:::cell (width := "5cm")
+The dissolution seal is lost. The ledger describes it as a crest with its lighthouse dark.
+:::
+::::
+
+Its two stamps, for counting gulls and for counting gallons, share the ledger's margin:
+
+::::row (align := bottom) (gap := "0.5cm")
+{image "crest.svg" (width := "0.3linewidth")}[The gull stamp]
+
+{image "crest.svg" (width := "0.15linewidth")}[The gallon stamp]
+::::
+
+The keeper's own mark spans the foot of each page:
+
+::::row (align := top) +scaleUp
+{image "crest.svg" (width := "2cm")}[The keeper's mark]
+
+:::cell (width := "4cm")
+The mark appears beside every entry that the keeper checked in person.
+:::
+::::
+
 Each entry in the ledger was copied out by hand in a fixed form:
 
 ```

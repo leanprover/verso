@@ -93,7 +93,7 @@ instance : FromArgs LengthArg DocElabM where
 
 @[role]
 def showLength : RoleExpanderOf LengthArg
-  | {width}, _ => ``(Verso.Doc.Inline.text $(quote (toString (repr width))))
+  | { width }, _ => ``(Verso.Doc.Inline.text $(quote (toString (repr width))))
 
 /--
 error: expected a unit (textwidth, linewidth, em, ex, cm, mm or pt)

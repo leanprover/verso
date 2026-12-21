@@ -126,11 +126,26 @@ where
     | other => throw s!"Expected a numerator and a denominator, got {other.compress}"
 
 /--
-Converts {name}`k` to a decimal string, rounded to five places without trailing zeros.
+The factor that {name}`base` is multiplied by to give {name}`x`, if there is one.
+
+There is a factor when the two lengths are parallel, such as {lit}`2cm` and {lit}`5mm`, or
+{lit}`0.3textwidth + 1cm` and {lit}`0.6textwidth + 2cm`. A zero base has no factor.
 -/
-def decimal (k : Rat) : String :=
+public def ratio? (x base : Length) : Option Rat :=
+  let pairs := [
+    (x.textWidth, base.textWidth), (x.lineWidth, base.lineWidth), (x.em, base.em),
+    (x.ex, base.ex), (x.cm, base.cm)
+  ]
+  match pairs.find? (·.2 != 0) with
+  | none => none
+  | some (a, b) =>
+    let k := a / b
+    if pairs.all fun (a, b) => a == k * b then some k else none
+
+/-- Converts {name}`k` to a decimal string, rounded to five places without trailing zeros. -/
+public def decimal (k : Rat) : String :=
   let scale : Nat := 100000
-  let n := ((if k < 0 then -k else k) * scale + 1/2).floor.toNat
+  let n := ((if k < 0 then -k else k) * scale + 1 / 2).floor.toNat
   let sign := if k < 0 && n != 0 then "-" else ""
   let frac := toString (n % scale)
   let frac := "".pushn '0' (5 - frac.length) ++ frac
@@ -151,19 +166,34 @@ def sum (terms : List (Rat × (String → String))) : Option String :=
       acc ++ (if k < 0 then " - " else " + ") ++ unit (decimal (if k < 0 then -k else k))
 
 /--
+The length in the syntax of {lit}`length%(...)`, such as {lit}`0.9textwidth - 1cm`, with its physical
+part in centimeters. Coefficients are rounded to five decimal places.
+-/
+public def toSource (x : Length) : String :=
+  sum [
+      (x.textWidth, (· ++ "textwidth")),
+      (x.lineWidth, (· ++ "linewidth")),
+      (x.em, (· ++ "em")),
+      (x.ex, (· ++ "ex")),
+      (x.cm, (· ++ "cm"))
+    ]
+    |>.getD "0cm"
+
+/--
 The length as a TeX dimension, such as {lit}`\dimexpr 0.9\textwidth - 1cm\relax`.
 
 The text width is {lit}`\textwidth` and the line width is {lit}`\linewidth`. Coefficients are
 rounded to five decimal places.
 -/
 public def toTeX (x : Length) : String :=
-  let terms := sum [
-    (x.textWidth, (· ++ "\\textwidth")),
-    (x.lineWidth, (· ++ "\\linewidth")),
-    (x.em, (· ++ "em")),
-    (x.ex, (· ++ "ex")),
-    (x.cm, (· ++ "cm"))
-  ]
+  let terms :=
+    sum [
+      (x.textWidth, (· ++ "\\textwidth")),
+      (x.lineWidth, (· ++ "\\linewidth")),
+      (x.em, (· ++ "em")),
+      (x.ex, (· ++ "ex")),
+      (x.cm, (· ++ "cm"))
+    ]
   "\\dimexpr " ++ terms.getD "0pt" ++ "\\relax"
 
 /--
@@ -175,16 +205,17 @@ is registered as a {lit}`<length>`, so it's computed on the column and inherits 
 Container query units measure the nearest container, which can be a widget or extension inside the
 column, but the inherited property always holds the column's width.
 
-The line width is a percentage, so it means the line width only in widths. Inside a row, it's the
-row's width. CSS centimeters are fixed to 96 pixels per inch, rather than being a true physical
+The line width is a percentage, so it means the line width only in widths.
+{name}`lineWidthUnit` replaces the percentage with another unit, such as {lit}`cqi` in a container
+whose width is the line width. CSS centimeters are fixed to 96 pixels per inch, rather than being a true physical
 measurement of the screen. Coefficients are rounded to five decimal places.
 -/
-public def toCss (x : Length) : String :=
+public def toCss (x : Length) (lineWidthUnit : String := "%") : String :=
   let textWidth (d : String) :=
     if d == "1" then "var(--verso-text-width)" else d ++ " * var(--verso-text-width)"
   match sum [
     (x.textWidth, textWidth),
-    (x.lineWidth * 100, (· ++ "%")),
+    (x.lineWidth * 100, (· ++ lineWidthUnit)),
     (x.em, (· ++ "em")),
     (x.ex, (· ++ "ex")),
     (x.cm, (· ++ "cm"))

@@ -135,7 +135,7 @@ set_tex_cmds('-shell-escape %O %S');
 {image "images/dot.svg"}[A dot]
 :::::::
 
-/-- error: A maximum height can't use the line width -/
+/-- error: Maximum height settings can't use the line width -/
 #test_msgs in
 #docs (Article) lineWidthHeight "Line Width Height" :=
 :::::::

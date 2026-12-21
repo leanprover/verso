@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Author: David Thrane Christiansen
 -/
 module
+
 public import Lean.Elab.Term
 public import Verso.Doc.ArgParse
 public import VersoStem.Length
@@ -37,7 +38,7 @@ meta def linewidth : Parser := leading_parser nonReservedSymbol "linewidth"
 /-- The current font's em unit. -/
 meta def em : Parser := leading_parser nonReservedSymbol "em"
 
-/-- The height of a lowercase ‘x’ in the current font.  -/
+/-- The height of a lowercase ‘x’ in the current font. -/
 meta def ex : Parser := leading_parser nonReservedSymbol "ex"
 
 /-- One centimeter. -/
@@ -57,13 +58,15 @@ this one instead.
 -/
 meta def numberFn : ParserFn := fun c s =>
   let startPos := s.pos
-  if !(c.get startPos).isDigit then s.mkError "number"
+  if !(c.get startPos).isDigit then
+    s.mkError "number"
   else
     let s := takeWhileFn (·.isDigit) c s
     let s :=
       if c.get s.pos == '.' && (c.get (c.next s.pos)).isDigit then
         takeWhileFn (·.isDigit) c (s.next c s.pos)
-      else s
+      else
+        s
     mkNodeToken `Verso.Stem.LengthSyntax.number startPos true c s
 
 /-- Parses a unit of length. An error that occurs before the unit lists the units. -/
@@ -73,24 +76,26 @@ meta def unitFn : ParserFn := fun c s =>
   let s' := (textwidth <|> linewidth <|> em <|> ex <|> cm <|> mm <|> pt).fn c s
   if s'.hasError && s'.pos == startPos then
     (s'.restore size startPos).mkError "a unit (textwidth, linewidth, em, ex, cm, mm or pt)"
-  else s'
+  else
+    s'
 
 mutual
 /-- Parses a term of a length: a number with a unit, a number times a factor, or a factor. -/
 meta partial def termFn : ParserFn :=
-  orelseFn (atomicFn <| nodeFn `Verso.Stem.LengthSyntax.scaled (numberFn >> symbolFn "*" >> factorFn)) <|
-  orelseFn (nodeFn `Verso.Stem.LengthSyntax.withUnit (numberFn >> unitFn)) <|
-  factorFn
+  orelseFn (atomicFn <|
+      nodeFn `Verso.Stem.LengthSyntax.scaled (numberFn >> symbolFn "*" >> factorFn)) <|
+    orelseFn (nodeFn `Verso.Stem.LengthSyntax.withUnit (numberFn >> unitFn)) <| factorFn
 
 /-- Parses a negated term or a parenthesized length. -/
 meta partial def factorFn : ParserFn :=
   orelseFn (nodeFn `Verso.Stem.LengthSyntax.neg (symbolFn "-" >> termFn)) <|
-  nodeFn `Verso.Stem.LengthSyntax.paren (symbolFn "(" >> lengthFn >> symbolFn ")")
+    nodeFn `Verso.Stem.LengthSyntax.paren (symbolFn "(" >> lengthFn >> symbolFn ")")
 
 /-- Parses a length: terms that are added or subtracted. -/
 meta partial def lengthFn : ParserFn :=
   nodeFn `Verso.Stem.LengthSyntax.length <|
-    termFn >> manyFn (nodeFn `Verso.Stem.LengthSyntax.op (orelseFn (symbolFn "+") (symbolFn "-") >> termFn))
+    termFn >> manyFn (nodeFn `Verso.Stem.LengthSyntax.op
+      (orelseFn (symbolFn "+") (symbolFn "-") >> termFn))
 end
 
 /--
@@ -103,10 +108,10 @@ subtracted, negated, multiplied by a number with {lit}`*`, and grouped with pare
 public meta def length : Parser where
   fn := lengthFn
 
-@[combinator_parenthesizer length] public meta def length.parenthesizer :=
-  PrettyPrinter.Parenthesizer.visitToken
-@[combinator_formatter length] public meta def length.formatter :=
-  PrettyPrinter.Formatter.visitAtom Name.anonymous
+@[combinator_parenthesizer length]
+public meta def length.parenthesizer := PrettyPrinter.Parenthesizer.visitToken
+@[combinator_formatter length]
+public meta def length.formatter := PrettyPrinter.Formatter.visitAtom Name.anonymous
 
 /-- The exact value of a number that {name}`numberFn` parsed. -/
 meta def numberValue (text : String) : Rat :=
@@ -140,7 +145,7 @@ public meta partial def value (stx : Syntax) : Except (Syntax × String) Length 
     return numberValue n[0].getAtomVal * (← unitValue u)
   | .node _ `Verso.Stem.LengthSyntax.scaled #[n, _, x] =>
     return numberValue n[0].getAtomVal * (← value x)
-  | .node _ `Verso.Stem.LengthSyntax.neg #[_, x] => return - (← value x)
+  | .node _ `Verso.Stem.LengthSyntax.neg #[_, x] => return -(← value x)
   | .node _ `Verso.Stem.LengthSyntax.paren #[_, x, _] => value x
   | other => throw (other, s!"Expected a length, got {other}")
 
@@ -149,6 +154,22 @@ public meta def elabLength [Monad m] [MonadError m] (stx : Syntax) : m Length :=
   match value stx with
   | .ok x => pure x
   | .error (blame, msg) => throwErrorAt blame msg
+
+/-- Rational numbers in syntax, as an application of {name}`mkRat`. -/
+public meta instance : Quote Rat where
+  quote k :=
+    let num :=
+      if k.num ≥ 0 then
+        Syntax.mkCApp ``Int.ofNat #[quote k.num.toNat]
+      else
+        Syntax.mkCApp ``Int.negSucc #[quote (k.num.natAbs - 1)]
+    Syntax.mkCApp ``mkRat #[num, quote k.den]
+
+/-- Lengths in syntax, as an application of {name}`Length.mk`. -/
+public meta instance : Quote Length where
+  quote x :=
+    Syntax.mkCApp ``Length.mk
+      #[quote x.textWidth, quote x.lineWidth, quote x.em, quote x.ex, quote x.cm]
 
 end Verso.Stem.LengthSyntax
 
@@ -170,7 +191,8 @@ namespace Verso.ArgParse
 
 open Lean Lean.Elab Lean.Parser Verso.SyntaxUtils Verso.Stem
 
-variable [Monad m] [MonadError m] [MonadInfoTree m] [MonadEnv m] [MonadLog m] [MonadOptions m]
+variable
+  [Monad m] [MonadError m] [MonadInfoTree m] [MonadEnv m] [MonadLog m] [MonadOptions m]
   [AddMessageContext m] [MonadFileMap m]
 
 /--
@@ -178,7 +200,7 @@ Parses the contents of a string literal as a length, with source positions in th
 
 Parse errors are logged, while the function returns {name}`none`.
 -/
-meta def parseLengthStrLit (s : StrLit) : m (Option Syntax) := do
+public meta def parseLengthStrLit (s : StrLit) : m (Option Syntax) := do
   let text ← getFileMap
   let (input, mapPos, remap) :=
     match s.raw.getPos?, s.raw.getTailPos? with
@@ -187,12 +209,14 @@ meta def parseLengthStrLit (s : StrLit) : m (Option Syntax) := do
       if input == s.getString then
         let mapPos := mapDecodedPos posMap
         (input, some mapPos, remapSyntaxPos text.source mapPos)
-      else (s.getString, none, id)
+      else
+        (s.getString, none, id)
     | _, _ => (s.getString, none, id)
   let env ← getEnv
   let ictx := mkInputContext input "<string literal>"
-  let st := (andthenFn whitespace LengthSyntax.lengthFn).run ictx { env, options := ← getOptions }
-    (getTokenTable env) (mkParserState input)
+  let st :=
+    (andthenFn whitespace LengthSyntax.lengthFn).run ictx { env, options := ← getOptions }
+      (getTokenTable env) (mkParserState input)
   let blame (pos : String.Pos.Raw) : Syntax :=
     match mapPos with
     | some f => .atom (.synthetic (f pos) (f pos)) ""
@@ -200,7 +224,7 @@ meta def parseLengthStrLit (s : StrLit) : m (Option Syntax) := do
   if let some err := st.errorMsg then
     logErrorAt (blame st.pos) (toString err)
     return none
-  if !ictx.atEnd st.pos then
+  if ! ictx.atEnd st.pos then
     logErrorAt (blame st.pos) "Expected '+', '-' or the end of the length"
     return none
   return some (remap st.stxStack.back)
