@@ -20,6 +20,7 @@ public import Verso.Doc.Elab.InlineString
 public import Verso.Doc.Elab.Monad
 public import Verso.Doc.Html
 public import Verso.Doc.Lsp
+public import Verso.Doc.PartialDirectiveView
 public import Verso.Doc.SemanticTokens
 public import Verso.Doc.SemanticTokens.EmbeddedSyntax
 public import Verso.Doc.Suggestion

@@ -62,7 +62,7 @@ public meta def warningList : BlockExpander
 The diagnostics in the finished snapshots of {name}`t`, each with its range and severity, and with a
 stamp's time left out.
 -/
-meta partial def diagnosticsWithRanges (t : SnapshotTree) : IO (Array String) := do
+public meta partial def diagnosticsWithRanges (t : SnapshotTree) : IO (Array String) := do
   let mut out ← t.element.diagnostics.msgLog.toArray.mapM fun m => do
     let text ← m.data.toString
     let text := if text.startsWith "stamped at" then "stamped" else text

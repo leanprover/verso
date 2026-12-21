@@ -36,7 +36,6 @@ paragraph. In HTML output, they are rendered with less space between them, and L
 a single paragraph (e.g. without extraneous indentation).
 -/
 @[directive]
-meta def paragraph : DirectiveExpanderOf Unit
+meta def paragraph : IncrementalDirectiveExpanderOf Unit
   | (), stxs => do
-    let args ← stxs.mapM elabBlock
-    ``(Block.other Block.paragraph #[ $[ $args ],* ])
+    return Incremental.elabChildrenThen stxs fun xs => ``(Block.other Block.paragraph $xs)

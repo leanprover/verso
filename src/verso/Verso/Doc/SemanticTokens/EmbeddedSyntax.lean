@@ -58,7 +58,10 @@ public def EmbeddedLeanSyntax.collect [Monad m] [MonadInfoTree m] [MonadEnv m] [
     let infoState ← getInfoState
     let found := infoState.trees.foldl (addSaved infoState) #[] (start := start)
     let found := found.qsort (·.getPos?.getD 0 < ·.getPos?.getD 0)
-    modifyEnv (collectedExt.setState · (found.foldl PersistentArray.push collected))
+    -- The environment is left as it is when nothing was found, so that an action that doesn't
+    -- change the environment leaves the same environment.
+    unless found.isEmpty do
+      modifyEnv (collectedExt.setState · (found.foldl PersistentArray.push collected))
 
 /-- The embedded Lean syntax moved into {name}`env` by {name}`EmbeddedLeanSyntax.collect`. -/
 public def EmbeddedLeanSyntax.collected (env : Environment) : PersistentArray Syntax :=

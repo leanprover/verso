@@ -411,7 +411,7 @@ The `align` argument is the children's vertical alignment: `top` (the default), 
 `bottom`.
 -/
 @[directive]
-meta def row : DirectiveExpanderOf RowConfig
+meta def row : IncrementalDirectiveExpanderOf RowConfig
   | config, stxs => do
     let file ← getFileName
     let text ← getFileMap
@@ -421,8 +421,8 @@ meta def row : DirectiveExpanderOf RowConfig
     let rowLoc ← loc (← getRef)
     let childLocs ← stxs.mapM (loc ·.raw)
     let locations ← ``(RowLocations.mk (some $rowLoc) #[$childLocs,*])
-    let args ← stxs.mapM elabBlock
-    ``(Verso.Doc.Block.other (Block.row $(quote config) $locations) #[ $[ $args ],* ])
+    return Incremental.elabChildrenThen stxs fun xs =>
+      ``(Verso.Doc.Block.other (Block.row $(quote config) $locations) $xs)
 
 /--
 Blocks that are the given width, such as text beside pictures in a row.
@@ -430,7 +430,7 @@ Blocks that are the given width, such as text beside pictures in a row.
 The width is a length, such as `(width := "0.4textwidth")`.
 -/
 @[directive]
-meta def cell : DirectiveExpanderOf CellConfig
-  | config, stxs => do
-    let args ← stxs.mapM elabBlock
-    ``(Verso.Doc.Block.other (Block.cell $(quote config.width)) #[ $[ $args ],* ])
+meta def cell : IncrementalDirectiveExpanderOf CellConfig
+  | config, stxs =>
+    return Incremental.elabChildrenThen stxs fun xs =>
+      ``(Verso.Doc.Block.other (Block.cell $(quote config.width)) $xs)

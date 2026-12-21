@@ -12,7 +12,7 @@ import all VersoGen.Fuzz.Oracle
 import all VersoGen.Fuzz.Run
 import all VersoGen.Server.Basic
 import Lean.Server.Test.Runner
-import VersoTests.VersoGen.BlockOutline
+import all VersoTests.VersoGen.BlockOutline
 
 set_option doc.verso true
 
@@ -29,7 +29,7 @@ open Verso.Doc.Concrete (BlockOutline)
 
 open Lean.Server.Test.Runner.Client (Hyp InteractiveGoal MsgEmbed)
 
-open Verso.Tests.VersoGen.BlockOutline (outline traceMessage)
+open Verso.Tests.VersoGen.BlockOutline (outline recoveredOutline traceMessage)
 
 namespace Verso.Tests.VersoGen.Fuzz
 
@@ -334,7 +334,7 @@ def reuseOracle : Test := do
   -- After an edit at the third paragraph's start, the command of the second paragraph differs,
   -- since that command ends where the third paragraph starts.
   let check (oneEdit : Bool) (after : Array TextDiagnostic) :=
-    reuseViolation? threeParagraphs blocks third.startPos oneEdit before after
+    reuseViolation? minimalProfile threeParagraphs blocks third.startPos oneEdit before after
   let secondAgain :=
     #[blockTrace first "10:00", blockTrace second "10:01", blockTrace third "10:01"]
   result "the block right before the edit is a violation after one LSP edit" do
@@ -351,7 +351,8 @@ def reuseOracle : Test := do
     let joinedText := "First paragraph.\n\nSecond paragraph.\nThird paragraph.\n"
     let joined ← outline joinedText
     let after := #[blockTrace first "10:00", blockTrace joined[1]! "10:01"]
-    assertBEq none (reuseViolation? joinedText blocks (threeParagraphs.firstDiffPos joinedText)
+    assertBEq none (reuseViolation? minimalProfile joinedText blocks (threeParagraphs.firstDiffPos
+        joinedText)
       true before after)
   result "a block without a range isn't a violation" do
     -- In a fuzz run of seed 1094, the fuzzer typed `* a* b`. The parser's error recovery gives a
@@ -362,7 +363,8 @@ def reuseOracle : Test := do
     let withRangeless := blocks.push rangeless
     let prev := before.push (blockTrace rangeless "10:00")
     let after := before.push (blockTrace rangeless "10:01")
-    assertBEq none (reuseViolation? threeParagraphs withRangeless third.startPos false prev after)
+    assertBEq none (reuseViolation? minimalProfile threeParagraphs withRangeless third.startPos
+        false prev after)
 
 /--
 A message of `Elab.Verso.blocks` for a child of a list, a description list, a block quote, or an
@@ -425,7 +427,8 @@ def reuseOracleChildren : Test := do
   let children := list.children.flatMap (·.flatten)
   let prev := #[blockTrace list "10:00"] ++ childTraces list children #[]
   let check (oneEdit : Bool) (after : Array TextDiagnostic) :=
-    reuseViolation? text blocks editPos oneEdit prev (#[blockTrace list "10:01"] ++ after)
+    reuseViolation? minimalProfile text blocks editPos oneEdit prev (#[blockTrace list "10:01"] ++
+        after)
   result "reused children before the edit aren't a violation after one LSP edit" do
     assertBEq none (check true (childTraces list unchanged #[]))
   result "an item before the edited item is a violation after one LSP edit" do
@@ -440,7 +443,8 @@ def reuseOracleChildren : Test := do
 /--
 Tests that the children before the edit must be reused at the end of an edit sequence of more LSP
 edits when the fuzzer waited for the diagnostics after each of them. The last top-level block that
-starts before the edit may still be elaborated again.
+starts before the edit may still be elaborated again, and so may a child that differs in one of the
+intermediate states.
 -/
 @[test]
 def reuseOracleWaitedSequence : Test := do
@@ -451,7 +455,8 @@ def reuseOracleWaitedSequence : Test := do
   let unchanged := #[first, second, para]
   let prev := #[blockTrace list "10:00"] ++ childTraces list (list.children.flatMap (·.flatten)) #[]
   let check (after : Array TextDiagnostic) :=
-    reuseViolation? text blocks editPos false prev (#[blockTrace list "10:01"] ++ after)
+    reuseViolation? minimalProfile text blocks editPos false prev (#[blockTrace list "10:01"] ++
+        after)
       (waited := true)
   result "reused children before the edit aren't a violation" do
     assertBEq none (check (childTraces list unchanged #[]))
@@ -459,6 +464,11 @@ def reuseOracleWaitedSequence : Test := do
     assertTrue (check (childTraces list unchanged #[first])).isSome "a violation"
   result "a paragraph before the edited list in an item is a violation" do
     assertTrue (check (childTraces list unchanged #[para])).isSome "a violation"
+  result "an item that differs in an intermediate state isn't a violation" do
+    let changed := { list with children := #[{ first with digest := "changed" }, second, third] }
+    assertBEq none (reuseViolation? minimalProfile text blocks editPos false prev
+      (#[blockTrace list "10:01"] ++ childTraces list unchanged #[first]) (waited := true)
+      (intermediate := #[#[blockTrace changed "10:00"]]))
   result "the top-level block right before the edit isn't a violation" do
     let paragraphs ← outline threeParagraphs
     let some (first, second, third) :=
@@ -466,7 +476,8 @@ def reuseOracleWaitedSequence : Test := do
       | failHere "fewer than three paragraphs"
     let before := paragraphs.map (blockTrace · "10:00")
     let after := #[blockTrace first "10:00", blockTrace second "10:01", blockTrace third "10:01"]
-    assertBEq none (reuseViolation? threeParagraphs paragraphs third.startPos false before after
+    assertBEq none (reuseViolation? minimalProfile threeParagraphs paragraphs third.startPos false
+        before after
       (waited := true))
 
 /--
@@ -484,7 +495,7 @@ def reuseOracleChildrenParseError : Test := do
   let children := list.children.flatMap (·.flatten)
   let prev := #[blockTrace list "10:00"] ++ childTraces list children #[]
   result "an item before the edited item is a violation when the list becomes partial syntax" do
-    assertTrue (reuseViolation? text blocks editPos true prev
+    assertTrue (reuseViolation? minimalProfile text blocks editPos true prev
       (#[partialTrace list true false "10:01"] ++ childTraces list unchanged #[first])).isSome
       "a violation"
   -- Recovered syntax that ends with the second item, so that the item ends at the parse error.
@@ -495,10 +506,10 @@ def reuseOracleChildrenParseError : Test := do
   let recovered :=
     partialTrace { list with children := #[first, second], range? } true true "10:01"
   result "the last item of recovered syntax, which ends at a parse error, isn't a violation" do
-    assertBEq none (reuseViolation? text blocks editPos true prev
+    assertBEq none (reuseViolation? minimalProfile text blocks editPos true prev
       (#[recovered] ++ childTraces list unchanged #[second]))
   result "an item before it in that syntax is a violation" do
-    assertTrue (reuseViolation? text blocks editPos true prev
+    assertTrue (reuseViolation? minimalProfile text blocks editPos true prev
       (#[recovered] ++ childTraces list unchanged #[first])).isSome "a violation"
 
 /--
@@ -512,7 +523,8 @@ def reuseOracleAddedParagraph : Test := do
   let some newList := (← outline newText)[0]? | failHere "no list after the edit"
   let prev := #[blockTrace oldList "10:00"] ++ childTraces oldList #[] #[]
   let after := #[blockTrace newList "10:01"] ++ childTraces newList #[] #[]
-  assertBEq none (reuseViolation? newText #[oldList] (oldText.firstDiffPos newText) true prev after)
+  assertBEq none (reuseViolation? minimalProfile newText #[oldList] (oldText.firstDiffPos newText)
+      true prev after)
 
 /--
 Tests that a changed list may be elaborated again with the range of a required item.
@@ -530,7 +542,8 @@ def reuseOracleListWithItemRange : Test := do
     | failHere "no list"
   let prev := #[blockTrace quote "10:00", childTrace item "10:00"]
   let after := #[blockTrace newQuote "10:01", childTrace list "10:01", childTrace item "10:00"]
-  assertBEq none (reuseViolation? newText #[quote] (oldText.firstDiffPos newText) true prev after)
+  assertBEq none (reuseViolation? minimalProfile newText #[quote] (oldText.firstDiffPos newText)
+      true prev after)
 
 /--
 Tests that a required list that is elaborated again is a violation, even when the unchanged record
@@ -547,7 +560,8 @@ def reuseOracleOneItemList : Test := do
   let children := list.children.flatMap (·.flatten)
   let prev := #[blockTrace list "10:00"] ++ childTraces list children #[]
   let after := #[blockTrace list "10:01"] ++ childTraces list children #[inner]
-  assertTrue (reuseViolation? text blocks (text.find "October").offset true prev after).isSome
+  assertTrue (reuseViolation? minimalProfile text blocks (text.find "October").offset true prev
+      after).isSome
     "a violation"
 
 def threeItems : String := "* Oaks grow.\n\n* Moss spreads.\n\n* Leaves fall in October.\n"
@@ -565,7 +579,7 @@ def reuseOracleLspEdit : Test := do
     #[partialTrace list recovered recovered "10:00"] ++
       childTraces list (list.children.flatMap (·.flatten)) #[]
   let check (before after : Bool) (again : BlockOutline) :=
-    reuseViolation? text blocks (text.find "October").offset false (prev before)
+    reuseViolation? minimalProfile text blocks (text.find "October").offset false (prev before)
       (#[partialTrace list after after "10:01"] ++ childTraces list #[first, second] #[again])
       (lspEdit := true)
   result "an item before the edited item is a violation in recovered syntax" do
@@ -596,7 +610,8 @@ def reuseOracleLastItem : Test := do
     let some newSecond := newList.children[1]? | failHere "no second item after the edit"
     assertTrue (newSecond.stopPos > second.stopPos) "the second item didn't grow"
     let after := #[partialTrace newList false false "10:01"] ++ childTraces newList #[first] #[]
-    assertBEq none (reuseViolation? newText blocks (text.firstDiffPos newText) false prev after
+    assertBEq none (reuseViolation? minimalProfile newText blocks (text.firstDiffPos newText) false
+        prev after
       (lspEdit := true))
   result "the last item that starts before the edit is a violation when it is unchanged" do
     let newText := "* Oaks grow.\n\n* Moss spreads.\n\n\n* Leaves fall in October.\n"
@@ -604,7 +619,8 @@ def reuseOracleLastItem : Test := do
     assertBEq (some second) newList.children[1]?
     assertBEq 3 newList.children.size
     let after := #[partialTrace newList false false "10:01"] ++ childTraces newList #[first] #[]
-    assertTrue (reuseViolation? newText blocks (text.firstDiffPos newText) false prev after
+    assertTrue (reuseViolation? minimalProfile newText blocks (text.firstDiffPos newText) false
+        prev after
       (lspEdit := true)).isSome "a violation"
 
 /--
@@ -618,7 +634,7 @@ def requiredChildrenPrefix : Test := do
   let some para := third.children[0]? | failHere "the third item has no paragraph"
   let editPos := (text.find "October").offset
   let starts (after : BlockOutline) :=
-    (requiredReusedChildren blocks #[after] editPos).map (·.startPos)
+    (requiredReusedChildren minimalProfile blocks #[after] editPos).map (·.startPos)
   result "every child before the edit is required when none changed" do
     assertBEq #[first.startPos, second.startPos, para.startPos] (starts list)
   result "no child after a changed child is required, nor below it" do
@@ -630,15 +646,18 @@ def requiredChildrenPrefix : Test := do
     let after := { list with children := #[first, changed, third] }
     assertBEq #[first.startPos] (starts after)
 
-/--
-Tests that the reuse oracle doesn't require any child of a list in a directive. A directive's
-expander may elaborate its blocks without a bundle.
--/
+/-- Tests that the reuse oracle requires a directive's children before the edit, at every depth. -/
 @[test]
 def requiredChildrenDirective : Test := do
-  let text := ":::note\n* Oaks grow.\n\n* Moss spreads in October.\n:::\n"
+  let text := ":::note\nOaks grow.\n\n* Moss spreads.\n\n* Leaves fall in October.\n:::\n"
   let blocks ← outline text
-  assertBEq #[] (requiredReusedChildren blocks blocks (text.find "October").offset)
+  let some directive := blocks[0]? | failHere "no directive"
+  let some para := directive.children[0]? | failHere "the directive has no paragraph"
+  let some item := directive.children[1]?.bind (·.children[0]?)
+    | failHere "the directive has no list with an item"
+  assertBEq #[para.startPos, item.startPos]
+    ((requiredReusedChildren minimalProfile blocks blocks (text.find "October").offset).map
+        (·.startPos))
 
 /--
 Tests that the reuse oracle requires the items of a list to be reused after an edit that appends an
@@ -656,12 +675,13 @@ def requiredChildrenAppendedItem : Test := do
   assertTrue (list.stopPos < editPos) "the list before the edit ends before the edit"
   result "the items before the edit are required" do
     assertBEq (list.children.map (·.startPos))
-      ((requiredReusedChildren blocks #[newList] editPos).map (·.startPos))
+      ((requiredReusedChildren minimalProfile blocks #[newList] editPos).map (·.startPos))
   result "elaborating every item again is a violation" do
     let prev := #[partialTrace list false false "10:00"] ++
       childTraces list (list.children.flatMap (·.flatten)) #[]
     let after := #[partialTrace newList false false "10:01"] ++ childTraces newList #[] #[]
-    assertTrue (reuseViolation? newText blocks editPos true prev after).isSome "a violation"
+    assertTrue (reuseViolation? minimalProfile newText blocks editPos true prev after).isSome
+        "a violation"
 
 /--
 The reuse oracle's check after an edit sequence of several LSP edits that the fuzzer didn't wait
@@ -679,7 +699,7 @@ def checkUnwaited (texts : Array String) (editPos : String.Pos.Raw) (prev : Arra
   let before := (blockOutlines prev)
   let after := #[blockTrace newList "10:01"] ++
     childTraces newList (list.children.flatMap (·.flatten)) again
-  return reuseViolation? text before editPos false prev after
+  return reuseViolation? minimalProfile text before editPos false prev after
     (states := if withStates then states else #[])
 
 /--
@@ -784,13 +804,94 @@ def reuseOracleUnwaitedParentPath : Test := do
     return #[shorter, item]
   let check (again : BlockOutline) (states : Array (Array Syntax)) :=
     let after := #[blockTrace list "10:01"] ++ childTraces list children #[again]
-    reuseViolation? text (blockOutlines prev) editPos false prev after (states := states)
+    reuseViolation? minimalProfile text (blockOutlines prev) editPos false prev after (states :=
+        states)
   result "the edited item is apart from the list in a state" do
     assertTrue (check moss #[blocks, blocks]).isSome "a violation"
     assertBEq none (check moss #[blocks, ← apart last, blocks])
   result "the item before it is apart from the list in a state" do
     assertTrue (check middle #[blocks, blocks]).isSome "a violation"
     assertBEq none (check middle #[blocks, ← apart middle, blocks])
+
+/--
+Tests that the reuse oracle's rule for edit sequences that the fuzzer didn't wait between requires
+the children of a directive before the edited child, whose closing delimiter moves in every state.
+It doesn't require them when the directive's arguments differ in an intermediate state.
+-/
+@[test]
+def reuseOracleUnwaitedDirective : Test := do
+  let text := ":::aside \"Ferns\"\nOaks grow.\n\nMoss spreads.\n\nLeaves fall in October.\n:::\n"
+  let some directive := (← outline text)[0]? | failHere "no directive"
+  let some oaks := directive.children[0]? | failHere "no paragraph"
+  let editPos := (text.find "October").offset + "October"
+  let typed (s : String) := text.replace "October" s!"October{s}"
+  let prev := #[blockTrace directive "10:00"] ++
+    childTraces directive (directive.children.flatMap (·.flatten)) #[]
+  let texts := #[text, typed "x", typed "xy"]
+  result "reused children before the edit aren't a violation" do
+    assertBEq none (← checkUnwaited texts editPos prev directive #[])
+  result "a child before the edited child that is elaborated again is a violation" do
+    assertTrue (← checkUnwaited texts editPos prev directive #[oaks]).isSome "a violation"
+  result "arguments that differ in an intermediate state" do
+    -- The argument has the same length in every state.
+    let renamed := (typed "x").replace "Ferns" "Herbs"
+    assertBEq none
+      (← checkUnwaited #[text, renamed, typed "xy"] editPos prev directive #[oaks])
+
+/--
+The starts of the children that the reuse oracle requires after an edit at {lit}`October` in a
+document of the genre profile {name}`profile`.
+-/
+def requiredInDirective (text : String) (profile := minimalProfile) :
+    TestM (Array String.Pos.Raw) := do
+  let some directive ← recoveredOutline text | failHere "no directive"
+  let editPos := (text.find "October").offset
+  return (requiredReusedChildren profile #[directive] #[directive] editPos).map (·.startPos)
+
+/-- A directive with the opening line {name}`opener` and two paragraphs. -/
+def twoParagraphsIn (opener : String) : String :=
+  s!"{opener}\nOaks grow.\n\nLeaves fall in October.\n:::\n"
+
+/-- Tests which children of partial directives the reuse oracle requires. -/
+@[test]
+def requiredChildrenPartialDirective : Test := do
+  let oaks (text : String) := #[(text.find "Oaks").offset]
+  result "closing delimiter missing" do
+    let text := ":::note\nOaks grow.\n\nLeaves fall in October.\n"
+    assertBEq (oaks text) (← requiredInDirective text)
+  -- The `{` after the name is an error on the opening line, which loses the name.
+  result "name missing" do
+    let text := twoParagraphsIn ":::note {oak"
+    assertBEq (oaks text) (← requiredInDirective text)
+  result "note with a named argument without a value" do
+    let text := twoParagraphsIn ":::note (tree := "
+    assertBEq (oaks text) (← requiredInDirective text)
+  result "aside with a title and a flag without a name" do
+    let text := twoParagraphsIn ":::aside \"Ferns\" +"
+    assertBEq (oaks text) (← requiredInDirective text)
+  result "aside with a named argument without a value instead of a title" do
+    assertBEq #[] (← requiredInDirective (twoParagraphsIn ":::aside (title := "))
+
+/--
+Tests that the reuse oracle requires children only of directives of the document's genre profile
+that accept their arguments.
+-/
+@[test]
+def requiredChildrenDirectiveArguments : Test := do
+  result "aside with a title" do
+    let text := twoParagraphsIn ":::aside \"Ferns\""
+    assertBEq #[(text.find "Oaks").offset] (← requiredInDirective text)
+  result "note with a title" do
+    assertBEq #[] (← requiredInDirective (twoParagraphsIn ":::note \"Ferns\""))
+  result "aside without a title" do
+    assertBEq #[] (← requiredInDirective (twoParagraphsIn ":::aside"))
+  result "a name that isn't a directive of a genre profile" do
+    assertBEq #[] (← requiredInDirective (twoParagraphsIn ":::grove"))
+  result "a directive of the manual genre profile in a document of that profile" do
+    let text := twoParagraphsIn ":::paragraph"
+    assertBEq #[(text.find "Oaks").offset] (← requiredInDirective text manualProfile)
+  result "a directive of the manual genre profile in a document of the minimal profile" do
+    assertBEq #[] (← requiredInDirective (twoParagraphsIn ":::paragraph"))
 
 /-! # The Semantic Oracle -/
 
