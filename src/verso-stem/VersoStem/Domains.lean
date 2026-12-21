@@ -43,13 +43,15 @@ def TraverseState.definitionIds (state : TraverseState) (ctxt : TraverseContext)
   if let some examples := state.domains.get? exampleDomain then
     let mut idMap := {}
     for (x, _) in examples.objects do
-      let afterSpace := x.dropWhile (· != ' ') |>.copy
-      if exampleDeco.isEqSome afterSpace then
+      -- Names can contain spaces inside `«»`, so the example's suffix is matched as a whole.
+      let name? :=
+        if let some deco := exampleDeco.filter (x.endsWith ·) then
+          some (x.take (x.length - deco.length) |>.copy)
+        else if x.endsWith ")" && (x.splitOn " (in ").length > 1 then none
+        else some x
+      if let some name := name? then
         if let .ok { htmlId := slug, .. } := state.resolveDomainObject exampleDomain x then
-          idMap := idMap.insert (x.takeWhile (· != ' ') |>.toName) slug.toString
-      else if afterSpace.isEmpty then
-        if let .ok { htmlId := slug, .. } := state.resolveDomainObject exampleDomain x then
-          idMap := idMap.insert x.toName slug.toString
+          idMap := idMap.insert name.toName slug.toString
     return idMap
   else return {}
 
