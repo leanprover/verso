@@ -98,7 +98,7 @@ class TestSearchUnderPathPrefix:
         """ArrowDown + Enter routes through `navigateBaseRelative`. This path
         was already correct before the fix; included so the matrix is complete."""
         _open_landing(page, prefixed_server)
-        searchbox = page.get_by_role("searchbox")
+        searchbox = page.get_by_role("combobox")
         searchbox.focus()
         searchbox.type("Html.rewritePo", delay=20)
         expect(_first_result_link(page)).to_be_visible()
@@ -123,7 +123,7 @@ class TestSearchUnderPathPrefix:
         `http://host/Foo/`, with the `/reference/` prefix missing.
         """
         _open_landing(page, prefixed_server)
-        searchbox = page.get_by_role("searchbox")
+        searchbox = page.get_by_role("combobox")
         searchbox.focus()
         searchbox.type("Html.rewritePo", delay=20)
 
@@ -140,7 +140,7 @@ class TestSearchUnderPathPrefix:
         """Clicking a combobox result navigates via the browser's native anchor
         handling. The destination URL must include the prefix."""
         _open_landing(page, prefixed_server)
-        searchbox = page.get_by_role("searchbox")
+        searchbox = page.get_by_role("combobox")
         searchbox.focus()
         searchbox.type("Html.rewritePo", delay=20)
 

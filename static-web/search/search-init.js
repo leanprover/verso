@@ -28,7 +28,7 @@ const buildSearchBox = () => {
     input.id = "cb1-input";
     input.className = "cb_edit";
     input.setAttribute("contenteditable", "true");
-    input.setAttribute("role", "searchbox");
+    input.setAttribute("role", "combobox");
     input.setAttribute("placeholder", hasSearchIndex ? "Search..." : "Jump to...");
     input.setAttribute("aria-autocomplete", "list");
     input.setAttribute("aria-expanded", "false");

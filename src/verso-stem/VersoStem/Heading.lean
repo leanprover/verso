@@ -23,10 +23,10 @@ namespace Verso.Stem
 open Html in
 /--
 Creates a permalink widget for the object with the given ID, with {name}`href` building the link's
-URL.
+URL and {name}`label` as its accessible label.
 -/
-def permalinkWidget (href : PermalinkTarget → Option String) (id : InternalId) (st : TraverseState)
-    (inline : Bool) : Html := Id.run do
+def permalinkWidget (href : PermalinkTarget → Option String) (id : InternalId)
+    (st : TraverseState) (label : Option String) (inline : Bool) : Html := Id.run do
   let mut candidates := #[]
   for (dom, {objectsById, ..}) in st.domains do
     if let some canonicalNames := objectsById[id]? then
@@ -39,8 +39,9 @@ def permalinkWidget (href : PermalinkTarget → Option String) (id : InternalId)
     let htmlId := st.externalTags[id]? |>.map (·.htmlId)
     let some url := href { id, domain, canonicalName, htmlId } | .empty
     let classes := "permalink-widget " ++ if inline then "inline" else "block"
+    let label := label.getD s!"Permalink to {canonicalName}"
     html%{<span class={classes}>
-        <a href={url} title="Permalink">🔗</a>
+        <a href={url} title={label} aria-label={label}>🔗</a>
       </span>
     }
 
@@ -52,14 +53,16 @@ canonical name into the link's URL, so the link fits the genre that renders the 
 object has no canonical name, or there is no URL for it, the result is empty. If the object has
 multiple names, or has names in multiple domains, then one of them is selected arbitrarily.
 
+The link's accessible label defaults to {lit}`Permalink to` followed by the canonical name.
+
 The returned HTML should be included within the HTML that represents the object, rather than
 adjacent to it.
 -/
-public def permalink [Monad m] (id : InternalId) (inline : Bool := true) :
-    Doc.Html.HtmlT AnyStem m Html := do
+public def permalink [Monad m] (id : InternalId) (label : Option String := none)
+    (inline : Bool := true) : Doc.Html.HtmlT AnyStem m Html := do
   let ctxt : TraverseContext ← Doc.Html.HtmlT.context
   let st : TraverseState ← Doc.Html.HtmlT.state
-  return permalinkWidget ctxt.permalinkHref id st inline
+  return permalinkWidget ctxt.permalinkHref id st label inline
 
 /--
 The stylesheet for permalink widgets.
@@ -166,15 +169,19 @@ Constructs a section heading with its registered {lit}`id` attribute, section nu
 permalink.
 
 The context is the section's own context, and its {name}`TraverseContext.permalinkHref` builds the
-permalink's URL. The optional parameters {name}`showNumber` and {name}`showPermalink` control the
-display of the section number and permalink widget, respectively.
+permalink's URL. The permalink's label is {lit}`Permalink to this section`, because the heading
+already gives the section's number and title. The optional parameters {name}`showNumber` and
+{name}`showPermalink` control the display of the section number and permalink widget, respectively.
 -/
 public def partHeading (state : TraverseState) (ctxt : TraverseContext) (id : Option InternalId)
     (level : Nat) (title : Html) (showNumber : Bool := true) (showPermalink : Bool := true) :
     Heading :=
   let numberHtml := if showNumber then sectionHtml ctxt else .empty
+  let label := some "Permalink to this section"
   let permalinkHtml :=
-    if showPermalink then id.map (permalinkWidget ctxt.permalinkHref · state true) |>.getD .empty else .empty
+    if showPermalink then
+      id.map (permalinkWidget ctxt.permalinkHref · state label true) |>.getD .empty
+    else .empty
   { level,
     htmlId := id.bind (fun id => state.externalTags[id]?) |>.map (·.htmlId),
     content := numberHtml ++ title ++ permalinkHtml }

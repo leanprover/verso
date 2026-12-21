@@ -189,6 +189,8 @@ window.onload = async () => {
         delay: [100, null],
         /* ignoreAttributes: true, */
         followCursor: "initial",
+        // Hover targets are spans without a role, which can't have aria-expanded.
+        aria: { expanded: false },
         onShow(inst) {
             const ref = inst.reference;
             if (ref.className === "tactic") {

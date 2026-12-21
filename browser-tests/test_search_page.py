@@ -17,7 +17,7 @@ class TestSearchPage:
         page.goto(f"{server}/")
         page.wait_for_load_state("networkidle")
 
-        searchbox = page.get_by_role("searchbox")
+        searchbox = page.get_by_role("combobox")
         searchbox.focus()
         searchbox.type("Html", delay=20)
         searchbox.press("Escape")  # close dropdown so Enter isn't a select
@@ -366,7 +366,7 @@ class TestSearchPage:
         page.goto(f"{server}/")
         page.wait_for_load_state("networkidle")
 
-        searchbox = page.get_by_role("searchbox")
+        searchbox = page.get_by_role("combobox")
         searchbox.focus()
         searchbox.type("Html.rewritePos", delay=20)
         # Arrow down to focus the listbox, then Enter → jumps to the selected item.

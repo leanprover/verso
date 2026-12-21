@@ -22,7 +22,7 @@ class TestSearchPage:
         page.goto(f"{server}/LitConfig/")
         page.wait_for_load_state("networkidle")
 
-        searchbox = page.get_by_role("searchbox")
+        searchbox = page.get_by_role("combobox")
         searchbox.focus()
         searchbox.type("hello", delay=20)
         searchbox.press("Escape")

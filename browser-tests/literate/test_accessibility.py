@@ -100,7 +100,7 @@ class TestAccessibility:
             focused = page.evaluate(
                 "() => document.activeElement?.getAttribute('role')"
             )
-            if focused == "searchbox":
+            if focused == "combobox":
                 found_search = True
                 break
         assert found_search, "Expected Tab to reach searchbox within 10 presses"
@@ -164,7 +164,6 @@ class TestAccessibility:
                         'color-contrast': { enabled: false },
                         'link-in-text-block': { enabled: false },
                         // Upstream Verso HTML issues (not literate-specific)
-                        'aria-allowed-attr': { enabled: false },
                         'html-has-lang': { enabled: false },
                         'nested-interactive': { enabled: false }
                     }
