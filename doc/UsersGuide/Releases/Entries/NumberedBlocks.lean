@@ -15,7 +15,7 @@ release_note
   version := ⟨4, 38, 0⟩
   breaking := false
   tag := "numbered-blocks"
-  prs := []
+  prs := [1203]
 
 #doc (Manual) "Numbered Figures and Other Blocks in STEM" =>
 
