@@ -69,7 +69,7 @@ theorem childViolations_eq_empty_iff {profile : GenreProfile} {before : Array Bl
           requiredReusedChildren profile before (Server.blocksElaboratedAgain prev diags) editPos
             (excluded := childViolations.excludedChild (childrenAtParseError prev diags editPos)
               (intermediateNodes intermediate))
-            (order := childViolations.orderInStates prev diags intermediate)
+            (order := childViolations.orderInStates editPos prev diags intermediate changeEnd?)
             (changeEnd? := changeEnd?)
         else requiredAcrossStates profile before prev diags editPos states changeEnd?),
         ∃ c ∈ Server.childrenReused prev diags,
@@ -79,8 +79,9 @@ theorem childViolations_eq_empty_iff {profile : GenreProfile} {before : Array Bl
 /--
 The reuse oracle finds no violation exactly when no top-level block that was elaborated again has
 the range of a block of {name}`requiredReusedBlocks`, there are no violations by children as
-{name}`childViolations_eq_empty_iff` states them, and Lean reused the commands and tactics of
-{name}`leanCodeViolations`.
+{name}`childViolations_eq_empty_iff` states them, Lean reused the commands and tactics of
+{name}`leanCodeViolations`, and there are no pieces of extracted syntax or steps of
+{name}`extractionViolations`.
 -/
 theorem reuseViolation?_eq_none_iff {profile : GenreProfile} {text : String}
     {before : Array BlockOutline}
@@ -96,7 +97,7 @@ theorem reuseViolation?_eq_none_iff {profile : GenreProfile} {text : String}
           requiredReusedChildren profile before (Server.blocksElaboratedAgain prev diags) editPos
             (excluded := childViolations.excludedChild (childrenAtParseError prev diags editPos)
               (intermediateNodes intermediate))
-            (order := childViolations.orderInStates prev diags intermediate)
+            (order := childViolations.orderInStates editPos prev diags intermediate changeEnd?)
             (changeEnd? := changeEnd?)
         else requiredAcrossStates profile before prev diags editPos states changeEnd?),
         ∃ c ∈ Server.childrenReused prev diags,
@@ -104,7 +105,9 @@ theorem reuseViolation?_eq_none_iff {profile : GenreProfile} {text : String}
       leanCodeViolations text before editPos changeEnd? prev diags intermediate
           (getsPreviousCode profile before editPos oneEdit waited lspEdit prev diags intermediate
             states changeEnd?)
-          (childViolations.childrenRequired editPos oneEdit waited lspEdit prev diags) = #[] := by
+          (childViolations.childrenRequired editPos oneEdit waited lspEdit prev diags) = #[] ∧
+      extractionViolations profile before editPos oneEdit waited lspEdit prev diags intermediate
+        states changeEnd? = #[] := by
   rw [← blockViolations_eq_empty_iff, ← childViolations_eq_empty_iff]
   grind [reuseViolation?, Array.isEmpty_iff]
 

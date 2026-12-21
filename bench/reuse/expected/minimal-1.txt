@@ -1,11 +1,11 @@
-base: total 68 errors 0
-edit 1 insertSibling wholeHunks
-  reused 3 (4.4%) reusable 3 (4.4%) total 68 boundary reuse stopped errors 0
-edit 2 insertSibling garbage
-  reused 14 (20.0%) reusable 14 (20.0%) total 70 boundary reuse stopped errors 0
-edit 3 insertSibling typo
-  reused 15 (21.1%) reusable 15 (21.1%) total 71 boundary reuse stopped errors 0
-edit 4 editText typing
-  reused 30 (41.1%) reusable 30 (41.1%) total 73 boundary reuse stopped errors 0
-edit 5 changeLines garbage
-  reused 62 (84.9%) reusable 62 (84.9%) total 73 boundary reuse stopped errors 0
+base: total 37 errors 0
+edit 1 changeMetadata garbage
+  reused 0 (0.0%) reusable 0 (0.0%) total 37 boundary reuse stopped errors 0
+edit 2 changeFootnoteDef garbage
+  reused 16 (43.2%) reusable 16 (43.2%) total 37 boundary reuse stopped errors 0
+edit 3 deleteSibling typo
+  reused 20 (54.1%) reusable 20 (54.1%) total 37 boundary reuse stopped errors 0
+edit 4 insertInline typo
+  reused 20 (55.6%) reusable 22 (61.1%) total 36 boundary reuse stopped errors 0
+edit 5 insertSibling wholeHunks
+  reused 30 (83.3%) reusable 30 (83.3%) total 36 boundary reuse stopped errors 0

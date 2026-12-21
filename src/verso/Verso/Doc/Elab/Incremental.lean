@@ -852,6 +852,11 @@ public structure BlockChildResult where
   term : Term
   /-- Whether the child's errors were suppressed and whether it ended at a parse error. -/
   errorSettings : ChildErrorSettings
+  /--
+  The state of the directive's extraction after the child, when the child is a piece of extracted
+  syntax or a step.
+  -/
+  local? : Option Dynamic := none
 
 /-- The snapshot of one child run by {lit}`elabChildrenByPriority`. -/
 public structure BlockChildSnapshot extends Snapshot where
@@ -1005,6 +1010,18 @@ structure BlockChild where
   errorSettings : ChildErrorSettings
   /-- The child's index among the block's children in source order. -/
   index : Nat
+  /--
+  The range that the editor marks as in progress for the child, or {name}`none` for the range of the
+  child's syntax.
+  -/
+  progressRange? : Option Syntax.Range := none
+
+/-- A state that the children of a block change, which a child's snapshot saves. -/
+structure LocalState where
+  /-- The current state. -/
+  save : DocElabM Dynamic
+  /-- Sets the state to a saved one, or returns {lean}`false` when it has another type. -/
+  restore : Dynamic → DocElabM Bool
 
 /--
 The children {name}`children` by descending {name}`priority` and in source order among equal
@@ -1096,12 +1113,13 @@ the message kinds of {name}`before`. The snapshot keeps them with the kinds that
 The message log becomes {name}`before` with the child's messages added, as
 {name}`addChildMessages` describes. The info trees of the child's asynchronous elaboration tasks are
 the entries of the info state's {name}`InfoState.lazyAssignment`, which the child started with
-empty. The snapshot saves the state after the child when {name}`result` is a term and the child
-wasn't cancelled.
+empty. The snapshot saves the state after the child, with the local state {name}`local?` if there
+is one, when {name}`result` is a term and the child wasn't cancelled.
 -/
 def blockChildSnapshot (child : BlockChild) (promises : ChildPromises BlockChildSnapshot)
     (trailing : Substring.Raw) (result : Except Exception Term) (passedHeartbeats : Nat)
-    (before : MessageLog) : DocElabM (BlockChildSnapshot × PersistentArray InfoTree) := do
+    (before : MessageLog) (local? : Option LocalState) :
+    DocElabM (BlockChildSnapshot × PersistentArray InfoTree) := do
   let log ← Core.getMessageLog
   let childMessages := { log with loggedKinds := log.loggedKinds \ before.loggedKinds }
   Core.setMessageLog before
@@ -1123,7 +1141,7 @@ def blockChildSnapshot (child : BlockChild) (promises : ChildPromises BlockChild
       else
         pure (some {
           state := ← DocElabM.saveState passedHeartbeats, term
-          errorSettings := child.errorSettings })
+          errorSettings := child.errorSettings, local? := ← local?.mapM (·.save) })
     | .error _ => pure none
   let snapshot := {
     desc := "child"
@@ -1147,7 +1165,7 @@ group that the snapshots of the enclosing children leave out, since the child's 
 them.
 -/
 def runBlockChild (act : Syntax → DocElabM Term) (child : BlockChild)
-    (promises : ChildPromises BlockChildSnapshot)
+    (promises : ChildPromises BlockChildSnapshot) (local? : Option LocalState)
     (reused? : Option (BlockChildSnapshot × BlockChildResult)) (received? : Option OldTree) :
     DocElabM Term := do
   let trailing := child.stx.getTrailing?.getD "".toRawSubstring
@@ -1177,7 +1195,7 @@ def runBlockChild (act : Syntax → DocElabM Term) (child : BlockChild)
       let ex? := match result with | .error ex => some ex | .ok _ => none
       finish (← wasInterrupted ex? promises.cancelTk)
       let (snapshot, childTrees) ← blockChildSnapshot child promises trailing result
-        passedHeartbeats log
+        passedHeartbeats log local?
       pure (result, snapshot, childTrees)
     finally
       modifyInfoState fun s => { s with
@@ -1189,49 +1207,52 @@ def runBlockChild (act : Syntax → DocElabM Term) (child : BlockChild)
   | .ok term => return term
   | .error ex => throw ex
 
-/--
-Elaborates the children of a block with {name}`act` by descending {name}`priority` and in source
-order among equal priorities, as {lit}`elabChildrenByPriority` describes. Returns the children and
-their terms in the order of elaboration.
+/-- A child of a block with its elaboration, as {lit}`runChildrenInOrder` runs it. -/
+structure OrderedChild where
+  child : BlockChild
+  /-- Whether the child runs without a snapshot bundle for its own children. -/
+  nonIncremental : Bool
+  /--
+  Elaborates the child, given its syntax and the terms of the children that were elaborated before
+  it.
+  -/
+  act : Syntax → Array Term → DocElabM Term
 
-{name}`act` receives a child's syntax, the terms of the children that were elaborated before it, and
-a function that says whether the elaboration errors of the child at a place in the order of
-elaboration are suppressed. A reused child doesn't run {name}`act`, and the state after its earlier
-run is restored.
+/--
+Elaborates the children {name}`children` of a block in their order, and returns their terms in that
+order. With an unused snapshot bundle in the context, the children are reused as
+{lit}`elabChildrenByPriority` describes.
+
+A reused child doesn't run its action, and the state after its earlier run is restored, with the
+local state {name}`local?` if there is one. A child's {name}`PartElabM.State.blockHasMissing` says
+whether its syntax contains {name}`Syntax.missing`.
 -/
-def runChildrenByPriority (children : Array Syntax)
-    (act : Syntax → Array Term → (Nat → Bool) → DocElabM Term)
-    (nonIncremental : Syntax → DocElabM Bool) (priority : Syntax → CallbackM Nat) :
-    DocElabM (Array BlockChild × Array Term) := do
+def runChildrenInOrder (children : Array OrderedChild) (local? : Option LocalState := none) :
+    DocElabM (Array Term) := do
+  let children := children.map fun c => { c with
+    act := fun stx before =>
+      withTheReader PartElabM.State ({ · with blockHasMissing := stx.hasMissing })
+        (c.act stx before) }
   let snap? ← unusedBundle?
-  let children ← children.mapIdxM fun i stx => do
-    return {
-      stx, errorSettings := ← childErrorSettings stx (i + 1 == children.size), index := i
-      : BlockChild }
   withTheReader DocElabContext ({ · with snap? := none }) do
   let sequence ← nextChildSequence
-  let children ← inPriorityOrder children priority
-  let suppressed (place : Nat) := children[place]?.any (·.errorSettings.suppressElabErrors)
-  let act (stx : Syntax) (before : Array Term) :=
-    withTheReader PartElabM.State ({ · with blockHasMissing := stx.hasMissing })
-      (act stx before suppressed)
   let cancelTk? := (← readThe Core.Context).cancelTk?
-  if let some tk := cancelTk? then
-    if ← tk.isSet then throwInterruptException
   let some snap := snap?
     | let mut terms := #[]
-      for c in children do
+      for { child := c, act, .. } in children do
         -- As with a bundle, child expanders are passed their syntax without trailing whitespace.
         let stx := c.stx.unsetTrailing
         terms := terms.push (← withChildDelayedHighlightNames sequence terms.size <|
           withOwnMessageLog <|
             withChildErrorSettings c.errorSettings (withOutputAsMessage stx (act stx terms)))
-      return (children, terms)
+      return terms
   let opts ← getOptions
   let { candidate?, withoutModifyingEnv, .. } ← readThe DocElabContext
   let fileMap ← getFileMap
-  let children ← children.mapM fun c =>
-    return (c, ← ChildPromises.new c.stx.unsetTrailing fileMap (← nonIncremental c.stx))
+  let children ← children.mapM fun c => do
+    let promises ← ChildPromises.new c.child.stx.unsetTrailing fileMap c.nonIncremental
+      c.child.progressRange?
+    return ((c.child, c.act), promises)
   snap.new.resolve (.ofTyped ({
       desc := "children", diagnostics := .empty, children := children.map (·.2.tasks), candidate?
       withoutModifyingEnv
@@ -1256,8 +1277,7 @@ def runChildrenByPriority (children : Array Syntax)
               {!withoutModifyingEnv} at {old.stx}"
       old.val.cancelRec
   let old := oldParent?.map (·.children) |>.getD #[]
-  let agree (old : ChildTasks BlockChildSnapshot)
-      (c : BlockChild × ChildPromises BlockChildSnapshot) :=
+  let agree (old : ChildTasks BlockChildSnapshot) (c : _ × ChildPromises BlockChildSnapshot) :=
     old.agrees opts c.2
   -- With `trace.Elab.reuse`, the comparison prints where the syntax differs, and the output becomes
   -- a message at the first child that disagrees.
@@ -1265,10 +1285,12 @@ def runChildrenByPriority (children : Array Syntax)
     | none => pure ("", 0)
     | some _ => IO.FS.withIsolatedStreams do return agreeingPrefix agree old children
   unless output.isEmpty do
-    if let some (c, _) := children[agreeing]? then logInfoAt c.stx output
+    if let some ((c, _), _) := children[agreeing]? then logInfoAt c.stx output
   -- A child among the first `agreeing` is reused when the children before it were reused, its old
-  -- child returned a term, and its error settings equal the old child's.
-  let reuse (c : BlockChild) (old : BlockChildSnapshot) := do
+  -- child returned a term, its error settings equal the old child's, and its local state is
+  -- restored.
+  let reuse (c : BlockChild × _) (old : BlockChildSnapshot) := do
+    let c := c.1
     let some result := old.result?
       | if opts.getBool `trace.Elab.reuse then
           IO.eprintln s!"reuse stopped: the old child threw an exception or was cancelled at \
@@ -1279,14 +1301,51 @@ def runChildrenByPriority (children : Array Syntax)
         IO.eprintln s!"reuse stopped: the old child differs in suppressed errors or in ending at \
           a parse error at {old.stx}"
       return none
+    -- The local state is set here, before the child runs, since the child is reused from here on.
+    let restored ← match local?, result.local? with
+      | some l, some saved => l.restore saved
+      | none, none => pure true
+      | _, _ => pure false
+    unless restored do
+      if opts.getBool `trace.Elab.reuse then
+        IO.eprintln s!"reuse stopped: the old child has another local state at {old.stx}"
+      return none
     return some (old, result)
   let terms ← IO.mkRef #[]
-  discard <| runWithOldChildren children old agreeing reuse fun c promises reused? received? => do
-    let before ← terms.get
-    let term ← withChildDelayedHighlightNames sequence before.size <|
-      runBlockChild (act · before) c promises reused? received?
-    terms.modify (·.push term)
-  return (children.map (·.1), ← terms.get)
+  discard <| runWithOldChildren children old agreeing reuse
+    fun (c, act) promises reused? received? => do
+      let before ← terms.get
+      let term ← withChildDelayedHighlightNames sequence before.size <|
+        runBlockChild (act · before) c promises local? reused? received?
+      terms.modify (·.push term)
+  terms.get
+
+/--
+Elaborates the children of a block with {name}`act` by descending {name}`priority` and in source
+order among equal priorities, as {lit}`elabChildrenByPriority` describes. Returns the children and
+their terms in the order of elaboration.
+
+{name}`act` receives a child's syntax, the terms of the children that were elaborated before it, and
+a function that says whether the elaboration errors of the child at a place in the order of
+elaboration are suppressed. A reused child doesn't run {name}`act`, and the state after its earlier
+run is restored.
+-/
+def runChildrenByPriority (children : Array Syntax)
+    (act : Syntax → Array Term → (Nat → Bool) → DocElabM Term)
+    (nonIncremental : Syntax → DocElabM Bool) (priority : Syntax → CallbackM Nat) :
+    DocElabM (Array BlockChild × Array Term) := do
+  let children ← children.mapIdxM fun i stx => do
+    return {
+      stx, errorSettings := ← childErrorSettings stx (i + 1 == children.size), index := i
+      : BlockChild }
+  let children ← withTheReader DocElabContext ({ · with snap? := none }) do
+    let children ← inPriorityOrder children priority
+    let suppressed (place : Nat) := children[place]?.any (·.errorSettings.suppressElabErrors)
+    children.mapM fun c => return {
+      child := c, nonIncremental := ← nonIncremental c.stx, act := (act · · suppressed) }
+  if let some tk := (← readThe Core.Context).cancelTk? then
+    if ← tk.isSet then throwInterruptException
+  return (children.map (·.child), ← runChildrenInOrder children)
 
 /--
 Elaborates the children of a block with {name}`act` by descending {name}`priority` and in source
@@ -1409,24 +1468,26 @@ def withChildTermNote [Monad m] [MonadExcept Exception m] [MonadFinally m]
             if m.severity == .error then { m with data := withNote m.data } else m } }
 
 /--
-{lit}`child_array% [p] T xs` is the array {lit}`xs` of children's terms of type {lit}`Array T`. The
-document reconstruction placeholder {lit}`p` is its only local variable, and without {lit}`p` it
-doesn't have local variables.
+{lit}`child_array% [p] using [x₁ x₂] T xs` is the array {lit}`xs` of children's terms of type
+{lit}`Array T`. Its only local variables are the document reconstruction placeholder {lit}`p`, which
+is optional, and the variables {lit}`x₁ x₂` that a {lit}`let` around it binds.
 -/
 scoped syntax (name := childArray)
-  "child_array% " ("[" ident "] ")? term:max ppSpace term:max : term
+  "child_array% " ("[" ident "] ")? "using " "[" ident* "] " term:max ppSpace term:max : term
 
 open Meta Term in
 /--
-Elaborates {lit}`child_array% [p] T xs` in a local context that contains only the document
-reconstruction placeholder {lit}`p`, or in the empty local context without {lit}`p`.
+Elaborates {lit}`child_array% [p] using [x₁ x₂] T xs` in a local context that contains only the
+document reconstruction placeholder {lit}`p` and the {lit}`let` declarations of {lit}`x₁ x₂`. Each
+{lit}`xᵢ` that isn't a {lit}`let` variable in scope is an error.
 
 The array's expected type is {lit}`Array T`. Postponed problems of {lit}`xs` are solved before it
 returns. Its unknown-identifier errors say that a child's term can't refer to a local variable that
 its parent's term binds.
 -/
 public def elabChildArraySyntax : TermElab := fun stx _ => do
-  let `(child_array% $[[$placeholder?]]? $elemType $array) := stx | throwUnsupportedSyntax
+  let `(child_array% $[[$placeholder?]]? using [$lets*] $elemType $array) := stx
+    | throwUnsupportedSyntax
   let lctx ← match placeholder? with
     | some placeholder =>
       let some param := (← getLCtx).findFromUserName? placeholder.getId
@@ -1435,17 +1496,26 @@ public def elabChildArraySyntax : TermElab := fun stx _ => do
       pure <| ({} : LocalContext).mkLocalDecl param.fvarId param.userName param.type
         param.binderInfo
     | none => pure {}
+  let lctx ← lets.foldlM (init := lctx) fun lctx x => do
+    let some (.ldecl _ fvarId userName type value nondep kind) :=
+        (← getLCtx).findFromUserName? x.getId
+      | throwErrorAt x "The children's terms are elaborated outside of the scope of a `let` that \
+          binds `{x}`"
+    pure <| lctx.mkLetDecl fvarId userName type value nondep kind
   withChildTermNote <| withLCtx lctx #[] <| withSynthesize do
     elabTermEnsuringType array (← elabType (← `(Array $elemType)))
 
 /--
 The term of the array of the children's terms {name}`terms`. The context's document reconstruction
-placeholder is the terms' only local variable, as {lit}`child_array%` describes.
+placeholder and {name}`DocElabContext.childLetVariables` are the terms' only local variables, as
+{lit}`child_array%` describes.
 -/
 def childArrayTerm (elemType : Term) (terms : Array Term) : DocElabM Term := do
-  match (← readThe DocElabContext).docReconstructionPlaceholder with
-  | some placeholder => `(child_array% [$placeholder] $elemType #[$terms,*])
-  | none => `(child_array% $elemType #[$terms,*])
+  let ctx ← readThe DocElabContext
+  let lets := ctx.childLetVariables
+  match ctx.docReconstructionPlaceholder with
+  | some placeholder => `(child_array% [$placeholder] using [$lets*] $elemType #[$terms,*])
+  | none => `(child_array% using [$lets*] $elemType #[$terms,*])
 
 /--
 Compiles the chunk {name}`name` of {name}`size` children whose value is the array {name}`array`,
@@ -1589,9 +1659,9 @@ In a top-level block of a document, every 64 consecutive children in the order o
 compiled as a chunk, which the array refers to. A chunk is compiled with elaboration errors
 suppressed when the errors of one of its children are suppressed. A chunk that fails to compile has
 the {name}`default` value of {name}`elemType` for each of its children. An edit keeps a chunk when
-it reuses all of the chunk's children. The document reconstruction placeholder is the only local
-variable of the children's terms, so a child's term can't refer to a local variable that its
-parent's term binds.
+it reuses all of the chunk's children. The only local variables of the children's terms are the
+document reconstruction placeholder and {name}`DocElabContext.childLetVariables`, so a child's term
+can't refer to another local variable that its parent's term binds.
 -/
 public def elabChildArray (children : Array Syntax) (act : Syntax → Nat → DocElabM Term)
     (elemType : Term) (nonIncremental : Syntax → DocElabM Bool := fun _ => pure false)

@@ -17,7 +17,6 @@ public import VersoManual.Html.AssetProvenance -- deprecated_module: ignore
 public import VersoManual.InlineLean -- deprecated_module: ignore
 public import VersoManual.InlineLean.Block -- deprecated_module: ignore
 public import VersoManual.InlineLean.IO -- deprecated_module: ignore
-public import VersoManual.InlineLean.IO.Context -- deprecated_module: ignore
 public import VersoManual.InlineLean.LongLines -- deprecated_module: ignore
 public import VersoManual.InlineLean.Option -- deprecated_module: ignore
 public import VersoManual.InlineLean.Outputs -- deprecated_module: ignore

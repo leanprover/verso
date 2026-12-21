@@ -170,6 +170,35 @@ Verso runs the children's expanders in priority order.
 The terms that they return are elaborated afterwards, so an effect that a lower-priority child needs belongs in the expander itself.
 By default, all blocks have priority {lean}`0`.
 
+## Extraction
+%%%
+tag := "incremental-extraction"
+%%%
+
+Some directives cannot be expressed using only prioritization.
+These directives need to have a greater degree of control over elaboration order (for example, they may need to schedule certain inline elements for early elaboration) and they may have a higher degree of interaction between sub-components.
+The most expressive API for custom incremental directives is that based on _extraction_, in which the elaborator first extracts some subcomponents of the original syntax and elaborates them as it pleases, with placeholders left for the extracted syntax.
+After that, the rest of the code is elaborated according to source order.
+
+The {name Verso.Stem.InlineLean.ioExample}`ioExample` directive of the manual genre is a directive that requires extraction: its code blocks specify a Lean program, the program's input and its expected output, and the program is built and run once for the whole example.
+It is also highlighted for HTML.
+
+A directive expander can use extraction by calling {name Verso.Doc.Elab.Incremental.extractThen}`Incremental.extractThen` as its final step.
+Anything prioritized by the `select` parameter will be extracted and elaborated according to the assigned priority.
+This elaboration may use additional state of some arbitrary type.
+Additionally, the function may receive any number of steps, which also have access to the state.
+After a particular priority of elaboration, the steps for that priority are run.
+
+Finally, the `body` parameter receives the accumulated state and the directive's contents, in which each extracted element is replaced by a placeholder.
+It must return the result of {name Verso.Doc.Elab.Incremental.elabChildrenThen}`Incremental.elabChildrenThen` for these contents, which elaborates the remaining blocks in source order.
+Each placeholder elaborates to the term of the element that it replaces.
+
+{docstring Verso.Doc.Elab.Incremental.extractThen}
+
+{docstring Verso.Doc.Elab.Incremental.Step}
+
+{docstring Verso.Doc.Elab.Incremental.ContentView}
+
 # Lean Code Blocks
 %%%
 tag := "lean-code-blocks"
@@ -252,4 +281,3 @@ This function can wait for the task or pass it to {name Verso.Doc.Elab.quoteDela
 Custom Lean code blocks in the {name}`Manual` genre that use this helper and have the `incremental` attribute are elaborated incrementally.
 
 {docstring Verso.Stem.InlineLean.elabCommands}
-
