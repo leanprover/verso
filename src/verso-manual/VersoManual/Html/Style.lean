@@ -824,6 +824,9 @@ these are the old 1400px and 1500px viewport breakpoints):
    containment boundary cannot be incremented by the notes within it. */
 .content-wrapper {
   counter-reset: margin-note-reference-counter margin-note-body-counter;
+  /* The text column's width, for lengths that use the text width. 100cqi is the content width of
+     <main>, the nearest size container, and sections are at most the content's maximum width. */
+  --verso-text-width: min(100cqi - 2 * var(--verso--content-padding-x), var(--verso-content-max-width));
 }
 
 .content-wrapper::after {

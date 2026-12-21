@@ -47,6 +47,7 @@ public import UsersGuide.Releases.Entries.SearchMount
 public import UsersGuide.Releases.Entries.SearchPriority
 public import UsersGuide.Releases.Entries.SearchShortcut
 public import UsersGuide.Releases.Entries.SharedRenderingContexts
+public import UsersGuide.Releases.Entries.SizedRows
 public import UsersGuide.Releases.Entries.StemLibrary
 public import UsersGuide.Releases.Entries.SubprojectRefactor
 public import UsersGuide.Releases.Entries.TeXBlockParagraphs

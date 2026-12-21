@@ -742,6 +742,34 @@ def ValDesc.whitespaceMode : ValDesc m WhitespaceMode where
     | other => throwError "Expected whitespace mode, got {repr other}"
 
 /--
+One of a fixed set of values, each given as the name of a constant.
+
+An identifier is resolved as a constant, so it gets hovers, and the value is the one that's paired
+with that constant. The derived {name}`FromArgVal` instance of an enumeration pairs each
+constructor with its value.
+-/
+def ValDesc.enum (choices : Array (Name × α)) : ValDesc m α where
+  description :=
+    choices.foldl (init := SigDoc.text "") fun
+      | doc, (c, _) => if doc matches .text "" then .name c else doc ++ ", " ++ .name c
+  signature := .Ident
+  get
+    | .name x => do
+      let c? ← try some <$> liftM (realizeGlobalConstNoOverloadWithInfo x) catch _ => pure none
+      match c?.bind fun c => choices.find? (·.1 == c) with
+      | some (_, v) => pure v
+      | none => throwErrorAt x "Expected {← expected}"
+    | other => do throwError "Expected {← expected}, got {repr other}"
+where
+  expected : m String := do
+    let names ←
+      choices.mapM fun (c, _) => do pure s!"`{← liftM (m := CoreM) (unresolveNameGlobal c)}`"
+    pure <| match names.back? with
+      | some last =>
+        if names.size > 1 then ", ".intercalate names.pop.toList ++ " or " ++ last else last
+      | none => "nothing"
+
+/--
 A value with the syntax that denotes it in source code.
 
 Used to provide error messages or other feedback at the right location.

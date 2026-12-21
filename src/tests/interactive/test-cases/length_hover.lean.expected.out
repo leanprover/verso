@@ -1,0 +1,35 @@
+{"textDocument":
+ {"uri": "file:///src/tests/interactive/test-cases/length_hover.lean"},
+ "position": {"line": 15, "character": 31}}
+{"range":
+ {"start": {"line": 15, "character": 31}, "end": {"line": 15, "character": 40}},
+ "contents":
+ {"value":
+  "The width of the text block.\n\nIn a two-column layout, the text block spans both columns.\n",
+  "kind": "markdown"}}
+{"textDocument":
+ {"uri": "file:///src/tests/interactive/test-cases/length_hover.lean"},
+ "position": {"line": 20, "character": 21}}
+{"range":
+ {"start": {"line": 20, "character": 18}, "end": {"line": 20, "character": 27}},
+ "contents":
+ {"value":
+  "The width of the current line.\n\nIn a two-column layout, line widths match column widths rather than page widths. Indented material,\nsuch as lists, has narrower lines than the text around it.\n",
+  "kind": "markdown"}}
+{"textDocument":
+ {"uri": "file:///src/tests/interactive/test-cases/length_hover.lean"},
+ "position": {"line": 20, "character": 37}}
+{"range":
+ {"start": {"line": 20, "character": 32}, "end": {"line": 20, "character": 39}},
+ "contents":
+ {"value": "One American typographical point \\(1/72.27 of an inch\\). ",
+  "kind": "markdown"}}
+{"textDocument":
+ {"uri": "file:///src/tests/interactive/test-cases/length_hover.lean"},
+ "position": {"line": 20, "character": 16}}
+{"range":
+ {"start": {"line": 20, "character": 15}, "end": {"line": 20, "character": 39}},
+ "contents":
+ {"value":
+  "A length, such as `0.9textwidth - 1cm`.\n\nThe units are `textwidth`, `linewidth`, `em`, `ex`, `cm`, `mm` and\n`pt`. Each unit follows a number, either directly or after a space. Lengths can be added and\nsubtracted, negated, multiplied by a number with `*`, and grouped with parentheses.\n",
+  "kind": "markdown"}}

@@ -312,6 +312,12 @@ The {name}`diagram` code block accepts an `inline` flag that marks it for inline
 
   The `width` parameter passed verbatim to `\includesvg` in TeX output.
 
+: `unit`
+
+  The length of one diagram unit, either as a length in a string constant (such as `"0.5mm"`) or as the name of a Lean definition of type {name}`Length`.
+  The diagram's width is its width in diagram units multiplied by this length, in both HTML and TeX.
+  Diagrams with the same unit are drawn at the same scale.
+  Diagram with the `unit` option can't also use `cssWidth`, `cssScale` or `texWidth`.
 
 :::
 

@@ -11,6 +11,8 @@ public import VersoStem.Domains
 public import VersoStem.Diagrams
 public import VersoStem.Draft
 public import VersoStem.Image
+public import VersoStem.ImageRole
+public import VersoStem.PictureSize
 public import VersoStem.ExampleDefs
 public import VersoStem.Ext
 public import VersoStem.Extension
@@ -27,6 +29,8 @@ public import VersoStem.Html.Features
 public import VersoStem.Html.HeadAssets
 public import VersoStem.Html.JsFile
 public import VersoStem.InlineLean
+public import VersoStem.Length
+public import VersoStem.LengthSyntax
 public import VersoStem.License
 public import VersoStem.Paragraph
 public import VersoStem.Author
