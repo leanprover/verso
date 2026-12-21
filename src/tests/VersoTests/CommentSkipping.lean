@@ -117,3 +117,69 @@ def leaves : Verso.Doc.VersoDoc Verso.Doc.Genre.none := verso (Verso.Doc.Genre.n
 -- Leaves turn red in the fall.
 :::::::
 "
+
+/-! # Paragraphs Written as Lean Comments -/
+
+/-
+Two paragraphs in a row written as Lean comments stay in the document.
+-/
+/--
+info: #[Verso.Doc.Block.para #[Verso.Doc.Inline.text "Leaves fall."],
+  Verso.Doc.Block.para #[Verso.Doc.Inline.text "-- Oaks keep theirs."],
+  Verso.Doc.Block.para #[Verso.Doc.Inline.text "/- Maples drop them early. -/"],
+  Verso.Doc.Block.para #[Verso.Doc.Inline.text "Birches are bare."]]
+-/
+#test_msgs in
+#document_content "#doc (Verso.Doc.Genre.none) \"Trees\" =>
+
+Leaves fall.
+
+-- Oaks keep theirs.
+
+/- Maples drop them early. -/
+
+Birches are bare.
+"
+
+/-
+A final paragraph written as a Lean comment stays in the document.
+-/
+/--
+info: #[Verso.Doc.Block.para #[Verso.Doc.Inline.text "Leaves fall."],
+  Verso.Doc.Block.para #[Verso.Doc.Inline.text "-- Oaks keep theirs."]]
+-/
+#test_msgs in
+#document_content "#doc (Verso.Doc.Genre.none) \"Trees\" =>
+
+Leaves fall.
+
+-- Oaks keep theirs.
+"
+
+/-
+A document whose paragraphs are all written as Lean comments contains them.
+-/
+/--
+info: #[Verso.Doc.Block.para #[Verso.Doc.Inline.text "-- Oaks keep theirs."],
+  Verso.Doc.Block.para #[Verso.Doc.Inline.text "/- Maples drop them early. -/"]]
+-/
+#test_msgs in
+#document_content "#doc (Verso.Doc.Genre.none) \"Trees\" =>
+-- Oaks keep theirs.
+
+/- Maples drop them early. -/
+"
+
+/-
+A paragraph after a first paragraph written as a Lean comment stays in the document.
+-/
+/--
+info: #[Verso.Doc.Block.para #[Verso.Doc.Inline.text "-- Oaks keep theirs."],
+  Verso.Doc.Block.para #[Verso.Doc.Inline.text "Birches are bare."]]
+-/
+#test_msgs in
+#document_content "#doc (Verso.Doc.Genre.none) \"Trees\" =>
+-- Oaks keep theirs.
+
+Birches are bare.
+"

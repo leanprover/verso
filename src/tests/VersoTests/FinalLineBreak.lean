@@ -26,11 +26,11 @@ def topLevelBlocks (text : String) : CommandElabM (Array Syntax) := do
   let inputCtx := Parser.mkInputContext (docCommandStart ++ text) "<doc>"
   let commandState : Command.State := { env := (← getEnv), maxRecDepth := (← get).maxRecDepth }
   let s ← IO.processCommands inputCtx {} commandState
-  return s.commands.filterMap fun cmd =>
+  return s.commands.flatMap fun cmd =>
     if cmd.isOfKind ``Verso.Doc.Concrete.addBlockCmd ||
         cmd.isOfKind ``Verso.Doc.Concrete.addLastBlockCmd then
-      some cmd[0]
-    else none
+      cmd[0].getArgs
+    else #[]
 
 /--
 Logs whether the last block of a `#doc` command whose document is `text` has the same syntax as the

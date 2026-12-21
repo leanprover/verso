@@ -2,7 +2,7 @@
  {"uri":
   "file:///src/tests/interactive/test-cases/header_tag_title_action.lean"},
  "range":
- {"start": {"line": 11, "character": 28}, "end": {"line": 11, "character": 28}},
+ {"start": {"line": 11, "character": 29}, "end": {"line": 11, "character": 29}},
  "context": {"diagnostics": []}}
 [{"title": "Add `tag := \"fallen-leaves\"`",
   "kind": "quickfix",
@@ -25,8 +25,8 @@
     {"uri":
      "file:///src/tests/interactive/test-cases/header_tag_title_action.lean"},
     "range":
-    {"start": {"line": 11, "character": 28},
-     "end": {"line": 11, "character": 28}},
+    {"start": {"line": 11, "character": 29},
+     "end": {"line": 11, "character": 29}},
     "context": {"diagnostics": []}}}},
  {"title": "Add `tag := none`",
   "kind": "quickfix",
@@ -49,8 +49,8 @@
     {"uri":
      "file:///src/tests/interactive/test-cases/header_tag_title_action.lean"},
     "range":
-    {"start": {"line": 11, "character": 28},
-     "end": {"line": 11, "character": 28}},
+    {"start": {"line": 11, "character": 29},
+     "end": {"line": 11, "character": 29}},
     "context": {"diagnostics": []}}}}]
 Resolution of Add `tag := "fallen-leaves"`:
 {"title": "Add `tag := \"fallen-leaves\"`",
@@ -74,8 +74,8 @@ Resolution of Add `tag := "fallen-leaves"`:
    {"uri":
     "file:///src/tests/interactive/test-cases/header_tag_title_action.lean"},
    "range":
-   {"start": {"line": 11, "character": 28},
-    "end": {"line": 11, "character": 28}},
+   {"start": {"line": 11, "character": 29},
+    "end": {"line": 11, "character": 29}},
    "context": {"diagnostics": []}}}}
 Resolution of Add `tag := none`:
 {"title": "Add `tag := none`",
@@ -99,6 +99,6 @@ Resolution of Add `tag := none`:
    {"uri":
     "file:///src/tests/interactive/test-cases/header_tag_title_action.lean"},
    "range":
-   {"start": {"line": 11, "character": 28},
-    "end": {"line": 11, "character": 28}},
+   {"start": {"line": 11, "character": 29},
+    "end": {"line": 11, "character": 29}},
    "context": {"diagnostics": []}}}}

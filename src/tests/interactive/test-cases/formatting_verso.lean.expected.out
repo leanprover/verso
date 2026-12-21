@@ -1,0 +1,21 @@
+{"textDocument":
+ {"uri": "file:///src/tests/interactive/test-cases/formatting_verso.lean"},
+ "position": {"line": 15, "character": 2}}
+[{"range":
+  {"start": {"line": 0, "character": 0}, "end": {"line": 28, "character": 0}},
+  "newText":
+  "import Verso\n\n/-!\nChecks that formatting a `#doc` document doesn't panic, before and after edits. The test runner\nrecords the language server's stderr, so any panic shows up in the produced output and the test\nfails.\n\nThis test incidentally pins the specific formatting rules applied to Verso content. This is merely\nincidental and doesn't express correctness per se.\n-/\n\n#doc (.none) \"Formatting\" =>\n\nFirst paragraph.\n\n-- A row that looks like a comment.\n   --^ change: \"line\" \"row\"\n--^ textDocument/formatting\n\n/- A block that looks like a comment. -/\n\n# Section\n\nMore text.\n--^ sync\n--^ textDocument/formatting\n   --^ change: \"text\" \"words\"\n--^ textDocument/formatting\n"}]
+{"textDocument":
+ {"uri": "file:///src/tests/interactive/test-cases/formatting_verso.lean"},
+ "position": {"line": 23, "character": 2}}
+[{"range":
+  {"start": {"line": 0, "character": 0}, "end": {"line": 28, "character": 0}},
+  "newText":
+  "import Verso\n\n/-!\nChecks that formatting a `#doc` document doesn't panic, before and after edits. The test runner\nrecords the language server's stderr, so any panic shows up in the produced output and the test\nfails.\n\nThis test incidentally pins the specific formatting rules applied to Verso content. This is merely\nincidental and doesn't express correctness per se.\n-/\n\n#doc (.none) \"Formatting\" =>\n\nFirst paragraph.\n\n-- A row that looks like a comment.\n   --^ change: \"line\" \"row\"\n--^ textDocument/formatting\n\n/- A block that looks like a comment. -/\n\n# Section\n\nMore text.\n--^ sync\n--^ textDocument/formatting\n   --^ change: \"text\" \"words\"\n--^ textDocument/formatting\n"}]
+{"textDocument":
+ {"uri": "file:///src/tests/interactive/test-cases/formatting_verso.lean"},
+ "position": {"line": 23, "character": 2}}
+[{"range":
+  {"start": {"line": 0, "character": 0}, "end": {"line": 28, "character": 0}},
+  "newText":
+  "import Verso\n\n/-!\nChecks that formatting a `#doc` document doesn't panic, before and after edits. The test runner\nrecords the language server's stderr, so any panic shows up in the produced output and the test\nfails.\n\nThis test incidentally pins the specific formatting rules applied to Verso content. This is merely\nincidental and doesn't express correctness per se.\n-/\n\n#doc (.none) \"Formatting\" =>\n\nFirst paragraph.\n\n-- A row that looks like a comment.\n   --^ change: \"line\" \"row\"\n--^ textDocument/formatting\n\n/- A block that looks like a comment. -/\n\n# Section\n\nMore words.\n--^ sync\n--^ textDocument/formatting\n   --^ change: \"text\" \"words\"\n--^ textDocument/formatting\n"}]

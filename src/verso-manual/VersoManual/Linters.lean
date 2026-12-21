@@ -191,10 +191,27 @@ private meta def headerBefore (ctx : PartContext) (start : String.Pos.Raw) : Opt
     frame.priorParts.foldl (closedHeaders start) (headers.push frame.rangeSyntax)
   headers.find? fun stx => !stx.hasMissing && stx.getTrailingTailPos? == some start
 
-/-- Gives the title, the arrow and whether the document is empty for a `#doc` command. -/
-private meta def docCommand? : Syntax → Option (StrLit × Syntax × Bool)
-  | `(command|#doc ( $_ ) $title:str =>%$arrow $[$empty]?) => some (title, arrow, empty.isSome)
+/--
+Splits a `#doc` command into its title, its arrow, its blocks and whether the remiander of the
+document is empty.
+-/
+private meta def docCommand? : Syntax → Option (StrLit × Syntax × Array Syntax × Bool)
+  | `(command|#doc ( $_ ) $title:str =>%$arrow $blocks:commentLedBlocks $[$empty]?) =>
+    some (title, arrow, blocks.raw.getArgs, empty.isSome)
   | _ => none
+
+/--
+Warns about each header in `blocks` that isn't followed by a metadata block with a `tag` field.
+
+The blocks belong to one command. When the last one is a header, the next command checks it, unless
+`final`.
+-/
+private meta def checkBlockHeaders (blocks : Array Syntax) (final : Bool) : CommandElabM Unit := do
+  for h : i in [0:blocks.size] do
+    let some header := HeaderView.of ⟨blocks[i]⟩ | continue
+    if let some next := blocks[i + 1]? then checkHeader header (some next)
+    else if final then checkHeader header none
+    else pushInfoLeaf <| .ofCustomInfo { stx := header.stx, value := .mk ({} : HeaderTagCheck) }
 
 /--
 Warns about headers in documents in the `Manual` genre that aren't followed by a metadata block with
@@ -208,8 +225,8 @@ public meta def headerTagLinter : Linter where
 
     -- The genre of `#docs (...) ...` is its third syntax child, and its blocks are the children of
     -- its `document` node. Top-level blocks of a `#doc` document are parsed as `addBlockCmd` and
-    -- `addLastBlockCmd` commands, whose only child is the block. The genre and the part state are
-    -- read from Verso's document environment extension.
+    -- `addLastBlockCmd` commands, whose only child is a node of blocks. The genre and the part state
+    -- are read from Verso's document environment extension.
     let docEnv := Verso.Doc.Concrete.docEnvironmentExt.getState (← getEnv)
     let some (genreStx, docsBlocks?) :=
         if stx[0] matches .atom _ "#docs" then some (stx[2], some stx[8].getArgs)
@@ -226,29 +243,26 @@ public meta def headerTagLinter : Linter where
 
     if let some blocks := docsBlocks? then
       if let some stop := stx[7].getTailPos? then checkTitle ⟨stx[5]⟩ blocks[0]? stop
-      for h : i in [0:blocks.size] do
-        let some header := HeaderView.of ⟨blocks[i]⟩ | continue
-        checkHeader header blocks[i + 1]?
+      checkBlockHeaders blocks true
       return
 
-    -- The title of `#doc` is checked with the first block's command. The syntax of a `#doc` command
-    -- without blocks ends with `emptyDocument`.
-    if let some (title, arrow, empty) := docCommand? stx then
-      if !empty then
+    -- The title of `#doc` is checked with the document's first block, which is in the next command
+    -- unless the `#doc` command has blocks. The syntax of a `#doc` command ends with
+    -- `emptyDocument` exactly when the document ends in the command.
+    if let some (title, arrow, blocks, empty) := docCommand? stx then
+      if blocks.isEmpty && !empty then
         pushInfoLeaf <| .ofCustomInfo { stx := title, value := .mk ({} : HeaderTagCheck) }
-      else if let some stop := arrow.getTailPos? then checkTitle title none stop
+      else if let some stop := arrow.getTailPos? then checkTitle title blocks[0]? stop
+      checkBlockHeaders blocks empty
       return
 
-    let block := stx[0]
-    if let some before := block.getPos?.bind (headerBefore docEnv.partState.partContext) then
-      if let some header := HeaderView.of ⟨before⟩ then checkHeader header (some block)
-      else if let some (title, arrow, _) := docCommand? before then
-        if let some stop := arrow.getTailPos? then checkTitle title (some block) stop
-    let some header := HeaderView.of ⟨block⟩ | return
-    -- In an `addBlockCmd`, the block's header is checked with the next command.
-    if stx.isOfKind ``Verso.Doc.Concrete.addBlockCmd then
-      pushInfoLeaf <| .ofCustomInfo { stx := header.stx, value := .mk ({} : HeaderTagCheck) }
-    else checkHeader header none
+    let blocks := stx[0].getArgs
+    let some first := blocks[0]? | return
+    if let some before := first.getPos?.bind (headerBefore docEnv.partState.partContext) then
+      if let some header := HeaderView.of ⟨before⟩ then checkHeader header (some first)
+      else if let some (title, arrow, _, _) := docCommand? before then
+        if let some stop := arrow.getTailPos? then checkTitle title (some first) stop
+    checkBlockHeaders blocks (stx.isOfKind ``Verso.Doc.Concrete.addLastBlockCmd)
 
 meta initialize addLinter headerTagLinter
 
