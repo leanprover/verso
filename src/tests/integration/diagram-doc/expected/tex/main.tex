@@ -128,11 +128,11 @@ A standalone diagram:
 A pair of diagrams at one scale, composed inside a row:
 
 
-\par\noindent \begin{minipage}[c]{\dimexpr\ifdim\dimexpr 1.55cm\relax<\dimexpr(\linewidth - 1em)*31/57\relax\dimexpr 1.55cm\relax\else\dimexpr(\linewidth - 1em)*31/57\relax\fi\relax}\adjustbox{width=\linewidth}{\includesvg[width=\dimexpr 1.55cm\relax]{diagram-2112632156013695513.svg}}\end{minipage}%
-\hspace{1em}%
-\begin{minipage}[c]{\dimexpr\ifdim\dimexpr 1.3cm\relax<\dimexpr(\linewidth - 1em)*26/57\relax\dimexpr 1.3cm\relax\else\dimexpr(\linewidth - 1em)*26/57\relax\fi\relax}\adjustbox{width=\linewidth}{\includesvg[width=\dimexpr 1.3cm\relax]{diagram-304385950480262083.svg}}\end{minipage}%
+\par\noindent \begin{minipage}[c]{\dimexpr\ifdim\dimexpr 1.55cm\relax<\dimexpr(\linewidth - \dimexpr 1em\relax)*31/57\relax\dimexpr 1.55cm\relax\else\dimexpr(\linewidth - \dimexpr 1em\relax)*31/57\relax\fi\relax}\adjustbox{width=\linewidth}{\includesvg[width=\dimexpr 1.55cm\relax]{diagram-2112632156013695513.svg}}\end{minipage}%
+\hspace{\dimexpr 1em\relax}%
+\begin{minipage}[c]{\dimexpr\ifdim\dimexpr 1.3cm\relax<\dimexpr(\linewidth - \dimexpr 1em\relax)*26/57\relax\dimexpr 1.3cm\relax\else\dimexpr(\linewidth - \dimexpr 1em\relax)*26/57\relax\fi\relax}\adjustbox{width=\linewidth}{\includesvg[width=\dimexpr 1.3cm\relax]{diagram-304385950480262083.svg}}\end{minipage}%
 \par
-\ifdim\dimexpr \dimexpr 1.425cm\relax\relax>\dimexpr \linewidth - 1em\relax\PackageWarning{verso}{A row is below its minimum scale}\fi
+\ifdim\dimexpr \dimexpr 1.425cm\relax\relax>\dimexpr \linewidth - \dimexpr 1em\relax\relax\PackageWarning{verso}{A row is below its minimum scale}\fi
 
 
 
