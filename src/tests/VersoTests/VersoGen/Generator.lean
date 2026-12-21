@@ -792,25 +792,25 @@ def editCounts : Test := do
 
 /--
 The tenth of a document where each of the recorded edits is made. The document's nodes are laid out
-in document order, each as long as the others, and an edit's tenth is the one that contains the
-middle of its node. Each edit's tenth is of the document that it edits. An edit without a node or
-that doesn't apply is an error.
+in document order, each as long as its edit weight in the genre profile {name}`p`, and an edit's
+tenth is the one that contains the middle of its node. Each edit's tenth is of the document that it
+edits. An edit without a node or that doesn't apply is an error.
 -/
-def editTenths (doc : Part NodeId) (es : List (RecordedEdit NodeId)) :
+def editTenths (p : GenreProfile) (doc : Part NodeId) (es : List (RecordedEdit NodeId)) :
     Except String (Array Nat) := do
   let mut z := Zipper.start doc
   let mut out := #[]
   for e in es, i in 0...es.length do
     let some atEdit := z.nextN e.steps | throw s!"edit {i} has no node"
-    let total := nodesAhead (.start atEdit.root)
-    let before := total - nodesAhead atEdit
-    out := out.push ((20 * before + 10) / (2 * total))
+    let total := nodesAhead p (.start atEdit.root)
+    let before := total - nodesAhead p atEdit
+    out := out.push ((20 * before + 10 * p.editWeight atEdit.focus) / (2 * total))
     let some z' := e.edit.apply atEdit | throw s!"edit {i} doesn't apply"
     z := z'
   return out
 
 /--
-The places of generated edits are spread uniformly over the documents' nodes, so the tenths of
+Each node of a document is chosen for an edit in proportion to its edit weight, so the tenths of
 {name}`editTenths` have about equal shares of the edits. Each tenth has between 6 and 15 percent of
 the edits of 300 small scripts with 4 edits each, and between 5 and 18 percent of the edits of 50
 medium scripts with 8 edits each.
@@ -826,7 +826,7 @@ def editPlacesUniform : Test := do
       for p in profiles do
         for seed in seeds do
           let script := (generateScript p params seed wanted).script
-          for t in ← IO.ofExcept (editTenths script.base script.recorded) do
+          for t in ← IO.ofExcept (editTenths p script.base script.recorded) do
             counts := counts.modify t (· + 1)
       let total := counts.foldl (· + ·) 0
       assertTrue (counts.all fun c => least * total ≤ 100 * c && 100 * c ≤ most * total)
@@ -1209,11 +1209,33 @@ def jsonRoundTrip : Test := do
 /-! # Elaboration -/
 
 /--
-Elaborates Lean files eight at a time and fails if any of them has errors. It first builds the
-genre profiles' imports in one process. With Lake's artifact cache, parallel {lit}`lake lean`
-processes that each restore the same imports from the cache can fail with permission denied.
+The lines, counted from 0, of the errors that the output {name}`out` of Lean's elaboration reports
+for {name}`file`, once for each error.
 -/
-def elaborateAll (files : Array System.FilePath) : Test := do
+def errorLines (file : System.FilePath) (out : String) : Array Nat :=
+  (out.splitOn "\n").toArray.filterMap fun l => do
+    let rest ← (l.dropPrefix? s!"{file}:").map (·.copy)
+    let line :: _ :: msg := rest.splitOn ":" | none
+    guard ((":".intercalate msg).startsWith " error")
+    return (← line.toNat?) - 1
+
+/--
+The texts of the base document of the edit script {name}`s` and of the document after each edit,
+each with the lines of the errors of {name}`expectedErrors`.
+-/
+def scriptTexts (s : EditScript NodeId) : Except String (Array (String × Array Nat)) := do
+  let some p := profile? s.profile | throw s!"unknown genre profile '{s.profile}'"
+  let docs := #[s.base] ++ (← s.editedDocs)
+  return docs.map fun d => (concretizeDocument p d, expectedErrors p d)
+
+/--
+Elaborates Lean files eight at a time and fails if any of them has errors other than the expected
+ones. Each file comes with the lines of its expected errors, as {name}`expectedErrors` gives them.
+It first builds the genre profiles' imports in one process. With Lake's artifact cache, parallel
+{lit}`lake lean` processes that each restore the same imports from the cache can fail with
+permission denied.
+-/
+def elaborateAll (files : Array (System.FilePath × Array Nat)) : Test := do
   let imports := (profiles.flatMap (·.imports)).eraseDups
   let build ← IO.Process.output <| Verso.Elan.getSpawnArgsForLake (#["build"] ++ imports.toArray)
   unless build.exitCode == 0 do
@@ -1221,12 +1243,16 @@ def elaborateAll (files : Array System.FilePath) : Test := do
   let mut failures := #[]
   for i in 0...((files.size + 7) / 8) do
     let chunk := files.extract (8 * i) (8 * i + 8)
-    let tasks ← chunk.mapM fun file => IO.asTask do
+    let tasks ← chunk.mapM fun (file, _) => IO.asTask do
       IO.Process.output <| Verso.Elan.getSpawnArgsForLake #["lean", file.toString]
-    for file in chunk, t in tasks do
+    for (file, expected) in chunk, t in tasks do
       match t.get with
       | .ok out =>
-        unless out.exitCode == 0 do failures := failures.push s!"{file}:\n{out.stdout}{out.stderr}"
+        -- Lean's output names the file by its absolute path.
+        let errors := errorLines (← IO.FS.realPath file) (out.stdout ++ out.stderr)
+        unless errors == expected && (out.exitCode == 0) == expected.isEmpty do
+          failures := failures.push
+            s!"{file}: expected errors on lines {expected}, got {errors}\n{out.stdout}{out.stderr}"
       | .error e => failures := failures.push s!"{file}: {e}"
   unless failures.isEmpty do
     fail s!"{failures.size} of {files.size} documents failed to elaborate"
@@ -1234,8 +1260,8 @@ def elaborateAll (files : Array System.FilePath) : Test := do
 
 /--
 Generated small and medium documents and the documents that their edit sequences end at elaborate
-without errors. An error means that the generator made text that isn't valid for its genre, or that
-Verso fails on valid text.
+with exactly the errors of {name}`expectedErrors`. Another error means that the generator made text
+that isn't valid for its genre, or that Verso fails on valid text.
 -/
 @[test]
 def documentsElaborate : Test := do
@@ -1249,19 +1275,19 @@ def documentsElaborate : Test := do
         (List.range 2).map (("medium", Sizes.medium, ·))
       for (name, sizes, seed) in scripts do
         let script := (generateScript p { proofWeight := 1, sizes } seed 5).script
-        match script.replay with
+        match scriptTexts script with
         | .error e => failHere s!"{name} seed {seed}: {e}"
-        | .ok r =>
-          for text in r.texts, i in 0...r.texts.size do
+        | .ok texts =>
+          for (text, errors) in texts, i in 0...texts.size do
             let file := dir / s!"{p.name}_{name}_{seed}_{i}.lean"
             IO.FS.writeFile file text
-            files := files.push file
+            files := files.push (file, errors)
       elaborateAll files
 
 /--
 Every edit script of the benchmark's corpus replays, and every document that it gives elaborates
-without errors. A failure after a change to concretization means that the corpus must be generated
-again.
+with exactly the errors of {name}`expectedErrors`. A failure after a change to concretization means
+that the corpus must be generated again.
 -/
 @[test]
 def corpusElaborates : Test := do
@@ -1274,14 +1300,14 @@ def corpusElaborates : Test := do
     let name := file.fileStem.getD "script"
     result name do
       let script ← EditScript.load file
-      match script.replay with
+      match scriptTexts script with
       | .error e => failHere e
-      | .ok r =>
+      | .ok texts =>
         let mut files := #[]
-        for text in r.texts, i in 0...r.texts.size do
+        for (text, errors) in texts, i in 0...texts.size do
           let out := dir / s!"{name}_{i}.lean"
           IO.FS.writeFile out text
-          files := files.push out
+          files := files.push (out, errors)
         elaborateAll files
 
 /--
@@ -1467,6 +1493,94 @@ def proofStatesExpected : Test := do
       ("  example : 1 < 4 := by", example_), ("  example : 1 < 4 := by ", example_),
       ("  example : 1 < 4 := by decide", #[])]
     ((expectedProofStates manualProfile proofDoc).map fun e => (before e.position, e.goals))
+
+/--
+A document of the manual genre profile with a theorem of each kind that the generator makes, with
+added {lit}`have`s of {lit}`True` between their tactics: an introduced variable, a {lit}`have` with
+a proof, bullets after {lit}`constructor` at the top level and in a list item, and a sum of
+numerals.
+-/
+def proofShapesDoc : Part :=
+  let split (name : String) := #[s!"theorem {name} (x : Nat) : x + 2 = 2 + x ∧ 2 ≤ x + 2 := by",
+    "  sleep 1", "  constructor"]
+  part "Proofs" [code "lean" "" (#[
+    "theorem a_1 : ∀ (x : Nat), x + 3 = 3 + x := by", "  intro x", "  have b_2 : True := trivial",
+    "  have b_3 : True := True.intro", "  sleep 1", "  omega", "",
+    "theorem c_1 (x : Nat) (h : 3 < x) : 3 < x + 4 := by", "  have h2 : 3 < x + 4 := by",
+    "    have d_4 : True := trivial", "    omega", "  exact h2", ""] ++ split "e_1" ++
+    #["  have f_5 : True := trivial", "  · omega", "  have g_6 : True := trivial", "  · omega", "",
+    "theorem k_1 : 1 + 2 = 3 := by", "  decide"]),
+    ul [[code "lean" "-show" (split "m_1" ++ #["  · omega", "  · omega"])]]]
+
+/--
+The expected proof states of every kind of generated theorem, with hypotheses, cases and nested
+proofs, are those of the language server.
+-/
+@[test]
+def proofShapesExpected : Test := do
+  if ← skipped then return
+  let text := concretizeDocument manualProfile proofShapesDoc
+  let path := scratchDir "." "lsp-checks" / "proof-shapes.lean"
+  let expected := expectedProofStates manualProfile proofShapesDoc
+  assertTrue (expected.any (·.goals.any (·.startsWith "case left\nx : Nat\nf_5 : True\n⊢")))
+    "a case with an added hypothesis is expected"
+  assertTrue (expected.any (·.goals.any (·.contains "b_2 b_3 : True"))) "hypotheses share a line"
+  let (report, _) ← withServer "." #[] fun server => do
+    let doc ← server.openDoc path text
+    doc.wait
+    checkOpenDoc doc manualProfile proofShapesDoc text "proof states"
+  assertBEq 0 ((report.splitOn "FAIL").length - 1)
+
+/--
+A document of the manual genre profile with broken proofs, as the generator's edits break them: a
+failing closing tactic in a bullet, at the top level and in a {lit}`have`'s proof, a misspelled
+hypothesis, and theorems that leave goals. A valid theorem follows them, and a block with
+{lit}`+error` has a failing closing tactic.
+-/
+def brokenProofsDoc : Part :=
+  part "Broken" [code "lean" "" #[
+    "theorem a_1 (x : Nat) : x + 2 = 2 + x ∧ 2 ≤ x + 2 := by", "  sleep 1", "  constructor",
+    "  · decide", "  · omega", "",
+    "theorem b_1 : ∀ (x : Nat), x + 0 = 0 + x := by", "  intro x", "  have b_2 : True := trivial",
+    "  rfl", "",
+    "theorem c_1 (x : Nat) (h : 3 < x) : 3 < x + 4 := by", "  have h2 : 3 < x + 4 := by",
+    "    decide", "  exact hh2", "",
+    "theorem d_1 (x : Nat) : x + 2 = 2 + x ∧ 2 ≤ x + 2 := by", "  sleep 1", "  constructor",
+    "  · omega", "",
+    "theorem e_1 : 1 + 2 = 3 := by", "  sleep 1", "",
+    "theorem f_1 : ∀ (x : Nat), x + 3 = 3 + x := by", "  intro x", "  omega"],
+    code "lean" "-show +error" #[
+      "theorem g_1 : ∀ (x : Nat), x + 3 = 3 + x := by", "  intro x", "  decide"]]
+
+/--
+The expected errors and proof states of broken proofs are those of the language server. Each broken
+step has an expected error, except in the block with {lit}`+error`, which reports it as a warning. A
+theorem's expected proof states end at its first broken step.
+-/
+@[test]
+def brokenProofsExpected : Test := do
+  if ← skipped then return
+  let text := concretizeDocument manualProfile brokenProofsDoc
+  let path := scratchDir "." "lsp-checks" / "broken-proofs.lean"
+  let expected := expectedProofStates manualProfile brokenProofsDoc
+  let lines := (text.split '\n').toArray.map (·.copy)
+  let lineOf (s : String) := (lines.findIdx? (·.contains s)).getD lines.size
+  assertBEq #[lineOf "· decide", lineOf "  rfl", lineOf "    decide",
+      lineOf "exact hh2", lineOf "theorem d_1", lineOf "theorem e_1"]
+    (expectedErrors manualProfile brokenProofsDoc)
+  assertTrue (expected.any (·.position.line == lineOf "theorem f_1" + 2))
+    "the valid theorem after the broken ones has proof states"
+  assertTrue (expected.any (·.position.line == lineOf "  constructor"))
+    "the tactics before a failing bullet have proof states"
+  assertTrue (!expected.any (·.position.line == lineOf "· decide" + 1))
+    "the bullet after a failing bullet has no proof states"
+  let (errors, (report, _)) ← withServer "." #[] fun server => do
+    let doc ← server.openDoc path text
+    doc.wait
+    let errors := (← doc.diagnostics).filter (·.severity == "error") |>.map (·.pos.line)
+    return (errors.qsort (· < ·), ← checkOpenDoc doc manualProfile brokenProofsDoc text "broken")
+  assertBEq (expectedErrors manualProfile brokenProofsDoc) errors
+  assertBEq 0 ((report.splitOn "FAIL").length - 1)
 
 /--
 The language server check accepts a proof state, an answer of {lit}`$/lean/plainGoal`, only when it

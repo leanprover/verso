@@ -46,11 +46,7 @@
  "profile": "manual",
  "edits":
  [{"steps": 1,
-   "splitSeed": 123709628,
-   "split": "typing",
-   "edit": {"sibling": {"edit": {"reparent": {"index": 0}}}}},
-  {"steps": 3,
-   "splitSeed": 170377301,
+   "splitSeed": 785890610,
    "split": "garbage",
    "edit":
    {"sibling":
@@ -59,161 +55,229 @@
       {"node":
        {"block":
         {"block":
-         {"linkDef":
-          {"url": "https://example.com/aliquam",
-           "label": "ante-79205",
-           "id": 82}}}},
+         {"directive":
+          {"name": "paragraph",
+           "id": 171,
+           "blocks":
+           [{"para":
+             {"id": 172,
+              "content":
+              [{"text": {"str": "Elementum pretium condimentum", "id": 173}},
+               {"emph":
+                {"id": 174,
+                 "content": [{"text": {"str": "donec fermentum", "id": 175}}]}},
+               {"text":
+                {"str":
+                 "nisl suspendisse sollicitudin mattis eget egestas ante.",
+                 "id": 176}}]}},
+            {"code":
+             {"name": "lean",
+              "lines":
+              [{"text":
+                "theorem ante_14862a8b : ∀ (x : Nat), x + 3 = 3 + x := by",
+                "id": 178},
+               {"text": "  intro x", "id": 179},
+               {"text": "  have varius_b3c4d32e : True := trivial", "id": 180},
+               {"text": "  rfl", "id": 181},
+               {"text": "", "id": 182},
+               {"text": "def eleifend_c3feda45 : Nat := 30", "id": 183},
+               {"text": "", "id": 184},
+               {"text": "example : 38 < 76 := by decide", "id": 185}],
+              "id": 177,
+              "args": "-show"}},
+            {"para":
+             {"id": 186,
+              "content":
+              [{"role":
+                {"name": "margin",
+                 "id": 187,
+                 "content":
+                 [{"text": {"str": "Quisque blandit dignissim", "id": 188}}],
+                 "args": ""}},
+               {"text":
+                {"str": "quisque a at rutrum consequat est.", "id": 189}}]}}],
+           "args": ""}}}},
        "index": 1}}}}},
-  {"steps": 10,
-   "splitSeed": 714682187,
-   "split": "wholeHunks",
+  {"steps": 35,
+   "splitSeed": 86648386,
+   "split": "typo",
+   "permuteSeed": 585508133,
+   "edit": {"sibling": {"edit": {"deparent": {"index": 0}}}}},
+  {"steps": 7,
+   "splitSeed": 287529571,
+   "split": "typo",
+   "permuteSeed": 845620712,
    "edit":
    {"sibling":
     {"edit":
      {"insert":
       {"node":
-       {"item":
+       {"descItem":
         {"item":
-         {"id": 83,
+         {"term": [{"text": {"str": "Nisl", "id": 191}}],
+          "id": 190,
           "blocks":
           [{"para":
-            {"id": 84,
+            {"id": 192,
              "content":
              [{"text":
+               {"str": "Habitant arcu semper porttitor condimentum",
+                "id": 193}},
+              {"code": {"str": "fringilla viverra", "id": 194}},
+              {"text": {"str": "felis vehicula neque pharetra.", "id": 195}},
+              {"text":
                {"str":
-                "Ultricies lacus ante neque at tincidunt diam semper a blandit aliquam dignissim.",
-                "id": 85}}]}}]}}},
+                "Libero donec vel libero etiam neque nibh interdum accumsan urna sodales quam.",
+                "id": 196}}]}}]}}},
        "index": 1}}}}},
-  {"steps": 4,
-   "splitSeed": 377873174,
-   "split": "typing",
-   "edit": {"sibling": {"edit": {"delete": {"index": 0}}}}}],
+  {"steps": 2,
+   "splitSeed": 168414449,
+   "split": "garbage",
+   "edit":
+   {"sibling":
+    {"edit":
+     {"insert":
+      {"node":
+       {"block":
+        {"block":
+         {"para":
+          {"id": 197,
+           "content":
+           [{"text":
+             {"str":
+              "Habitant posuere ultrices congue vehicula sagittis vehicula convallis vehicula at vehicula quam.",
+              "id": 198}},
+            {"text":
+             {"str":
+              "Erat auctor porta auctor interdum posuere consequat felis aliquet dictum erat arcu.",
+              "id": 199}}]}}}},
+       "index": 0}}}}}],
  "base":
  {"title": "Lorem ipsum dolor sit",
   "subParts":
-  [{"title": "At",
-    "subParts": [],
-    "metadata": [["shortTitle", "\"Tellus maecenas\""]],
-    "id": 39,
-    "blocks":
-    [{"ol":
-      {"items":
-       [{"id": 41,
+  [{"title": "Neque",
+    "subParts":
+    [{"title": "A blandit aliquam",
+      "subParts": [],
+      "metadata": [],
+      "id": 123,
+      "blocks":
+      [{"footnoteDef":
+        {"label": "quam-51855",
+         "id": 124,
+         "content":
+         [{"text":
+           {"str":
+            "Etiam suspendisse vestibulum pretium lectus ultricies massa.",
+            "id": 125}}]}},
+       {"dl":
+        {"items":
+         [{"term": [{"text": {"str": "habitant urna", "id": 128}}],
+           "id": 127,
+           "blocks":
+           [{"para":
+             {"id": 129,
+              "content":
+              [{"text":
+                {"str": "Ligula bibendum ullamcorper nisl fusce quam",
+                 "id": 130}},
+               {"text": {"str": "hendrerit fermentum", "id": 131}},
+               {"footnote": {"label": "quam-51855", "id": 132}},
+               {"text": {"str": "mi auctor dictum.", "id": 133}},
+               {"text":
+                {"str":
+                 "Vestibulum habitant consequat hendrerit eleifend integer.",
+                 "id": 134}},
+               {"text":
+                {"str":
+                 "Sagittis etiam purus rhoncus ultricies hendrerit hendrerit eleifend sagittis.",
+                 "id": 135}}]}},
+            {"para":
+             {"id": 136,
+              "content":
+              [{"text":
+                {"str": "Pretium lobortis faucibus ante pellentesque sodales.",
+                 "id": 137}},
+               {"text":
+                {"str":
+                 "Suspendisse nisl blandit arcu at bibendum tristique fringilla lectus lacus.",
+                 "id": 138}},
+               {"text":
+                {"str": "Quisque rutrum est lobortis.", "id": 139}}]}}]},
+          {"term": [{"text": {"str": "feugiat tincidunt", "id": 141}}],
+           "id": 140,
+           "blocks":
+           [{"code":
+             {"name": "lean",
+              "lines":
+              [{"text": "def nibh_6e455249 : Nat := 26", "id": 143},
+               {"text": "", "id": 144},
+               {"text": "theorem posuere_3d2363a2 : 5 + 11 = 16 := by",
+                "id": 145},
+               {"text": "  omega", "id": 146}],
+              "id": 142,
+              "args": ""}},
+            {"para":
+             {"id": 147,
+              "content":
+              [{"text": {"str": "Suspendisse phasellus eleifend", "id": 148}},
+               {"link":
+                {"target": {"url": {"url": "https://example.com/volutpat"}},
+                 "id": 149,
+                 "content":
+                 [{"text": {"str": "praesent sodales quisque", "id": 150}}]}},
+               {"text": {"str": "nec.", "id": 151}},
+               {"text":
+                {"str": "Iaculis libero luctus cras at metus.",
+                 "id": 152}}]}}]}],
+         "id": 126}},
+       {"para":
+        {"id": 153,
+         "content":
+         [{"text":
+           {"str": "Sodales urna tempus pulvinar placerat.", "id": 154}},
+          {"text":
+           {"str": "Cras eget ante hendrerit lacus eget volutpat.", "id": 155}},
+          {"text":
+           {"str": "Mi at sollicitudin ultricies at porta lacus.",
+            "id": 156}}]}},
+       {"directive":
+        {"name": "paragraph",
+         "id": 157,
          "blocks":
          [{"para":
-           {"id": 42,
+           {"id": 158,
             "content":
             [{"text":
-              {"str":
-               "Pellentesque purus integer mi erat congue praesent aenean.",
-               "id": 43}}]}}]}],
-       "id": 40}},
-     {"code":
-      {"name": "lean",
-       "lines":
-       [{"text": "example : 46 < 58 := by decide", "id": 45},
-        {"text": "", "id": 46},
-        {"text": "example : 50 < 81 := by decide", "id": 47},
-        {"text": "", "id": 48},
-        {"text": "def egestas_4b8d231d : Nat := 33", "id": 49}],
-       "id": 44,
-       "args": "-show"}},
-     {"blockquote":
-      {"id": 50,
-       "blocks":
-       [{"para":
-         {"id": 51,
-          "content":
-          [{"text":
-            {"str": "Pellentesque leo suspendisse libero laoreet.", "id": 52}},
-           {"text":
-            {"str": "Vestibulum integer posuere nunc augue phasellus quisque.",
-             "id": 53}}]}}]}},
-     {"ul":
-      {"items":
-       [{"id": 55,
-         "blocks":
-         [{"directive":
-           {"name": "paragraph",
-            "id": 56,
-            "blocks":
-            [{"para":
-              {"id": 57,
-               "content":
-               [{"text":
-                 {"str": "Tristique congue pretium ultricies urna leo.",
-                  "id": 58}},
-                {"text":
-                 {"str":
-                  "Orci rutrum proin etiam lectus porttitor suscipit praesent convallis.",
-                  "id": 59}}]}},
-             {"para":
-              {"id": 60,
-               "content":
-               [{"text":
-                 {"str":
-                  "Proin sollicitudin feugiat maecenas accumsan consequat felis hendrerit.",
-                  "id": 61}},
-                {"text":
-                 {"str":
-                  "Ante ac phasellus pellentesque arcu lectus erat vel nam nunc nibh.",
-                  "id": 62}}]}},
-             {"para":
-              {"id": 63,
-               "content":
-               [{"text":
-                 {"str":
-                  "Est maecenas tincidunt metus iaculis fringilla faucibus etiam porttitor.",
-                  "id": 64}},
-                {"text":
-                 {"str":
-                  "Suspendisse bibendum imperdiet luctus at nibh scelerisque.",
-                  "id": 65}}]}},
-             {"para":
-              {"id": 66,
-               "content":
-               [{"text":
-                 {"str":
-                  "Nibh aenean neque ultrices fusce felis finibus quisque ullamcorper phasellus faucibus.",
-                  "id": 67}},
-                {"text":
-                 {"str": "Eget maecenas lacus consequat placerat hendrerit.",
-                  "id": 68}}]}}],
-            "args": ""}}]}],
-       "id": 54}},
-     {"para":
-      {"id": 69,
-       "content":
-       [{"text":
-         {"str":
-          "Eleifend eget quisque pulvinar congue blandit dictum enim accumsan purus.",
-          "id": 70}}]}},
-     {"para":
-      {"id": 71,
-       "content":
-       [{"text": {"str": "Metus a vestibulum", "id": 72}},
-        {"role":
-         {"name": "name",
-          "id": 73,
-          "content": [{"code": {"str": "Nat", "id": 74}}],
-          "args": ""}},
-        {"text": {"str": "mauris", "id": 75}},
-        {"text": {"str": "justo arcu massa ornare.", "id": 76}},
-        {"text":
-         {"str": "Lacinia finibus eleifend ullamcorper ac.", "id": 77}}]}},
-     {"para":
-      {"id": 78,
-       "content":
-       [{"text": {"str": "Laoreet sollicitudin at tristique.", "id": 79}}]}}]},
-   {"title": "Proin lobortis bibendum praesent",
-    "subParts": [],
+              {"str": "Phasellus etiam orci elementum.", "id": 159}}]}}],
+         "args": ""}},
+       {"code":
+        {"name": "lean",
+         "lines":
+         [{"text":
+           "theorem augue_8159c34b (x : Nat) (h : 31 < x) : 31 < x + 50 := by",
+           "id": 161},
+          {"text": "  have h2 : 31 < x + 50 := by", "id": 162},
+          {"text": "    omega", "id": 163},
+          {"text": "  exact hh2", "id": 164}],
+         "id": 160,
+         "args": ""}},
+       {"para":
+        {"id": 165,
+         "content":
+         [{"text":
+           {"str": "Fusce felis maecenas elementum egestas vestibulum.",
+            "id": 166}},
+          {"text": {"str": "Enim maecenas", "id": 167}},
+          {"link":
+           {"target": {"url": {"url": "https://example.com/integer"}},
+            "id": 168,
+            "content": [{"text": {"str": "suspendisse accumsan", "id": 169}}]}},
+          {"text":
+           {"str": "vehicula varius enim phasellus auctor nam nam convallis.",
+            "id": 170}}]}}]}],
     "metadata": [],
-    "id": 80,
-    "blocks": []},
-   {"title": "Sodales donec",
-    "subParts": [],
-    "metadata": [["draft", "false"], ["shortTitle", "\"Eget\""]],
-    "id": 81,
+    "id": 122,
     "blocks": []}],
   "metadata": [["draft", "false"]],
   "id": 0,
@@ -225,77 +289,259 @@
        [{"code":
          {"name": "lean",
           "lines":
-          [{"text": "theorem amet_d86a26bf : 20 + 22 = 42 := by", "id": 4},
-           {"text": "  decide", "id": 5},
-           {"text": "", "id": 6},
-           {"text": "def consectetur_feeeb206 : Nat := 29", "id": 7},
+          [{"text":
+            "theorem amet_d86a26bf : ∀ (x : Nat), x + 22 = 22 + x := by",
+            "id": 4},
+           {"text": "  intro x", "id": 5},
+           {"text": "  have consectetur_4953eaf8 : True := trivial", "id": 6},
+           {"text": "  omega", "id": 7},
            {"text": "", "id": 8},
-           {"text": "example : 14 < 60 := by decide", "id": 9}],
+           {"text":
+            "theorem adipiscing_153affef (x : Nat) : x + 42 = 42 + x ∧ 42 ≤ x + 42 := by",
+            "id": 9},
+           {"text": "  constructor", "id": 10},
+           {"text": "  · omega", "id": 11},
+           {"text": "  · omega", "id": 12},
+           {"text": "", "id": 13},
+           {"text":
+            "theorem elit_9a6b54d8 (x : Nat) : x + 0 = 0 + x ∧ 0 ≤ x + 0 := by",
+            "id": 14},
+           {"text": "  constructor", "id": 15},
+           {"text": "  · omega", "id": 16},
+           {"text": "  · decide", "id": 17}],
           "id": 3,
           "args": "-show"}}]},
-      {"id": 10,
+      {"id": 18,
        "blocks":
-       [{"code":
-         {"name": "lean",
-          "lines": [{"text": "def adipiscing_9e00ab84 : Nat := 18", "id": 12}],
-          "id": 11,
-          "args": ""}},
-        {"ul":
-         {"items":
-          [{"id": 14,
-            "blocks":
-            [{"para":
-              {"id": 15,
-               "content":
-               [{"text":
-                 {"str": "Elit, sed do eiusmod tempor incididunt ut labore.",
-                  "id": 16}},
-                {"text": {"str": "Et", "id": 17}},
-                {"role":
-                 {"name": "draft",
-                  "id": 18,
-                  "content": [{"text": {"str": "dolore magna", "id": 19}}],
-                  "args": ""}},
-                {"text": {"str": "aliqua. Ut.", "id": 20}},
-                {"text": {"str": "Ad minim veniam,", "id": 21}},
-                {"link":
-                 {"target": {"url": {"url": "https://example.com/ullamco"}},
-                  "id": 22,
-                  "content":
-                  [{"text":
-                    {"str": "quis nostrud exercitation.", "id": 23}}]}}]}}]}],
-          "id": 13}}]}],
+       [{"para":
+         {"id": 19,
+          "content":
+          [{"text": {"str": "Sed do eiusmod", "id": 20}},
+           {"role":
+            {"name": "margin",
+             "id": 21,
+             "content": [{"text": {"str": "tempor", "id": 22}}],
+             "args": ""}},
+           {"text":
+            {"str": "incididunt ut labore et dolore magna aliqua. Ut.",
+             "id": 23}},
+           {"text":
+            {"str":
+             "Ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex.",
+             "id": 24}}]}}]}],
      "id": 1}},
    {"code":
     {"name": "lean",
-     "lines": [{"text": "example : 22 < 34 := by decide", "id": 25}],
-     "id": 24,
-     "args": ""}},
+     "lines":
+     [{"text": "theorem ea_2d92d0da : ∀ (x : Nat), x + 22 = 22 + x := by",
+       "id": 26},
+      {"text": "  intro x", "id": 27},
+      {"text": "  have commodo_981f3d70 : True := trivial", "id": 28},
+      {"text": "  omega", "id": 29},
+      {"text": "", "id": 30},
+      {"text": "def consequat_8e5a2d93 : Nat := 20", "id": 31}],
+     "id": 25,
+     "args": "-show"}},
+   {"ol":
+    {"items":
+     [{"id": 33,
+       "blocks":
+       [{"para":
+         {"id": 34,
+          "content":
+          [{"text":
+            {"str": "Duis aute irure dolor in reprehenderit in voluptate.",
+             "id": 35}}]}}]},
+      {"id": 36,
+       "blocks":
+       [{"para":
+         {"id": 37,
+          "content":
+          [{"text":
+            {"str":
+             "Velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat.",
+             "id": 38}},
+           {"text": {"str": "Non proident, sunt in.", "id": 39}}]}},
+        {"code":
+         {"name": "lean",
+          "lines":
+          [{"text":
+            "theorem culpa_334b9c4b (x : Nat) : x + 39 = 39 + x ∧ 39 ≤ x + 39 := by",
+            "id": 41},
+           {"text": "  constructor", "id": 42},
+           {"text": "  · omega", "id": 43},
+           {"text": "  · decide", "id": 44},
+           {"text": "", "id": 45},
+           {"text":
+            "theorem qui_b14b7717 (x : Nat) (h : 37 < x) : 37 < x + 35 := by",
+            "id": 46},
+           {"text": "  have h2 : 37 < x + 35 := by", "id": 47},
+           {"text": "    omega", "id": 48},
+           {"text": "  exact h2", "id": 49}],
+          "id": 40,
+          "args": "-show"}}]},
+      {"id": 50,
+       "blocks":
+       [{"para":
+         {"id": 51,
+          "content":
+          [{"text": {"str": "Officia deserunt mollit anim.", "id": 52}},
+           {"text": {"str": "Id est laborum. enim", "id": 53}},
+           {"text": {"str": "urna vel at", "id": 54}},
+           {"image":
+            {"url": "https://example.com/tellus.png",
+             "id": 55,
+             "alt": "justo"}},
+           {"text": {"str": "ligula fringilla sodales.", "id": 56}}]}}]}],
+     "id": 32}},
+   {"dl":
+    {"items":
+     [{"term": [{"text": {"str": "suscipit quam pellentesque", "id": 59}}],
+       "id": 58,
+       "blocks":
+       [{"para":
+         {"id": 60,
+          "content":
+          [{"text":
+            {"str":
+             "Praesent aenean fusce massa nibh varius orci vel vivamus maecenas vehicula.",
+             "id": 61}},
+           {"text":
+            {"str":
+             "Porta nisl nam egestas etiam aenean pellentesque erat lacus iaculis dictum proin.",
+             "id": 62}}]}}]},
+      {"term": [{"text": {"str": "leo suspendisse libero", "id": 64}}],
+       "id": 63,
+       "blocks":
+       [{"para":
+         {"id": 65,
+          "content":
+          [{"text": {"str": "Posuere nunc augue phasellus.", "id": 66}}]}},
+        {"directive":
+         {"name": "draft",
+          "id": 67,
+          "blocks":
+          [{"ul":
+            {"items":
+             [{"id": 69,
+               "blocks":
+               [{"para":
+                 {"id": 70,
+                  "content":
+                  [{"text":
+                    {"str": "Varius tristique congue pretium ultricies",
+                     "id": 71}},
+                   {"emph":
+                    {"id": 72,
+                     "content": [{"text": {"str": "urna", "id": 73}}]}},
+                   {"text":
+                    {"str": "leo aliquam etiam orci rutrum.", "id": 74}},
+                   {"text":
+                    {"str":
+                     "Varius suspendisse aenean felis metus proin sollicitudin.",
+                     "id": 75}}]}}]},
+              {"id": 76,
+               "blocks":
+               [{"code":
+                 {"name": "lean",
+                  "lines":
+                  [{"text":
+                    "theorem phasellus_b8dd6a26 (x : Nat) (h : 34 < x) : 34 < x + 19 := by",
+                    "id": 78},
+                   {"text": "  have h2 : 34 < x + 19 := by", "id": 79},
+                   {"text": "    omega", "id": 80},
+                   {"text": "  exact hh2", "id": 81}],
+                  "id": 77,
+                  "args": "-show"}}]},
+              {"id": 82,
+               "blocks":
+               [{"code":
+                 {"name": "lean",
+                  "lines":
+                  [{"text":
+                    "theorem aliquam_08568ae9 (x : Nat) (h : 20 < x) : 20 < x + 42 := by",
+                    "id": 84},
+                   {"text": "  have h2 : 20 < x + 42 := by", "id": 85},
+                   {"text": "    omega", "id": 86},
+                   {"text": "  exact h2", "id": 87}],
+                  "id": 83,
+                  "args": "-show"}}]}],
+             "id": 68}}],
+          "args": ""}}]},
+      {"term": [{"text": {"str": "tincidunt", "id": 89}}],
+       "id": 88,
+       "blocks":
+       [{"para":
+         {"id": 90,
+          "content":
+          [{"text": {"str": "Porttitor mi ligula", "id": 91}},
+           {"link":
+            {"target": {"url": {"url": "https://example.com/sagittis"}},
+             "id": 92,
+             "content": [{"text": {"str": "suspendisse bibendum", "id": 93}}]}},
+           {"text": {"str": "imperdiet luctus.", "id": 94}},
+           {"text": {"str": "Ultrices nibh aenean neque ultrices.", "id": 95}},
+           {"text":
+            {"str":
+             "Finibus quisque ullamcorper phasellus faucibus massa interdum eget maecenas lacus consequat placerat.",
+             "id": 96}}]}},
+        {"para":
+         {"id": 97,
+          "content":
+          [{"text":
+            {"str": "Tristique eleifend eget quisque pulvinar", "id": 98}},
+           {"bold":
+            {"id": 99,
+             "content":
+             [{"text": {"str": "congue blandit.", "id": 100}}]}}]}}]}],
+     "id": 57}},
+   {"blockquote":
+    {"id": 101,
+     "blocks":
+     [{"para":
+       {"id": 102,
+        "content":
+        [{"text": {"str": "Arcu massa ornare imperdiet.", "id": 103}},
+         {"text":
+          {"str":
+           "Ac aliquet bibendum consequat ligula diam lacinia finibus eleifend ullamcorper.",
+           "id": 104}},
+         {"text":
+          {"str": "Faucibus maecenas porta dignissim laoreet.",
+           "id": 105}}]}}]}},
    {"para":
-    {"id": 26,
-     "content":
-     [{"bold": {"id": 27, "content": [{"text": {"str": "Laboris", "id": 28}}]}},
-      {"text": {"str": "nisi ut aliquip ex ea.", "id": 29}},
-      {"role":
-       {"name": "draft",
-        "id": 30,
-        "content": [{"text": {"str": "Consequat. Duis aute", "id": 31}}],
-        "args": ""}},
-      {"text": {"str": "irure dolor.", "id": 32}}]}},
-   {"para":
-    {"id": 33,
+    {"id": 106,
      "content":
      [{"text":
-       {"str":
-        "Reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla.",
-        "id": 34}},
-      {"text":
-       {"str": "Pariatur. Excepteur sint occaecat cupidatat non.", "id": 35}},
-      {"text": {"str": "Proident, sunt in culpa qui.", "id": 36}}]}},
-   {"para":
-    {"id": 37,
-     "content":
-     [{"text":
-       {"str":
-        "Officia deserunt mollit anim id est laborum. aliquam tincidunt imperdiet.",
-        "id": 38}}]}}]}}
+       {"str": "Lobortis bibendum praesent leo lacus sodales donec fringilla.",
+        "id": 107}}]}},
+   {"blockquote":
+    {"id": 108,
+     "blocks":
+     [{"code":
+       {"name": "lean",
+        "lines":
+        [{"text":
+          "theorem enim_6f407b68 (x : Nat) : x + 41 = 41 + x ∧ 41 ≤ x + 41 := by",
+          "id": 110},
+         {"text": "  constructor", "id": 111},
+         {"text": "  · omega", "id": 112},
+         {"text": "  · omega", "id": 113}],
+        "id": 109,
+        "args": "-show"}},
+      {"para":
+       {"id": 114,
+        "content":
+        [{"text": {"str": "Eleifend", "id": 115}},
+         {"image":
+          {"url": "https://example.com/vitae.png", "id": 116, "alt": "arcu"}},
+         {"text": {"str": "ante augue metus risus rutrum.", "id": 117}},
+         {"emph":
+          {"id": 118,
+           "content":
+           [{"text": {"str": "Praesent faucibus volutpat", "id": 119}}]}},
+         {"text": {"str": "at tincidunt.", "id": 120}},
+         {"text":
+          {"str":
+           "Rhoncus phasellus sollicitudin lectus suscipit vehicula posuere ultricies varius ornare nisl.",
+           "id": 121}}]}}]}}]}}

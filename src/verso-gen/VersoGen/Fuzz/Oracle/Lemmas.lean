@@ -12,7 +12,7 @@ set_option doc.verso true
 namespace VersoGen.Fuzz
 
 open Verso.Doc.Concrete (BlockOutline BlockRange)
-open Verso.Doc.Concrete.ReuseMeasure (sameChild childrenInOrder)
+open Verso.Doc.Concrete.ReuseMeasure (sameChild)
 open VersoGen.Genre (GenreProfile)
 
 /--
@@ -65,13 +65,11 @@ theorem childViolations_eq_empty_iff {profile : GenreProfile} {before : Array Bl
     {changeEnd? : Option String.Pos.Raw} :
     childViolations profile before editPos oneEdit waited lspEdit prev diags intermediate states
         changeEnd? = #[] ↔
-      ∀ r ∈ (if oneEdit || waited || lspEdit && (blockRecordAt? prev editPos).isSome &&
-            (newBlockRecord? prev diags editPos).isSome then
+      ∀ r ∈ (if childViolations.childrenRequired editPos oneEdit waited lspEdit prev diags then
           requiredReusedChildren profile before (Server.blocksElaboratedAgain prev diags) editPos
-            (excluded := fun r => (childrenAtParseError prev diags editPos).any (sameChild r) ||
-              changedInIntermediate (intermediateNodes intermediate) r)
-            (order := childrenInOrder (Server.childRecords prev)
-              ((intermediate.push diags).map Server.childRecords))
+            (excluded := childViolations.excludedChild (childrenAtParseError prev diags editPos)
+              (intermediateNodes intermediate))
+            (order := childViolations.orderInStates prev diags intermediate)
             (changeEnd? := changeEnd?)
         else requiredAcrossStates profile before prev diags editPos states changeEnd?),
         ∃ c ∈ Server.childrenReused prev diags,
@@ -80,8 +78,9 @@ theorem childViolations_eq_empty_iff {profile : GenreProfile} {before : Array Bl
 
 /--
 The reuse oracle finds no violation exactly when no top-level block that was elaborated again has
-the range of a block of {name}`requiredReusedBlocks`, and there are no violations by children as
-{name}`childViolations_eq_empty_iff` states them.
+the range of a block of {name}`requiredReusedBlocks`, there are no violations by children as
+{name}`childViolations_eq_empty_iff` states them, and Lean reused the commands and tactics of
+{name}`leanCodeViolations`.
 -/
 theorem reuseViolation?_eq_none_iff {profile : GenreProfile} {text : String}
     {before : Array BlockOutline}
@@ -93,19 +92,30 @@ theorem reuseViolation?_eq_none_iff {profile : GenreProfile} {text : String}
       (∀ b ∈ Server.blocksElaboratedAgain prev diags,
         ∀ r ∈ requiredReusedBlocks before editPos oneEdit,
           ¬(r.startPos = b.startPos ∧ r.stopPos = b.stopPos)) ∧
-      ∀ r ∈ (if oneEdit || waited || lspEdit && (blockRecordAt? prev editPos).isSome &&
-            (newBlockRecord? prev diags editPos).isSome then
+      (∀ r ∈ (if childViolations.childrenRequired editPos oneEdit waited lspEdit prev diags then
           requiredReusedChildren profile before (Server.blocksElaboratedAgain prev diags) editPos
-            (excluded := fun r => (childrenAtParseError prev diags editPos).any (sameChild r) ||
-              changedInIntermediate (intermediateNodes intermediate) r)
-            (order := childrenInOrder (Server.childRecords prev)
-              ((intermediate.push diags).map Server.childRecords))
+            (excluded := childViolations.excludedChild (childrenAtParseError prev diags editPos)
+              (intermediateNodes intermediate))
+            (order := childViolations.orderInStates prev diags intermediate)
             (changeEnd? := changeEnd?)
         else requiredAcrossStates profile before prev diags editPos states changeEnd?),
         ∃ c ∈ Server.childrenReused prev diags,
-          r.startPos = c.startPos ∧ r.stopPos = c.stopPos ∧ r.kind = c.kind := by
+          r.startPos = c.startPos ∧ r.stopPos = c.stopPos ∧ r.kind = c.kind) ∧
+      leanCodeViolations text before editPos changeEnd? prev diags intermediate
+          (getsPreviousCode profile before editPos oneEdit waited lspEdit prev diags intermediate
+            states changeEnd?)
+          (childViolations.childrenRequired editPos oneEdit waited lspEdit prev diags) = #[] := by
   rw [← blockViolations_eq_empty_iff, ← childViolations_eq_empty_iff]
   grind [reuseViolation?, Array.isEmpty_iff]
+
+/-- Every tactic that the reuse oracle requires ends before the edit. -/
+theorem stop_lt_of_mem_requiredTactics {cmd : Verso.Doc.Elab.CommandRecord}
+    {oldSteps : Array Verso.Doc.Elab.TacticRecord} {edit changeEnd oldEnd newEnd : Nat}
+    {errors : Array Nat} {t : Verso.Doc.Elab.TacticRecord}
+    (h : t ∈ requiredTactics cmd oldSteps edit changeEnd oldEnd newEnd errors) :
+    t.stop < edit := by
+  simp only [requiredTactics, Array.mem_filter] at h
+  grind
 
 /--
 Every child that the reuse oracle requires after an edit sequence that the fuzzer didn't wait
@@ -124,7 +134,4 @@ theorem recorded_of_mem_requiredAcrossStates {profile : GenreProfile} {before : 
 theorem requiredAcrossStates_no_states {profile : GenreProfile} {before : Array BlockOutline}
     {prev diags : Array Server.TextDiagnostic} {editPos : String.Pos.Raw} :
     requiredAcrossStates profile before prev diags editPos #[] = #[] := by
-  have takeNone (xs : Array BlockOutline) : xs.takeWhile (fun _ => false) = #[] := by
-    rw [← Array.toList_inj, Array.toList_takeWhile]
-    cases xs.toList <;> simp [List.takeWhile]
-  simp [requiredAcrossStates, keptPath, requiredReusedChildren, takeNone]
+  simp [requiredAcrossStates, keptPath]
