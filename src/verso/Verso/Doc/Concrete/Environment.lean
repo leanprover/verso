@@ -13,9 +13,11 @@ namespace Verso.Doc.Concrete
 open Lean Verso Doc Elab
 
 /--
-The elaboration state of a `#doc` document that persists from one top-level block to the next.
-Each top-level block is a separate Lean command, so the environment extension `docEnvironmentExt`
-stores this state.
+The elaboration state of a `#doc` or `#docs` document that persists from one top-level block to the
+next, stored in the environment extension `docEnvironmentExt`.
+
+Since the state is part of the environment, it persists from one Lean command to the next in a
+`#doc` document, and a reused top-level block restores it as it was after the block.
 -/
 public meta structure DocElabEnvironment where
   genreSyntax : Term := ⟨.missing⟩

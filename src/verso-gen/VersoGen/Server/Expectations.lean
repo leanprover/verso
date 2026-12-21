@@ -85,8 +85,8 @@ The folding ranges of a document, as Verso and Lean report them:
   depth
 * one for each list and description list for each of its items, over its lines
 * one for the imports and {lit}`open` commands
-* one region for each top-level code block, directive, blockquote, list and description list that
-  spans more than one line, and for each metadata block
+* one region for each top-level paragraph, code block, directive, blockquote, list and description
+  list that spans more than one line, and for each metadata block
 * one of kind {lit}`proof` for each proof in a code block that spans more than one line, from the
   line where its declaration's header ends to its last line
 -/
@@ -121,6 +121,11 @@ public def expectedFolds (p : GenreProfile) (doc : Part ι) : Array Fold := Id.r
       out := out.push { startLine := s.first, endLine := s.last, source := "syntax" }
       let list : Fold := { startLine := s.first, endLine := s.last, source := "list" }
       out := out ++ Array.replicate s.node.children.size list
+      if topLevel && s.first < s.last then
+        let region : Fold :=
+          { kind? := some "region", startLine := s.first, endLine := s.last, source := "command" }
+        out := out.push region
+    | .block (.para ..) =>
       if topLevel && s.first < s.last then
         let region : Fold :=
           { kind? := some "region", startLine := s.first, endLine := s.last, source := "command" }

@@ -185,10 +185,21 @@ public def DocElabContext.fromGenreTerm (genreSyntax : Term) (docConstName : Nam
   }
 
 public structure DocElabM.State where
-  linkRefs : HashMap String DocUses := {}
-  footnoteRefs : HashMap String DocUses := {}
-  /-- The uses of link definitions that give the paths of images that are files in the project. -/
-  imageRefs : HashMap String DocUses := {}
+  /--
+  The uses of each link label. States that are saved at different points of the document share the
+  uses that they have in common.
+  -/
+  linkRefs : PersistentHashMap String DocUses := {}
+  /--
+  The uses of each footnote label. States that are saved at different points of the document share
+  the uses that they have in common.
+  -/
+  footnoteRefs : PersistentHashMap String DocUses := {}
+  /--
+  The uses of link definitions that give the paths of images that are files in the project. States
+  that are saved at different points of the document share the uses that they have in common.
+  -/
+  imageRefs : PersistentHashMap String DocUses := {}
 
   /--
   Retains a more efficient representation of document-wide information about highlighted code.
@@ -199,14 +210,18 @@ deriving Inhabited
 
 public structure PartElabM.State where
   partContext : PartContext
-  linkDefs : HashMap String (DocDef String) := {}
+  /--
+  The link definitions, by label. States that are saved at different points of the document share
+  the definitions that they have in common.
+  -/
+  linkDefs : PersistentHashMap String (DocDef String) := {}
   /--
   The footnote definitions, by label. The value of each is a term that denotes the footnote's
   contents as a function from the document reconstruction data to inlines.
   -/
-  footnoteDefs : HashMap String (DocDef Term) := {}
+  footnoteDefs : PersistentHashMap String (DocDef Term) := {}
   /-- The footnote uses in each footnote's contents, by the footnote's label. -/
-  footnoteUses : HashMap String (Array (String × Syntax)) := {}
+  footnoteUses : PersistentHashMap String (Array (String × Syntax)) := {}
   /--
   The block index counter, which is the index of the next block definition name that extends the
   current parent name.
@@ -226,7 +241,7 @@ public structure PartElabM.State where
 deriving Inhabited
 
 public def PartElabM.State.init (rangeSyntax : Syntax) (selectionSyntax : Syntax) (expandedTitle : Option (String × Array (TSyntax `term)) := none) : PartElabM.State where
-  partContext := {rangeSyntax, selectionSyntax, expandedTitle, metadata := none, blocks := #[], priorParts := #[], parents := #[]}
+  partContext := {rangeSyntax, selectionSyntax, expandedTitle, metadata := none, blocks := {}, priorParts := {}, parents := #[]}
 
 /--
 Top-level document elaboration monad. Can modify both DocElabM.State and PartElabM.State
@@ -569,7 +584,7 @@ label in one document is an error.
 -/
 public def PartElabM.addLinkDef (labelStx : VersoRefName) (url : String) : PartElabM Unit := do
   let label := labelStx.getVersoRefName
-  match (← getThe State).linkDefs[label]? with
+  match (← getThe State).linkDefs.find? label with
   | none =>
     let d ← mkDocDef labelStx url
     modifyThe State fun st => {st with linkDefs := st.linkDefs.insert label d}
@@ -592,7 +607,7 @@ public def DocElabM.addLinkRef (labelStx : VersoRefName) : DocElabM (TSyntax `te
     | throwErrorAt labelStx m!"The link label [{label}] can't be used here, because this text is elaborated outside of a document"
 
   modifyThe State fun st =>
-    {st with linkRefs := st.linkRefs.insert label ((st.linkRefs.getD label {}).add labelStx)}
+    {st with linkRefs := st.linkRefs.insert label ((st.linkRefs.findD label {}).add labelStx)}
   pushDocRefInfo (← readThe PartElabM.State) .link labelStx (isDef := false)
   ``(DocReconstruction.linkUrl $docReconst $(quote label))
 
@@ -611,7 +626,7 @@ public def DocElabM.addImageRef (labelStx : VersoRefName) : DocElabM Term := do
   let .some docReconst := (← readThe DocElabContext).docReconstructionPlaceholder
     | throwErrorAt labelStx m!"The link label [{label}] can't be used here, because this text is elaborated outside of a document"
   modifyThe State fun st =>
-    {st with imageRefs := st.imageRefs.insert label ((st.imageRefs.getD label {}).add labelStx)}
+    {st with imageRefs := st.imageRefs.insert label ((st.imageRefs.findD label {}).add labelStx)}
   pushDocRefInfo (← readThe PartElabM.State) .link labelStx (isDef := false)
   ``(DocReconstruction.imagePath $docReconst $(quote label))
 
@@ -699,7 +714,7 @@ document is an error.
 public def PartElabM.addFootnoteDef (labelStx : VersoRefName) (content : Array (TSyntax `term))
     (contentUses : Array (String × Syntax) := #[]) : PartElabM Unit := do
   let label := labelStx.getVersoRefName
-  match (← getThe State).footnoteDefs[label]? with
+  match (← getThe State).footnoteDefs.find? label with
   | none =>
     let d ← mkDocDef labelStx (← elabFootnoteContents content)
     modifyThe State fun st => { st with
@@ -725,7 +740,7 @@ public def DocElabM.addFootnoteRef (labelStx : VersoRefName) : DocElabM (TSyntax
     | throwErrorAt labelStx m!"The footnote label [^{label}] can't be used here, because this text is elaborated outside of a document"
 
   modifyThe State fun st =>
-    {st with footnoteRefs := st.footnoteRefs.insert label ((st.footnoteRefs.getD label {}).add labelStx)}
+    {st with footnoteRefs := st.footnoteRefs.insert label ((st.footnoteRefs.findD label {}).add labelStx)}
   pushDocRefInfo (← readThe PartElabM.State) .footnote labelStx (isDef := false)
   ``(DocReconstruction.footnoteContents $docReconst $(quote label))
 
@@ -748,7 +763,7 @@ where
       HashSet String × Array String × Array String × Array (String × Array String × Syntax)
     | (done, active, order, cycles) =>
       if done.contains label then (done, active, order, cycles) else
-      let st := (partElabState.footnoteUses.getD label #[]).foldl (init := (done, active.push label, order, cycles))
+      let st := (partElabState.footnoteUses.findD label #[]).foldl (init := (done, active.push label, order, cycles))
         fun (done, active, order, cycles) (used, useStx) =>
           if !partElabState.footnoteDefs.contains used then (done, active, order, cycles)
           else match active.idxOf? used with
@@ -866,7 +881,7 @@ public def FinishedPart.toVersoDoc
   -- Each link definition that an image uses is resolved against the file that contains it.
   let mut images := #[]
   for (label, _) in docElabState.imageRefs do
-    let some d := partElabState.linkDefs[label]? | continue
+    let some d := partElabState.linkDefs.find? label | continue
     match ← resolveImageFile d.fileName d.val with
     | .ok path => images := images.push (label, path)
     | .error msg => logErrorAt d.labelStx msg
@@ -888,13 +903,14 @@ where
     let links ← (inSourceOrder partElabState.linkDefs).mapM fun (label, d) =>
       ``(($(quote label), $(quote d.val)))
     let footnotes ← (footnoteOrder partElabState).1.filterMapM fun label => do
-      let some d := partElabState.footnoteDefs[label]? | return none
+      let some d := partElabState.footnoteDefs.find? label | return none
       some <$> ``(($(quote label), $(d.val)))
     let images ← images.mapM fun (label, path) => ``(($(quote label), $(quote path)))
     let tables ← ``(DocReconstruction.withDefs $docReconst #[$links,*] #[$footnotes,*] #[$images,*])
     `(let $docReconst := $tables
       $body)
-  inSourceOrder {α : Type} (defs : HashMap String (DocDef α)) : Array (String × DocDef α) :=
+  inSourceOrder {α : Type} (defs : PersistentHashMap String (DocDef α)) :
+      Array (String × DocDef α) :=
     defs.toArray.mergeSort fun (_, d1) (_, d2) =>
       d1.labelStx.raw.getPos?.getD 0 ≤ d2.labelStx.raw.getPos?.getD 0
 

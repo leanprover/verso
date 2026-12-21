@@ -145,25 +145,43 @@ def reuseComputation : Test := do
   result "without messages, the start of the enclosing top-level block is the boundary" do
     assertBEq { reused := 5, reusable := 5, total := 6, boundarySource := .enclosingBlock }
       (measure blocks inLast #[])
-  result "without a new message at or before the edit, the earliest after it is the boundary" do
+  result "without a message at or before the edit, the earliest after it is the boundary" do
     assertBEq { reused := 5, reusable := 2, total := 6, boundarySource := .reuseStopped }
       (measure blocks inQuoted #[inLast, lastStart])
-    assertBEq { reused := 5, reusable := 2, total := 6, boundarySource := .reuseStopped }
-      (measure blocks inQuoted #[outerStart, lastStart] (newStops := #[lastStart]))
-  result "new messages after the edit win over earlier messages that aren't new" do
-    assertBEq { reused := 5, reusable := 2, total := 6, boundarySource := .reuseStopped }
-      (measure blocks inQuoted #[outerStart, afterQuoted, lastStart] (newStops := #[lastStart]))
-  result "without new messages, the earliest message after the edit is the boundary" do
     -- The boundary is after the quoted paragraph and before the end of the nested directive, so
     -- the reused size counts the paragraph but not the directive.
     assertBEq { reused := 3, reusable := 2, total := 6, boundarySource := .reuseStopped }
-      (measure blocks inQuoted #[outerStart, afterQuoted, lastStart] (newStops := #[]))
-  result "new messages at or before the edit make the latest one there the boundary" do
+      (measure blocks inQuoted #[afterQuoted, lastStart])
+  let from_ (start : String.Pos.Raw) := blocks.filter (·.startPos ≥ start)
+  result "messages before the first block elaborated again win over trace records" do
     assertBEq { reused := 1, reusable := 2, total := 6, boundarySource := .reuseStopped }
-      (measure blocks inQuoted #[inFirst, outerStart, inLast] (newStops := #[outerStart, inLast]))
-  result "without messages after the edit, the latest one at or before it is the boundary" do
-    assertBEq { reused := 1, reusable := 2, total := 6, boundarySource := .reuseStopped }
-      (measure blocks inQuoted #[inFirst, outerStart] (newStops := #[]))
+      (measure blocks inQuoted #[outerStart] (newBlocks? := some (from_ lastStart)))
+  result "messages inside the first block elaborated again win over trace records" do
+    assertBEq { reused := 2, reusable := 2, total := 6, boundarySource := .reuseStopped }
+      (measure blocks inQuoted #[innerStart] (newBlocks? := some (from_ outerStart)))
+  result "without such messages, the start of the first block elaborated again is the boundary" do
+    assertBEq { reused := 1, reusable := 2, total := 6, boundarySource := .traceRecord }
+      (measure blocks inQuoted #[] (newBlocks? := some (from_ outerStart)))
+    assertBEq { reused := 1, reusable := 2, total := 6, boundarySource := .traceRecord }
+      (measure blocks inQuoted #[lastStart] (newBlocks? := some (from_ outerStart)))
+  result "a block elaborated again isn't reused, however far after the edit it starts" do
+    -- With the blank lines inserted, the last paragraph starts after the position where it ended
+    -- before the edit.
+    let blankLines := "\n".pushn '\n' "Last paragraph.".length
+    let moved ← outline (text.replace "\nLast" (blankLines ++ "Last"))
+    assertBEq { reused := 5, reusable := 5, total := 6, boundarySource := .traceRecord }
+      (measure blocks lastStart #[] (newBlocks? := some (moved.filter (·.startPos > lastStart))))
+  result "an edit inside a top-level block puts the boundary no later than its start" do
+    -- The edited directive has no trace record, as when its edited text doesn't parse as a block.
+    -- Its first paragraph ends before the edit, but trace records show reuse only of whole
+    -- top-level blocks.
+    assertBEq { reused := 1, reusable := 2, total := 6, boundarySource := .enclosingBlock }
+      (measure blocks inQuoted #[] (newBlocks? := some #[]))
+    assertBEq { reused := 1, reusable := 2, total := 6, boundarySource := .enclosingBlock }
+      (measure blocks inQuoted #[] (newBlocks? := some (from_ lastStart)))
+  result "without messages or blocks elaborated again, the edit position is the boundary" do
+    assertBEq { reused := 6, reusable := 6, total := 6, boundarySource := .nothingElaborated }
+      (measure blocks text.rawEndPos #[] (after := blocks) (newBlocks? := some #[]))
   result "edits before the first block reuse nothing" do
     assertBEq { reused := 0, reusable := 0, total := 6, boundarySource := .enclosingBlock }
       (measure blocks 0 #[])
@@ -190,17 +208,29 @@ def reuseComputation : Test := do
     let sameLengthReplacement ← outline (text.replace "First paragraph." "Other paragraph.")
     assertBEq { reused := 0, reusable := 0, total := 6, boundarySource := .enclosingBlock }
       (measure blocks firstEnd #[] (after := sameLengthReplacement))
-  result "edits after the last top-level block change its syntax" do
-    let appended ← outline (text ++ "\nA paragraph after the last one.\n")
-    assertBEq { reused := 5, reusable := 5, total := 6, boundarySource := .enclosingBlock }
-      (measure blocks text.rawEndPos #[] (after := appended))
-  result "edits after a nested block that ends the last top-level block change its syntax" do
-    -- The last top-level block is a blockquote, whose last paragraph ends where it ends.
-    let quoteText := "First paragraph.\n\n> Second paragraph.\n\n  Third paragraph.\n"
+  result "nested blocks that end the last top-level block are reusable only if unchanged" do
+    -- The last top-level block is a blockquote, whose last paragraph ends where it ends. The text
+    -- ends with a blank line, so a paragraph appended after it leaves the quote's syntax unchanged.
+    let quoteText := "First paragraph.\n\n> Second paragraph.\n\n  Third paragraph.\n\n"
     let quoteBlocks ← outline quoteText
-    let quoteAppended ← outline (quoteText ++ "\nA paragraph after the quote.\n")
-    assertBEq { reused := 1, reusable := 2, total := 4, boundarySource := .enclosingBlock }
+    let quoteAppended ← outline (quoteText ++ "A paragraph after the quote.\n")
+    assertBEq { reused := 1, reusable := 4, total := 4, boundarySource := .enclosingBlock }
       (measure quoteBlocks quoteText.rawEndPos #[] (after := quoteAppended))
+    assertBEq { reused := 1, reusable := 2, total := 4, boundarySource := .enclosingBlock }
+      (measure quoteBlocks quoteText.rawEndPos #[])
+  result "a new trace record without a range gives no boundary, and a node without a range isn't \
+      reused or unchanged, but its children can be" do
+    -- Syntax from the parser's error recovery can have an outline without a range. Here the
+    -- blockquote's outline has none, and its paragraph's has one.
+    let quoteText := "First paragraph.\n\n> Quoted paragraph.\n"
+    let quoteBlocks ← outline quoteText
+    let rangeless := quoteBlocks.map fun b =>
+      if b.kind == ``Lean.Doc.Parser.Block.blockquote then { b with range? := none } else b
+    -- The blockquote's new trace record gives no boundary, so the edit position is the boundary.
+    let newQuote := rangeless.filter (·.range?.isNone)
+    assertBEq 1 newQuote.size
+    assertBEq { reused := 2, reusable := 2, total := 3, boundarySource := .nothingElaborated }
+      (measure rangeless quoteText.rawEndPos #[] (after := rangeless) (newBlocks? := some newQuote))
 
 /--
 {lit}`reuse stopped` messages are new when the block that they start was elaborated again, and other
@@ -226,6 +256,40 @@ def reuseStoppedIsNew : Test := do
   result "no block" do
     assertTrue (!isNew #[stop] #[stop] stop elsewhere) "a repeated message isn't new"
     assertTrue (isNew #[] #[stop] stop elsewhere) "a message that wasn't there before is new"
+
+/--
+Diagnostics like those that the language server gives for {name}`text`.
+
+There is a trace record for each top-level block, with the time from {name}`times` at the block's
+index. There is a {lit}`reuse stopped` message at each position in {name}`stops`.
+-/
+def sessionDiagnostics (text : String) (times : Array String)
+    (stops : Array String.Pos.Raw := #[]) : IO (Array TextDiagnostic) := do
+  let fileMap := FileMap.ofString text
+  let blocks ← outline text
+  let traces := blocks.zipIdx.map fun (b, i) =>
+    { pos := fileMap.utf8PosToLspPos b.startPos, severity := "info",
+      text := traceMessage #[b] (times[i]?.getD "") : TextDiagnostic }
+  return traces ++ stops.map fun p =>
+    { pos := fileMap.utf8PosToLspPos p, severity := "info", text := "reuse stopped" }
+
+/--
+A {lit}`reuse stopped` message from an earlier edit, which the server reports again for a reused
+command, doesn't decide the reuse boundary. The edit is a blank line in the whitespace after a
+reused block of {name}`measureSample`, and the trace records' times show where reuse stopped.
+-/
+@[test]
+def oldReuseStoppedIgnored : Test := do
+  let text := measureSample
+  let blocks ← outline text
+  let (old, new) := ("1990-01-01 00:00:00.000000", "1990-01-01 00:00:01.000000")
+  let firstStart := (lineBounds text "First").1
+  -- The message at the first paragraph was reported when that paragraph was elaborated again.
+  let prev ← sessionDiagnostics text #[old, old, old] #[firstStart]
+  let after := text.replace "\nLast paragraph" "\n\nLast paragraph"
+  let diags ← sessionDiagnostics after #[old, old, new] #[firstStart]
+  assertBEq { reused := 5, reusable := 5, total := 6, boundarySource := .traceRecord }
+    (measureEdit blocks prev after diags (text.firstDiffPos after)).result
 
 /-! # Reuse in the Language Server -/
 
@@ -384,10 +448,11 @@ def reuseCases : List (String × Except String EditSequences × Record) := [
   -- 6. A new paragraph in the directive, with a total of 22: reused 3, the three paragraphs before
   --    the directive, and reusable 5, which adds the directive's two paragraphs.
   -- 7. Oaks, then Seeds, with a total of 23: the edit starts in the first block, so 0.
-  -- 8. A blank line after the directive: reused 3 and reusable 12. The directive's syntax ends
-  --    before the blank line, but the server elaborates it again.
-  -- 9. A new paragraph at the end: reused and reusable 22. The last block's syntax changes, since
-  --    another block follows it.
+  -- 8. A blank line after the directive: reused and reusable 12. The directive's syntax without its
+  --    trailing whitespace is unchanged, so the server reuses it, and the trace records' times show
+  --    where reuse stopped.
+  -- 9. A new paragraph at the end: reused and reusable 23. The server reuses Seeds, whose syntax is
+  --    unchanged although another block follows it.
   -- 10. The end of Poplars, with a total of 24: reused 13 and reusable 14, as in
   --     `nested-list-item`.
   -- 11. The end of Maples again: reused and reusable 12.
@@ -423,15 +488,13 @@ def reuseCases : List (String × Except String EditSequences × Record) := [
     ("paste a copy of it before it",
       [(.endOf "Oaks", "\n\nBirches grow faster than oaks. Their bark is thin.")])
   ], .reuse),
-  -- `reuse stopped` messages are new when their block is elaborated again, even with the same text
-  -- and position as an earlier message. The first edit sequence inserts a blank line after the
-  -- directive. The second inserts another one there and appends a sentence to Seeds. Both results
-  -- are reused 2 and reusable 10: the server elaborates the directive again, although its syntax
-  -- ends before the edit. In the second sequence, the directive's `reuse stopped` message has the
-  -- same text and position as after the first, and it is new because the directive's
-  -- `Elab.Verso.blocks` message has a new time. In prior versions of the reuse measure, a message
-  -- was new only if its text differed from every earlier message, and the second result was reused
-  -- 20, every block before Seeds.
+  -- A `reuse stopped` message after a block that was elaborated again doesn't show where reuse
+  -- stopped. In the first edit sequence, a blank line is inserted after the directive. In the
+  -- second, another one is inserted there and a sentence is appended to Seeds. Both results are
+  -- reused and reusable 10: the server reuses the directive, whose syntax without its trailing
+  -- whitespace is unchanged, and elaborates the blocks after it again. In the second sequence, the
+  -- message at Seeds is new, but Maples, before it, has a new trace record. In prior versions of
+  -- the reuse measure, the second result was reused 20, every block before Seeds.
   ("repeated-reuse-stopped-later-edit", rawCase [
     ("blank line after a directive", [(.lineBefore "Maples", "\n")]),
     ("again, then an edit at the end",

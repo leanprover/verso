@@ -437,6 +437,20 @@ def paragraphEdits : Test := do
     assertBEq none (edited paraDoc [0] (.insertInline 0 (.footnote "f")))
 
 /--
+A paragraph's text may have line breaks, but text in emphasis may not. A line after a line break in
+a list item is indented like the item's other lines.
+-/
+@[test]
+def paragraphLineBreaks : Test := do
+  let broken := edited paraDoc [0] (.editText 0 1 2 "two\nthree")
+  assertBEq (some (part "T" [Block.para #[.text "one two\nthree", .emph #[.text "four"],
+    .text "five"]])) broken
+  assertTrue (!minimalProfile.valid (part "T" [Block.para #[.emph #[.text "one\ntwo"]]]))
+    "a line break in emphasis"
+  let inItem := part "T" [ul [[.para #[.text "one\ntwo"]]]]
+  assertBEq "* one\n  two\n" (concretized inItem)
+
+/--
 Edits of code blocks, block commands, and link and footnote definitions have the expected effect,
 and the edits that would give an invalid document don't apply.
 -/

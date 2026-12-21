@@ -163,10 +163,12 @@ def EditReuse.parse (line : String.Slice) : Except String EditReuse := do
       throw s!"not a line of reuse: '{line.copy}'"
     let words := s!"{source} {source'}"
     let some boundarySource :=
-        [BoundarySource.reuseStopped, .enclosingBlock].find? (·.describe == words)
+        [BoundarySource.reuseStopped, .traceRecord, .nothingElaborated, .enclosingBlock].find?
+          (·.describe == words)
       | throw s!"unknown boundary source in '{line.copy}'"
     let result : ReuseResult :=
-      { reused := ← nat reused, reusable := ← nat reusable, total := ← nat total, boundarySource }
+      { reused := ← nat reused, reusable := ← nat reusable, total := ← nat total,
+        boundarySource }
     return { result, errors := ← nat errors }
   | _ => throw s!"not a line of reuse: '{line.copy}'"
 
@@ -223,18 +225,28 @@ public def ReuseReport.parse (text : String) : Except String ReuseReport := do
   return { baseTotal, baseErrors, sequences, cold? }
 
 /--
+The top-level block outlines that the new trace records of `Elab.Verso.blocks` in {name}`diags`
+describe: those that {name}`prev`, the diagnostics before the edit, doesn't contain.
+
+A reused block's trace record is equal to that of its earlier elaboration, so a new trace record
+shows that its block was elaborated again.
+-/
+public def blocksElaboratedAgain (prev diags : Array TextDiagnostic) : Array BlockOutline :=
+  diags.filter (fun d => isBlocksTrace d && !prev.contains d) |>.flatMap (parseBlocksTrace ·.text)
+
+/--
 Measures reuse after an edit whose first changed character is at {name}`editPos`. {name}`before` are
 the block outlines before the edit, {name}`prev` the diagnostics before the edit, and {name}`text`
 and {name}`diags` the text and the diagnostics after it.
 -/
-def measureEdit (before : Array BlockOutline) (prev : Array TextDiagnostic) (text : String)
+public def measureEdit (before : Array BlockOutline) (prev : Array TextDiagnostic) (text : String)
     (diags : Array TextDiagnostic) (editPos : String.Pos.Raw) : EditReuse :=
   let fileMap := FileMap.ofString text
   let stops := diags.filter isReuseStopped |>.map fun d => (d, fileMap.lspPosToUtf8Pos d.pos)
   let newStops := stops.filter fun (d, pos) => isNew prev diags d pos
   let errors := diags.filter (·.severity == "error") |>.size
-  let result :=
-    measure before editPos (stops.map (·.2)) (blockOutlines diags) (newStops.map (·.2))
+  let result := measure before editPos (newStops.map (·.2)) (blockOutlines diags)
+    (some (blocksElaboratedAgain prev diags))
   { result, errors }
 
 /--

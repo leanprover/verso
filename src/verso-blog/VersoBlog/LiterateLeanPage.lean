@@ -223,8 +223,8 @@ meta partial def docFromMod (project : System.FilePath) (mod : String)
             selectionSyntax := titleSyntax,
             expandedTitle := some (txt.map inlineText |>.toList |> String.join, inlines),
             metadata := none,
-            blocks := #[],
-            priorParts := #[]
+            blocks := {},
+            priorParts := {}
           }
         | other =>
           addBlock (← ofBlock helper other)

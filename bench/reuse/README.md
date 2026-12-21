@@ -21,17 +21,31 @@ two sizes, each with its percentage of the total:
 
 - The _reused size_ is the total size of the blocks that the server in
   fact reused. With the trace class `Elab.Verso.blocks` enabled, Verso
-  reports each top-level block that it elaborates, with the range and
-  size of every block in it. With `trace.Elab.reuse` enabled, Lean
-  reports where reuse stopped, the _reuse boundary_. The blocks that
-  end at or before the reuse boundary count as reused.
+  reports each top-level block that it elaborates in a _trace record_,
+  with the time of the elaboration and the range and size of every
+  block in it. A reused block's trace record is reported again
+  unchanged, so a trace record that is new since before the edit shows
+  that its block was elaborated again. With `trace.Elab.reuse`
+  enabled, Lean reports where reuse stopped in `reuse stopped`
+  messages. The _reuse boundary_ comes from the `reuse stopped`
+  messages that are new since before the edit. The first top-level
+  block whose trace record is new gives the boundary instead when no
+  `reuse stopped` message is new, or when the messages give a boundary
+  at or after that block's end. The boundary is then the start of that
+  block, or the edit's first changed character if the block starts
+  after it. When no `reuse stopped` message and no trace record is
+  new, the boundary is the edit's first changed character. A boundary
+  that doesn't come from `reuse stopped` messages is moved back to the
+  start of the top-level block that the edit is inside. The blocks
+  that end at or before the reuse boundary count as reused.
 - The _reusable size_ is the total size of the blocks that the edit
   left unchanged and which the server could have reused. Blocks are
   considered unchanged if they end before the first character was
-  edited. Blocks that end at that character are unchanged only if the
-  text after the edit has a block with the same source range (measured
-  in byte offsets), size and digest of its syntax, because text typed
-  at the end of a block usually extends it.
+  edited and the edit doesn't extend them. Blocks that end at that
+  character are unchanged only if the text after the edit has a block
+  with the same source range (measured in byte offsets), size and
+  digest of its syntax, because text typed at the end of a block
+  usually extends it.
 
 When a block counts as reused or unchanged, so do all of its
 sub-blocks. Otherwise, the sub-blocks are counted individually. When
@@ -154,9 +168,10 @@ The directory `expected/` contains the benchmark's results:
   It starts with the total size and the number of errors of the base
   document. For each edit, it gives the edit's kind and splitting
   strategy, the reused and reusable sizes with their percentages, the
-  total size, whether the reuse boundary came from a
-  `trace.Elab.reuse` message or is the start of the edited top-level
-  block, and the number of errors.
+  total size, where the reuse boundary came from (a `trace.Elab.reuse`
+  message, a new trace record, the edit position when no block was
+  elaborated again, or the start of the edited top-level block), and
+  the number of errors.
 - For each script, a file with the script's name followed by
   `-sequences.txt` lists its edit sequences.
 
