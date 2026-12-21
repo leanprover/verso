@@ -305,7 +305,7 @@ private def testUnknownExtensionFallback : Test := do
 /--
 The doc comment on a `#guard_msgs` command is not documentation. Instead, it is a specification of
 the expected messages from the wrapped command. It must not be attributed to the declaration in that
-command as a second docstring.
+command as a second docstring. It stays in the code as written, so its Markdown isn't rendered.
 -/
 private def testGuardMsgsDocstring (data : TestData) : Test := withTestDir data fun jsonDir htmlDir _ _ => do
   runLiterateHtml jsonDir htmlDir
@@ -315,8 +315,11 @@ private def testGuardMsgsDocstring (data : TestData) : Test := withTestDir data 
   assertTrue (occurrences == 1)
     s!"Expected the docstring of `guarded` once in the HTML, found it {occurrences} times. \
       The expected-messages comment of `#guard_msgs` was attributed to `guarded` as a docstring."
-  assertContains "declaration uses" html
-    "The expected-messages comment of `#guard_msgs` is missing from the HTML."
+  let expected := "/-- warning: declaration uses `sorry` -/"
+  let expectedCount := (html.splitOn expected).length - 1
+  assertTrue (expectedCount == 2)
+    s!"Expected both expected-messages comments of `#guard_msgs` in the HTML's code as written, \
+      including the one that a comment follows, found {expectedCount}."
 
 /--
 Declarations with dotted names (`structure A.B.C`) keep their own docstrings, as do their fields and
@@ -562,6 +565,14 @@ private def testHideCommands (data : TestData) : Test := withTestDir data fun js
     "hide_commands: LitConfig page should not contain 'set_option' text"
   assertContains "hello" litConfigHtml
     "hide_commands: LitConfig page should still contain 'hello'"
+
+/-- `hide_commands` hides a `#guard_msgs` command that starts with its expected messages. -/
+private def testHideGuardMsgs (data : TestData) : Test := withTestDir data fun jsonDir htmlDir _ tomlFile => do
+  IO.FS.writeFile tomlFile "hide_commands = [\"#guard_msgs\"]\n"
+  runLiterateHtml jsonDir htmlDir (configFile := some tomlFile)
+  let html ← IO.FS.readFile (htmlDir / "LitConfig" / "GuardMsgs" / "index.html")
+  assertNotContains "declaration uses" html
+    "hide_commands: the GuardMsgs page should not contain the hidden command's expected messages"
 
 /-- The metadata title appears in the landing page and module page `<title>` tags. -/
 private def testMetadataTitle (data : TestData) : Test := withTestDir data fun jsonDir htmlDir _ tomlFile => do
@@ -1236,6 +1247,7 @@ private def htmlTests (data : TestData) (projectDir : System.FilePath) : List (S
   ("targets library nonexistent", testTargetsLibraryNonexistent data),
   ("targets library + module", testTargetsLibraryAndModule data),
   ("hide_commands", testHideCommands data),
+  ("hide_commands with #guard_msgs", testHideGuardMsgs data),
   ("metadata title", testMetadataTitle data),
   ("extra CSS", testExtraCss data),
   ("show_docstrings = false", testShowDocstringsFalse data),

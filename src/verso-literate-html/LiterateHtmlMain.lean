@@ -8,6 +8,7 @@ public import VersoLiterateCode
 public import VersoSearch.DomainSearch
 public import Verso.Code.Highlighted.WebAssets
 import Verso.Output.Html.ContentSecurityPolicy
+import Verso.Output.Html.CodeBlock
 import Verso.Output.Html.CssVars
 import Verso.Output.Html.KaTeX
 import Verso.Output.Html.Page
@@ -159,6 +160,13 @@ end VersoLiterateCode
 
 def literate.css := include_str "literate.css"
 
+/--
+A box of module code with its output messages.
+
+Its text for code block actions leaves out proof states and the output messages.
+-/
+def literateCode : CodeBlockKind := ⟨"literate"⟩
+
 open Verso Output Html in
 /-- Renders output messages for a list of code items, returning the combined HTML and updated state. -/
 private def renderOutputMessages (items : Array (Nat × ModuleItem')) (showOutput : Array String)
@@ -172,7 +180,7 @@ private def renderOutputMessages (items : Array (Nat × ModuleItem')) (showOutpu
 open Verso Output Html Search in
 /--
 Builds the `<head>` contents for a literate page. When `includeCodeAssets` is true,
-includes popper/tippy/highlighting/copy-button assets needed for code hover tooltips.
+includes the popper, tippy and highlighting assets for code hovers, and the code block actions.
 -/
 private def mkHeadContents (litConfig : LiterateConfig) (includeCodeAssets : Bool := true) (includeKaTeXAssets : Bool := true) : Html :=
   let faviconTag : Html := match litConfig.metadata.favicon with
@@ -199,8 +207,10 @@ private def mkHeadContents (litConfig : LiterateConfig) (includeCodeAssets : Boo
     <style>{Html.raw highlightingStyle}</style>
     <link rel="stylesheet" href="tippy-border.css"/>
   } else .empty
-  let copyButtonTag : Html := if includeCodeAssets then html%{
-    <script src="copy-button.js" defer="defer"></script>
+  let codeBlockActionsTags : Html := if includeCodeAssets then html%{
+    <link rel="stylesheet" href="code-block-actions.css"/>
+    <script src="code-block-actions.js" defer="defer"></script>
+    <script src="literate-code-blocks.js" defer="defer"></script>
   } else .empty
   html%{
     { faviconTag }
@@ -210,7 +220,7 @@ private def mkHeadContents (litConfig : LiterateConfig) (includeCodeAssets : Boo
     <link rel="stylesheet" href="verso-vars.css"/>
     <link rel="stylesheet" href="literate.css"/>
     { themeCssTag }
-    { copyButtonTag }
+    { codeBlockActionsTags }
     { searchAssetTags }
     { extraCssTags }
     { extraJsTags }
@@ -251,7 +261,7 @@ private def renderModBody (mod : LitMod) (resolved : ResolvedConfig)
       hlState := hlState'
       boxHtml := boxHtml ++ itemHtml
     if boxHtml == .empty then return (.empty, hlState)
-    return (html%{<div class="code-box">{boxHtml}</div>}, hlState)
+    return (codeBlock literateCode html%{<div class="code-box">{boxHtml}</div>}, hlState)
 
   -- Filter docstrings based on resolved config
   let filterDocstrings (item : ModuleItem') : ModuleItem' :=
@@ -326,7 +336,7 @@ private def renderModBody (mod : LitMod) (resolved : ResolvedConfig)
       let (codeBoxHtml, hlState') ← renderCodeItemWithOutput origIdx codeItem hlState
       hlState := hlState'
       unless codeBoxHtml == .empty do
-        body := body ++ html%{<div class="code-box">{codeBoxHtml}</div>}
+        body := body ++ codeBlock literateCode html%{<div class="code-box">{codeBoxHtml}</div>}
     else
       currentCodeItems := currentCodeItems.push (origIdx, item)
 
@@ -504,8 +514,9 @@ def main (args : List String) : IO UInt32 := do
     IO.FS.writeFile (config.outputDir / "verso-vars.css") Verso.Output.Html.«verso-vars.css»
     IO.FS.writeFile (config.outputDir / "literate.css") literate.css
     writeKaTeX (config.outputDir / "katex")
-    -- Copy the copy-button JS
-    IO.FS.writeFile (config.outputDir / "copy-button.js") copyButtonJs
+    IO.FS.writeFile (config.outputDir / "code-block-actions.js") codeBlockActionsJs
+    IO.FS.writeFile (config.outputDir / "code-block-actions.css") codeBlockActionsCss
+    IO.FS.writeFile (config.outputDir / "literate-code-blocks.js") literateCodeBlocksJs
     emitSearchBox (config.outputDir / "-verso-search") (searchPagePath := some "search/")
     let (dir, srcDirs) ← loadModuleMap config.moduleMapFile
 
@@ -572,5 +583,5 @@ def main (args : List String) : IO UInt32 := do
     IO.FS.writeFile (config.outputDir / "-verso-docs.json") st.hlState.dedup.docJson.compress
 
 where
-  copyButtonJs : String :=
-    include_str "../../static-web/literate/copy-button.js"
+  literateCodeBlocksJs : String :=
+    include_str "../../static-web/literate/code-blocks.js"

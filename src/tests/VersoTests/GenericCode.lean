@@ -49,8 +49,9 @@ info: Lean.Html.element "section" #[]
         (Lean.Html.seq
           #[Lean.Html.element "h2" #[] (Lean.Html.seq #[Lean.Html.text "Section 1"]),
             Lean.Html.element "p" #[] (Lean.Html.text "Here's some code"),
-            Lean.Html.element "pre" #[]
-              (Lean.Html.text "(define (zero f z) z)\n(define (succ n) (lambda (f x) (f (n f z))))\n")])])
+            Lean.Html.element "div" #[("class", "verso-code-block"), ("data-verso-code-block-kind", "code")]
+              (Lean.Html.element "pre" #[]
+                (Lean.Html.text "(define (zero f z) z)\n(define (succ n) (lambda (f x) (f (n f z))))\n"))])])
 -/
 #test_msgs in
   #eval Doc.Genre.none.toHtml (m := Id) {} () () {} {} {} code1.toPart |>.run .empty |>.fst

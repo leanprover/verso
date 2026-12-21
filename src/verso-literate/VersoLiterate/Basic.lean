@@ -426,7 +426,7 @@ instance [Monad m] : GenreHtml Literate m where
   part _ := nofun
   block _goI goB ext contents :=
     match ext with
-    | .highlighted hl => hl.blockHtml (g := Literate) "lean"
+    | .highlighted hl => Verso.Output.Html.codeBlock .lean <$> hl.blockHtml (g := Literate) "lean"
     | .data _ => contents.mapM goB
   inline goI ext contents :=
     match ext with

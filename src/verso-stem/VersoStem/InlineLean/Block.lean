@@ -64,5 +64,4 @@ block_extension Block.lean
         reportError <| "Couldn't deserialize Lean code block while rendering HTML: " ++ err
         pure .empty
       | .ok (hl : Highlighted) =>
-
-        hl.blockHtml (g := AnyStem) "examples"
+        codeBlock .lean <$> hl.blockHtml (g := AnyStem) "examples"

@@ -663,7 +663,7 @@ block_extension Block.leanOutput via withHighlighting where
         reportError <| "Couldn't deserialize Lean output while rendering HTML: " ++ err ++ "\n" ++ toString data
         pure .empty
       | .ok ((msg, summarize, expandTraces) : Highlighted.Message × Bool × List Name) =>
-        msg.blockHtml summarize (expandTraces := expandTraces) (g := AnyStem)
+        codeBlock .leanOutput <$> msg.blockHtml summarize (expandTraces := expandTraces) (g := AnyStem)
 
 
 structure LeanOutputConfig where

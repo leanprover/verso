@@ -48,7 +48,7 @@ open Verso.Output.Html
 #test_msgs in
 #eval (Markdown.toHtml "| a | b |\n|---|---|\n| 1 | 2 |").render
 
-/-- info: "<pre><code>def x := 5\n</code></pre>" -/
+/-- info: "<div class=\"verso-code-block\" data-verso-code-block-kind=\"code\"><pre><code>def x := 5\n</code></pre></div>" -/
 #test_msgs in
 #eval (Markdown.toHtml "```lean\ndef x := 5\n```").render
 

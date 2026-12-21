@@ -417,7 +417,8 @@ def docstringStyle := r#"
   border-top: 1px solid #98B2C0;
 }
 
-.namedocs .text > pre {
+.namedocs .text > pre,
+.namedocs .text > .verso-code-block > pre {
   overflow-x: auto;
 }
 
@@ -961,7 +962,7 @@ def leanFromMarkdown.blockdescr : BlockDescr := withHighlighting {
         reportError <| "Couldn't deserialize Lean code while rendering inline HTML: " ++ err
         pure .empty
       | .ok (hl : Highlighted) =>
-        hl.blockHtml (g := Manual) "docstring-examples"
+        codeBlock .lean <$> hl.blockHtml (g := Manual) "docstring-examples"
 }
 
 open Lean Elab Term in

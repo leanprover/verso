@@ -8,6 +8,7 @@ public import Lean.Data.Html
 public import MD4Lean
 -- This line ensures that downstream clients get the cached olean correctly.
 public import Verso.Output.Html.Entities
+public import Verso.Output.Html.CodeBlock
 public import Verso.Markdown
 
 set_option linter.missingDocs true
@@ -120,7 +121,7 @@ mutual
     | .header level xs => do
       let depth ← modifyGet (·.addHeader level)
       pure (header depth #[] (texts xs) topLevel)
-    | .code _ _ _ ss => pure html%{<pre><code>{String.join ss.toList}</code></pre>}
+    | .code _ _ _ ss => pure <| codeBlock .code html%{<pre><code>{String.join ss.toList}</code></pre>}
     -- `Markdown.toHtml` parses with `MD_FLAG_NOHTML`, so its documents don't actually contain HTML
     -- blocks.  This case won't occur in practice:
     | .html ss => pure html%{<pre>{String.join ss.toList}</pre>}
@@ -128,9 +129,9 @@ mutual
     | .table hd rows =>
       pure html%{
         <table>
-          <thead><tr>{hd.map fun h => html%{<th>{texts h}</th>}}</tr></thead>
+          <thead><tr>{hd.map fun h => html%{<th>{texts h}</th>} }</tr></thead>
           <tbody>
-            {rows.map fun r => html%{<tr>{r.map fun c => html%{<td>{texts c}</td>}}</tr>}}
+            {rows.map fun r => html%{<tr>{r.map fun c => html%{<td>{texts c}</td>} }</tr>} }
           </tbody>
         </table>
       }
