@@ -194,6 +194,23 @@ def valueFailure : Test := do
   | f => failHere s!"expected a semantic failure, got {(f.map (·.describe)).getD "none"}"
 
 /--
+Tests that the reuse oracle passes a fuzz run that inserts a {lit}`sowing` code block, which the
+directive extracts as a piece, between the two paragraphs of a {lit}`harvest` directive. The oracle
+requires the first paragraph to be reused and reads its reuse in the trace records of the
+extraction.
+-/
+@[test]
+def pieceInsertedInHarvestPassesReuseOracle : Test := do
+  if ← skipped then return
+  let base : Part := .mk "Lorem" (blocks := #[.directive "harvest" "" #[para "Commodo", para "In"]])
+  let piece : Block := .code "sowing" "" #[Line.mk "lacinia praesent nam tristique faucibus"]
+  let script ← IO.ofExcept <|
+    pathScript minimalProfile base [(.mk [0] (.contents (.insert 1 (.block piece))), .wholeHunks)]
+  let run : Run := { delay := .waitForDiagnostics, hoverSeed := 0, config := testRunConfig, script }
+  if let some f ← execute (testConfig "harvest-piece") run then
+    failHere s!"the fuzz run fails: {f.describe}"
+
+/--
 Tests that the sends of requests at positions are at least the interval apart, counted from send to
 send, so that a slow response doesn't add to the interval.
 -/

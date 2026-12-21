@@ -153,6 +153,59 @@ run_cmd do
     return s!"{label}: {← editSameAsFresh (chunked i "Moss") (chunked i "Mold")}"
   logInfo ("\n".intercalate results)
 
+/-- The state of {name}`wholeFirst`, which doesn't change. -/
+structure WholeState where
+deriving TypeName
+
+/-- Priority 0 for a paragraph whose text begins with {lit}`Whole`. -/
+def selectWhole : Incremental.ContentView → CallbackM (Option Nat)
+  | .block (.para v) => do
+    let some first := v.content[0]? | return none
+    return if (inlinesToString (← CallbackM.getEnv) #[first.raw]).startsWith "Whole" then some 0 else none
+  | _ => return none
+
+/-- The term of the paragraph {name}`v`, a piece of a {name}`wholeFirst`. -/
+def elabWhole : Incremental.ContentView → StateT WholeState DocElabM Term
+  | .block (.para v) => do
+    let inlines : Array Term ← v.content.mapM (liftM <| elabInline ·)
+    ``(Verso.Doc.Block.para #[$inlines,*])
+  | _ => throwUnsupportedSyntax
+
+/--
+A directive with extraction that elaborates its paragraphs that begin with {lit}`Whole` before its
+other blocks, and whose value is its blocks.
+-/
+@[directive]
+def wholeFirst : IncrementalDirectiveExpanderOf Unit
+  | (), contents =>
+    return Incremental.extractThen contents selectWhole ({} : WholeState) (fun _ => elabWhole)
+      fun _ blocks => return Incremental.elabChildrenThen blocks concat
+
+/--
+A document with a {name}`wholeFirst` directive whose pieces and other paragraphs have delayed
+highlights. The parameters change the text of single places.
+-/
+def extracting (piece := "oaks") (para := "Moss") : String :=
+  docs s!":::wholeFirst\nMoss \{lean}`1 + 1` grows.\n\nWhole \{lean}`2 + 2` {piece}.\n\n\
+    {para} \{lean}`3 + 3` grows.\n\nWhole \{lean}`4 + 4` elms.\n:::\n\n\
+    Ferns \{lean}`5 + 5`.\n"
+
+/-
+After an edit in a directive with extraction, in a piece or in a block of its body, the document's
+value and reconstruction data equal those of a fresh elaboration, and the names of its delayed
+highlights are distinct.
+-/
+/--
+info: in a piece: true
+in the body: true
+-/
+#test_msgs in
+run_cmd do
+  let edits := [("in a piece", extracting, extracting (piece := "elms")),
+    ("in the body", extracting, extracting (para := "Mold"))]
+  let results ← edits.mapM fun (label, old, new) => return s!"{label}: {← editSameAsFresh old new}"
+  logInfo ("\n".intercalate results)
+
 /-! # The Order in Which Highlighting Finishes -/
 
 /-- A type whose highlighting {name}`delabLate` delays. -/

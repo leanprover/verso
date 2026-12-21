@@ -45,5 +45,4 @@ end Scopes
 
 namespace IOExample
 
-export Stem.InlineLean.IOExample (check Config endExample exampleFileSyntax FileConfig IOExampleContext
-  ioExampleCtx saveInputFile saveLeanCode saveOutputFile saveStderr saveStdin saveStdout startExample)
+export Stem.InlineLean.IOExample (check Config exampleFileSyntax FileConfig)

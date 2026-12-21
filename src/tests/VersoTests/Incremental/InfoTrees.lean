@@ -13,6 +13,7 @@ public meta import VersoTests.Incremental.DocsCommandSnapshots
 meta import all VersoTests.Incremental.DocsCommandSnapshots
 meta import VersoTests.Incremental.Progress
 meta import VersoTests.Incremental.Promises
+meta import VersoTests.Incremental.Extraction.Orchard
 
 set_option doc.verso true
 
@@ -133,6 +134,27 @@ after the chunk: reported 2, in final states 1
 run_cmd do
   logInfo (← roleNodeCounts (manualDocs chunkedDirective)
     ["first child of the chunk", "last child of the chunk", "after the chunk"])
+
+/--
+A directive with extraction whose piece and a paragraph of its body each contain a {lit}`lean` role.
+The piece is a paragraph that begins with {lit}`Whole`.
+-/
+meta def extractingDirective : String :=
+  ":::Verso.Tests.Incremental.Extraction.Orchard.orchard (whole := 1)\n\
+    Whole {lean}`Nat.succ 1` oaks.\n\nMoss {lean}`Nat.succ 2` grows.\n:::\n\n"
+
+/-
+An info node in a piece of a directive with extraction, or in a block of its body, is in two of the
+reported info trees, as in a directive without extraction: in the one of the piece's snapshot or the
+block's, and in the one of the document's command.
+-/
+/--
+info: piece: reported 2, in final states 1
+body: reported 2, in final states 1
+-/
+#test_msgs in
+run_cmd do
+  logInfo (← roleNodeCounts (manualDocs extractingDirective) ["piece", "body"])
 
 /-- A {lit}`#doc` document of the manual genre with the given blocks. -/
 meta def manualDoc (blocks : String) : String :=

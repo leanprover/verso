@@ -238,6 +238,17 @@ public structure CodeBlockContent where
   errors : Array String → Array Nat := fun _ => #[]
 deriving Inhabited
 
+/-- The pieces of extracted syntax and the steps of a directive with extraction. -/
+public structure ExtractionSpec where
+  /--
+  The priority that the directive's selector gives a block or inline of its contents, from the
+  node's syntax without trailing whitespace, or {name}`none` when the node isn't a piece.
+  -/
+  select : Syntax → Option Nat
+  /-- The priorities of the directive's steps, in their order. -/
+  steps : Array Nat
+deriving Inhabited
+
 /-- A directive that generated documents may use. -/
 public structure DirectiveSpec where
   name : String
@@ -265,6 +276,8 @@ public structure DirectiveSpec where
   {name}`none` when the function throws on it. The children are elaborated by descending priority.
   -/
   priority : Syntax → Option Nat := fun _ => some 0
+  /-- The directive's pieces of extracted syntax and steps, when it is a directive with extraction. -/
+  extraction? : Option ExtractionSpec := none
 deriving Inhabited
 
 /-- A code block that generated documents may use. -/

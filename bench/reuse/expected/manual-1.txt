@@ -1,9 +1,9 @@
-base: total 52 errors 4
-edit 1 insertSibling garbage
-  reused 6 (11.5%) reusable 6 (11.5%) total 52 boundary reuse stopped errors 5
-edit 2 deparent typo
-  reused 42 (75.0%) reusable 42 (75.0%) total 56 boundary reuse stopped errors 5
-edit 3 insertSibling typo
-  reused 44 (78.6%) reusable 50 (89.3%) total 56 boundary reuse stopped errors 5
-edit 4 insertSibling garbage
-  reused 53 (91.4%) reusable 53 (91.4%) total 58 boundary reuse stopped errors 5
+base: total 81 errors 3
+edit 1 changeLines typing
+  reused 12 (14.8%) reusable 12 (14.8%) total 81 boundary reuse stopped errors 3
+edit 2 deparent typing
+  reused 47 (58.0%) reusable 47 (58.0%) total 81 boundary reuse stopped errors 3
+edit 3 deleteSibling typing
+  reused 58 (74.4%) reusable 58 (74.4%) total 78 boundary reuse stopped errors 3
+edit 4 insertSibling typing
+  reused 58 (77.3%) reusable 59 (78.7%) total 75 boundary reuse stopped errors 3
