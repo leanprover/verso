@@ -2,6 +2,7 @@ import contextlib
 import json
 import pytest
 import random
+import re
 import socket
 import subprocess
 import time
@@ -184,8 +185,10 @@ document.addEventListener("securitypolicyviolation", (event) => {
 """
 
 
+# URLs are left out, because a page's address can contain these words, as in a stack trace of a
+# page about the policy.
 def _is_about_content_security_policy(text):
-    text = text.lower()
+    text = re.sub(r"\S+://\S+", "", text).lower()
     return "content security policy" in text or "content-security-policy" in text
 
 
