@@ -89,14 +89,18 @@ ten times the document's nodes and 100 more node visits.
 -/
 public def visitLimit (doc : Part ι) : Nat := 10 * doc.nodeCount + 100
 
-/-- The number of nodes at or after the focus in document order. -/
-def nodesAhead (z : Zipper ι) : Nat := go (visitLimit z.root) z 1
+/--
+The number of nodes at or after the focus in document order, each counted as many times as
+{name}`GenreProfile.editWeight` says.
+-/
+def nodesAhead (p : GenreProfile) (z : Zipper ι) : Nat :=
+  go (visitLimit z.root) z (p.editWeight z.focus)
 where
   go : Nat → Zipper ι → Nat → Nat
     | 0, _, n => n
     | fuel + 1, z, n =>
       match z.next? with
-      | some z' => go fuel z' (n + 1)
+      | some z' => go fuel z' (n + p.editWeight z'.focus)
       | none => n
 
 /-- What the edit generator's pass still has to do. -/
@@ -106,27 +110,31 @@ structure Wanted where
   unless the document runs out of nodes that take an edit.
   -/
   edits : Nat
-  /-- The number of nodes that the pass still visits, the focus included. -/
+  /-- The number of nodes that the pass still visits, the focus included, as counted by
+  {name}`nodesAhead`. -/
   ahead : Nat
   /-- Whether the focus is where the previous edit left the zipper. -/
   afterEdit : Bool := false
 
 /--
 Chooses whether to edit the focus and the edit, for the edit generator's pass. The focus is chosen
-with the probability of the edits still wanted divided by the nodes still ahead, as counted in
-{name}`w`. The edit at a chosen focus is the one given by {name}`pickEdit`, and a chosen focus
-without an edit that fits gets none. The node where an edit leaves the zipper counts as visited.
+with the probability of the edits still wanted times its edit weight divided by the nodes still
+ahead, as counted in {name}`w`. The edit at a chosen focus is the one given by {name}`pickEdit`,
+and a chosen focus without an edit that fits gets none. The node where an edit leaves the zipper
+counts as visited.
 -/
 def chooseEdit (p : GenreProfile) (params : Params) (z : Zipper NodeId)
     (earliestAllowedChange : String.Pos.Raw) (w : Wanted) :
     LoremGen (Option (Edit NodeId) × Wanted) := do
   if w.afterEdit then return (none, { w with afterEdit := false })
-  let moveOn := { w with ahead := w.ahead - 1 }
+  let weight := p.editWeight z.focus
+  let moveOn := { w with ahead := w.ahead - weight }
   if w.edits == 0 then return (none, moveOn)
   let choice ← Plausible.Gen.choose Nat 0 (w.ahead - 1) (Nat.zero_le _)
-  unless choice.val < w.edits do return (none, moveOn)
+  unless choice.val < w.edits * weight do return (none, moveOn)
   let some (e, z') ← pickEdit p params z earliestAllowedChange | return (none, moveOn)
-  return (some e, { edits := w.edits - 1, ahead := nodesAhead z' - 1, afterEdit := true })
+  return (some e, {
+    edits := w.edits - 1, ahead := nodesAhead p z' - p.editWeight z'.focus, afterEdit := true })
 
 /--
 The edit generator's pass, whose choices come from {name}`chooseEdit`. The state of its choices is
@@ -146,15 +154,16 @@ number of node visits after which the edit pass ran out of fuel, or {name}`none`
 are at most {name}`edits` edits, and exactly {name}`edits` unless the document runs out of nodes that
 take an edit.
 
-The edits are in document order, and their places are spread uniformly over the document's nodes.
-The pass visits each node once and edits it with the probability of the edits still wanted divided
-by the nodes still ahead. After an edit, the nodes ahead are those of the edited document. A node
+The edits are in document order, and their places are spread uniformly over the document's nodes,
+each counted as many times as {name}`GenreProfile.editWeight` says. The pass visits each node once
+and edits it with the probability of the edits still wanted times its edit weight divided by the
+nodes still ahead. After an edit, the nodes ahead are those of the edited document. A node
 without an edit that fits leaves its edit to the nodes after it.
 -/
 public def generateEdits (p : GenreProfile) (params : Params) (edits : Nat)
     (doc : Part NodeId) : LoremGen (Part NodeId × List (RecordedEdit NodeId) × Option Nat) :=
   LoremGen.ofStateFn fun s =>
-    let wanted : Wanted := { edits, ahead := nodesAhead (.start doc) }
+    let wanted : Wanted := { edits, ahead := nodesAhead p (.start doc) }
     let r := editPass p params (visitLimit doc) (.start doc) 0 0 (wanted, s)
     ((r.zipper.root, r.edits, if r.outOfFuel then some (visitLimit doc) else none), r.state.2)
 

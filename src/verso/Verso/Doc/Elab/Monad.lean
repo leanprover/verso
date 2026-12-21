@@ -15,6 +15,7 @@ public import Lean.DocString.View
 import Lean.DocString
 
 import SubVerso.Highlighting
+import Verso.Code.Highlighted
 import Verso.Doc
 import Verso.EnvExtension
 public import Verso.Doc.ArgParse
@@ -248,7 +249,33 @@ public structure DocElabM.State where
   (Used only by the {lit}`Manual` genre at present.)
   -/
   highlightDeduplicationTable : Option SubVerso.Highlighting.Exporting := .none
+  /--
+  The delayed highlights: highlighted code that the document refers to by a generated name. Each
+  one's code is added to the deduplication table when the document is finished, also when it was
+  already computed when it was added.
+  -/
+  delayedHighlights : PersistentArray (Name × Task SubVerso.Highlighting.Highlighted) := {}
+  /--
+  The generator of the names of delayed highlights. Its names are under the declaration name of the
+  top-level block that is being elaborated, and under the document's constant name outside of
+  top-level blocks.
+  -/
+  delayedHighlightNames : DeclNameGenerator := {}
+  /--
+  The number of times that the elaboration of a block's children has started in the extent of
+  {lit}`delayedHighlightNames`. The counter is used to disambiguate saved highlighted code when a
+  block's children are elaborated as more than one array, as for two block quotes in a directive.
+  -/
+  delayedHighlightChildSequences : Nat := 0
 deriving Inhabited
+
+/--
+The initial state for elaborating the document whose constant name is {name}`docConstName`, with a
+deduplication table for highlighted code.
+-/
+public def DocElabM.State.init (docConstName : Name) : DocElabM.State where
+  highlightDeduplicationTable := some {}
+  delayedHighlightNames := .ofPrefix docConstName
 
 public structure PartElabM.State where
   partContext : PartContext
@@ -437,6 +464,18 @@ public def waitUnlessResolved (stop : IO.Promise Unit) (t : Task α) : BaseIO (O
   return none
 
 /--
+The value of {name}`t` once it is finished. When the context's cancellation token is set first, the
+function throws the interrupt exception.
+-/
+public def waitUnlessCancelled (t : Task α) : CoreM α := do
+  let some tk := (← read).cancelTk? | IO.wait t
+  if ← IO.hasFinished t then return t.get
+  let cancelled ← IO.Promise.new
+  tk.onSet (cancelled.resolve ())
+  let some a ← waitUnlessResolved cancelled t | throwInterruptException
+  return a
+
+/--
 The state of {name}`DocElabM` together with the state of the term elaboration in which it runs.
 -/
 public structure DocElabM.SavedState where
@@ -481,6 +520,75 @@ public def DocElabM.SavedState.restore (s : DocElabM.SavedState) : DocElabM Unit
   set s.term.«elab»
   set s.doc
   IO.addHeartbeats core.passedHeartbeats
+
+/--
+Adds the highlighted code that {name}`highlighted` computes as a delayed highlight, and returns its
+name, which differs from the names of the document's other delayed highlights. When the document is
+finished, it waits for the code, as {name}`waitUnlessCancelled` does, and adds it to the
+deduplication table.
+
+The name depends only on where the code is in the document's structure. It is the same in every
+elaboration of the same text, also after an edit that reuses earlier blocks or children.
+-/
+public def addDelayedHighlight (highlighted : Task SubVerso.Highlighting.Highlighted) :
+    DocElabM Name := do
+  let names := (← getThe DocElabM.State).delayedHighlightNames
+  -- Names of delayed highlights aren't declarations, so they aren't private names in a module.
+  let (name, names) := names.mkUniqueName ((← getEnv).setExporting true) `highlight
+  modifyThe DocElabM.State fun s => { s with
+    delayedHighlightNames := names.next
+    delayedHighlights := s.delayedHighlights.push (name, highlighted) }
+  return name
+
+/--
+Produces the syntax of an expression that denotes the highlighted code that {name}`hls` computes.
+
+The expression may refer to the document reconstruction data, so it belongs in a block or inline of
+the document that is being elaborated. In a document with a table of highlighted code, the code is
+added as a delayed highlight with {name}`addDelayedHighlight`, and this function doesn't wait for
+{name}`hls`. Otherwise, it waits for {name}`hls` as {name}`waitUnlessCancelled` does.
+-/
+public def quoteDelayedHighlight (hls : Task SubVerso.Highlighting.Highlighted) :
+    DocElabM Term := do
+  match (← readThe DocElabContext).docReconstructionPlaceholder,
+      (← getThe DocElabM.State).highlightDeduplicationTable with
+    | some placeholder, some _ =>
+      let name ← addDelayedHighlight hls
+      ``(reconstructDelayedHighlight $placeholder $(quote name))
+    | _, _ =>
+      let repr := SubVerso.Highlighting.hlToExport (← waitUnlessCancelled hls)
+      ``(SubVerso.Highlighting.hlFromExport! $(quote repr))
+
+/--
+Marks that the elaboration of an array of a block's children starts, and returns how many such
+elaborations started before it in the extent of {lit}`delayedHighlightNames`.
+-/
+public def nextChildSequence : DocElabM Nat := do
+  let sequence := (← getThe DocElabM.State).delayedHighlightChildSequences
+  modifyThe DocElabM.State fun s => { s with delayedHighlightChildSequences := sequence + 1 }
+  return sequence
+
+/--
+Runs {name}`act`, the elaboration of the child at {name}`place` in the child sequence
+{name}`sequence` (one elaboration of an array of a block's children), with names of delayed
+highlights of its own.
+
+The names depend on the child sequence, on the child's place and on the names of the block. The
+block's names are unchanged after the child.
+-/
+public def withChildDelayedHighlightNames (sequence place : Nat) (act : DocElabM α) :
+    DocElabM α := do
+  let s ← getThe DocElabM.State
+  let (names, sequences) := (s.delayedHighlightNames, s.delayedHighlightChildSequences)
+  modifyThe DocElabM.State fun s => { s with
+    delayedHighlightNames := {
+      namePrefix := names.namePrefix
+      parentIdxs := (place + 1) :: (sequence + 1) :: names.parentIdxs }
+    delayedHighlightChildSequences := 0 }
+  try act
+  finally
+    modifyThe DocElabM.State fun s => { s with
+      delayedHighlightNames := names, delayedHighlightChildSequences := sequences }
 
 public def PartElabM.State.currentLevel (state : PartElabM.State) : Nat := state.partContext.level
 
@@ -985,9 +1093,21 @@ public def FinishedPart.toVersoDoc
   let .some docReconstructionPlaceholder := ctx.docReconstructionPlaceholder
     | throwError "No doc reconstruction placeholder available"
 
-  let reconstJson := match docElabState.highlightDeduplicationTable with
-    | .none => Json.mkObj []
-    | .some table => Json.mkObj [("highlight", table.toExport.toJson)]
+  -- The delayed highlights are added to the table in the order of their names, so that the table
+  -- doesn't depend on the order in which they were added or computed.
+  let reconstJson ← match docElabState.highlightDeduplicationTable with
+    | .none => pure (Json.mkObj [])
+    | .some table => do
+      let mut table := table
+      let mut keys : Array (String × Json) := #[]
+      let delayed := docElabState.delayedHighlights.toArray.qsort (Name.lt ·.1 ·.1)
+      for (name, highlighted) in delayed do
+        let (key, table') := (← waitUnlessCancelled highlighted).export.run table
+        table := table'
+        keys := keys.push (name.toString, toJson key)
+      if keys.isEmpty then pure (Json.mkObj [("highlight", table.toExport.toJson)])
+      else pure (Json.mkObj [("highlight", table.toExport.toJson),
+        ("delayedHighlights", Json.mkObj keys.toList)])
 
   -- Each link definition that an image uses is resolved against the file that contains it.
   let mut images := #[]

@@ -959,7 +959,7 @@ def limitForEachRequest : Test := do
   try
     -- The limit applies once the program has started.
     discard <| readMessage.run client
-    let obs ← w.observe client doc #[] positions #[] #[]
+    let obs ← w.observe client doc "" #[] positions #[] #[]
     assertBEq 10 obs.hovers.size
   finally
     process.kill

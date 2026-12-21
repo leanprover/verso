@@ -1458,6 +1458,78 @@ def prioritiesLeaveEnvironmentAndMessagesUnchanged : Test := do
   assertBEq (false, false) (defined, logged)
   assertBEq 2 (← runs.get)
 
+/--
+When a code block's {lit}`start` throws an exception or an interrupt, the code block's old snapshot
+is cancelled.
+-/
+@[test]
+def codeBlockStartThrowsCancelsOld : Test := do
+  let starts : List (String × Verso.Doc.Elab.DocElabM SnapshotLeaf) :=
+    [("an exception", throwError "start failed"), ("an interrupt", throwInterruptException)]
+  for (name, start) in starts do
+    let tk ← IO.CancelToken.new
+    let leaf : DynamicSnapshot := .ofTyped ({ diagnostics := .empty } : SnapshotLeaf)
+    let old : CodeBlockSnapshot := {
+      diagnostics := .empty, stx := .missing, candidate? := some `test
+      data := { stx? := none, cancelTk? := some tk, task := .pure leaf } }
+    let snap : SnapshotBundle DynamicSnapshot := {
+      old? := some { stx := .missing, val := .finished none (.ofTyped old) }
+      new := ← IO.Promise.new }
+    let result ← runDoc snap do
+      withCodeBlockSnapshot fun (_ : Option SnapshotLeaf) => start
+    assertTrue (result matches .error _) s!"start didn't throw {name}"
+    assertTrue (← tk.isSet) s!"the old snapshot wasn't cancelled after {name}"
+
+/-- The data of a code block in the tests, which is the name of the leaf that started it. -/
+structure CodeBlockDataWithLeafName extends Snapshot where
+  leaf : String
+deriving TypeName
+
+instance : ToSnapshotTree CodeBlockDataWithLeafName where
+  toSnapshotTreeM s := return ⟨← s.toSnapshot.transform, #[]⟩
+
+/--
+A top-level block with the leaves {lit}`a`, the changed leaf and {lit}`c`, in which the changed leaf
+is a code block. The code block pauses before its snapshot and in its {lit}`start`, which adds the
+name of the leaf of the old data that it receives to {name}`received`. The pause in {lit}`start`
+ends once the version is cancelled, as the work of a code block's {lit}`start` does.
+-/
+def codeBlockVersion (received : IO.Ref (Array (Option String))) :
+    StartVersion CommandChildrenSnapshot :=
+  fun old? leaf pause => do
+    let act (stx : Syntax) : Verso.Doc.Elab.DocElabM Term := do
+      if stx.getAtomVal == leaf then
+        pause .beforeOwnChildren
+        Core.checkInterrupted
+        discard <| withCodeBlockSnapshot fun (old? : Option CodeBlockDataWithLeafName) => do
+          received.modify (·.push (old?.map (·.leaf)))
+          discard <| Verso.Doc.Elab.waitUnlessCancelled
+            (← IO.asTask (prio := .dedicated) (pause .inChangedLeaf))
+          return { diagnostics := .empty, leaf }
+      return quote stx.getAtomVal
+    let (v, run) ← startWith (old? := old?) #[blockChild s!"b{leaf}" (atoms ["a", leaf, "c"]) act]
+    return (v, run.map (·.map (·.map fun _ => ())))
+
+/--
+Versions of a code block that are each interrupted before the code block's snapshot leave the old
+data to the next version, whose {lit}`start` receives the data of the first version. Every snapshot
+task of every version finishes, also when the versions are interrupted in {lit}`start`.
+-/
+@[test]
+def interruptedCodeBlockVersionsLeaveOldDataToTheNext : Test := do
+  let runs ← IO.mkRef 0
+  for versions in [1, 2, 10] do
+    result s!"{versions} versions" do
+      let received ← IO.mkRef #[]
+      discard <| runVersionsThatEachInterruptTheOneBefore (codeBlockVersion received) runs
+        .beforeOwnChildren versions
+      assertBEq #[none, some "z"] (← received.get)
+  result "interrupted in start" do
+    let received ← IO.mkRef #[]
+    let vs ← runVersionsThatEachInterruptTheOneBefore (codeBlockVersion received) runs
+      .inChangedLeaf 3
+    for v in vs do everySnapshotTaskFinishesWithinAMinute v
+
 
 /--
 A kind of version whose item has a marker and the leaves {lit}`y` and a changed leaf: a function that

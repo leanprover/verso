@@ -963,8 +963,8 @@ def focusEdits (p : GenreProfile) (params : Params) (z : Zipper ι) :
           return some (.changeDirective d.name (← d.args))
       ]
     | .para _ c => paragraphEdits p z c
-    | .code _ name _ lines =>
-      match p.codeBlock? name with
+    | .code _ name args lines =>
+      match p.codeBlock? name args with
       | some spec =>
         (spec.content.edits params (lines.map (·.text))).map fun g => do
           return (← g).map .changeLines

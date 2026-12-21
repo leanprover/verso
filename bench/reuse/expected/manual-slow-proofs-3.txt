@@ -1,7 +1,7 @@
-base: total 63 errors 0
-edit 1 editText typo
-  reused 52 (82.5%) reusable 52 (82.5%) total 63 boundary reuse stopped errors 0
-edit 2 insertSibling typo
-  reused 59 (93.7%) reusable 59 (93.7%) total 63 boundary reuse stopped errors 0
-edit 3 insertSibling wholeHunks
-  reused 63 (98.4%) reusable 63 (98.4%) total 64 boundary reuse stopped errors 0
+base: total 20 errors 1
+edit 1 changeLines wholeHunks
+  reused 7 (35.0%) reusable 7 (35.0%) total 20 boundary reuse stopped errors 2
+edit 2 changeLines typo
+  reused 15 (75.0%) reusable 15 (75.0%) total 20 boundary reuse stopped errors 3
+edit 3 insertSibling typo
+  reused 18 (90.0%) reusable 18 (90.0%) total 20 boundary reuse stopped errors 3

@@ -30,12 +30,6 @@ open Verso.Doc.Elab
 open Verso.Tests.Incremental.DocsCommandSnapshots (serverOptions waitForAll)
 open Verso.Tests.Incremental.Promises (waitInTime)
 
-/-- Resolves the first promise of {name}`pausePromises` and waits for the second. -/
-meta def pause : IO Unit := do
-  if let some (started, resume) ← pausePromises.get then
-    started.resolve ()
-    discard <| IO.wait resume.result?
-
 /-- Pauses with {name}`pause` and elaborates to an empty inline. -/
 @[role]
 public meta def pauseHere : RoleExpanderOf Unit
@@ -65,37 +59,6 @@ public meta def quotesFirst : IncrementalDirectiveExpanderOf Unit
       pause
       ``(Verso.Doc.Block.concat $xs)
 
-/--
-The ranges that the language server reports as in progress for the snapshot task {name}`t`.
-
-As in the language server, a finished task contributes the ranges of its children. A child's range
-is limited to that of its parent, and a child that inherits its range takes its parent's.
--/
-meta partial def inProgress (t : SnapshotTask SnapshotTree) : BaseIO (Array Syntax.Range) := do
-  unless ← IO.hasFinished t.task do
-    return match t.reportingRange with
-      | .some r => #[r]
-      | _ => #[]
-  t.get.children.flatMapM fun c => inProgress { c with reportingRange :=
-    match t.reportingRange, c.reportingRange with
-    | .some r, .some r' =>
-      let start := max r.start r'.start
-      .some { start, stop := max start (min r.stop r'.stop) }
-    | _, .some r' => .some r'
-    | r, .inherit => r
-    | _, _ => .skip }
-
-/--
-The ranges in progress for {name}`t`, sorted and with overlapping ranges merged, as the language
-server reports them.
--/
-meta def progress (t : SnapshotTask SnapshotTree) : BaseIO (Array Syntax.Range) := do
-  let ranges := (← inProgress t).qsort (·.start < ·.start)
-  return ranges.foldl (init := #[]) fun rs r => match rs.back? with
-    | some last =>
-      if last.stop < r.start then rs.push r else rs.pop.push { last with stop := max last.stop r.stop }
-    | none => rs.push r
-
 /-- The range {name}`r` in {name}`text` as lines and columns. -/
 meta def showRange (text : String) (r : Syntax.Range) : String :=
   let fileMap := FileMap.ofString text
@@ -113,46 +76,12 @@ meta def marksLine (ranges : Array Syntax.Range) (text part : String) : Bool :=
     (fileMap.toPosition r.start).line ≤ line && line ≤ (fileMap.toPosition r.stop).line
 
 /--
-Waits for every snapshot task of the commands from {name}`cmd` on that a parsed command follows.
-The elaboration of such a command is done, but its linters can still run, and the language server
-shows them as in progress on the command's first line.
--/
-meta partial def waitForEarlierCommands (cmd : Language.Lean.CommandParsedSnapshot) : IO Unit := do
-  let some next := cmd.nextCmdSnap? | return
-  unless ← IO.hasFinished next.task do return
-  waitForAll (toSnapshotTree cmd.elabSnap)
-  waitForEarlierCommands next.get
-
-/--
 The ranges in progress while Lean elaborates {name}`input`: one array during each pause, and a last
-one after the elaboration.
-
-The {lit}`pauseHere` role, and anything else that reads {name}`pausePromises`, pauses the
-elaboration {name}`pauses` times, in the order in which the pauses are reached. During a pause, the
-ranges are read once the commands before the paused one are done.
+one after the elaboration, as {name}`whilePaused` pauses.
 -/
 meta def progressWhilePaused (input : String) (pauses : Nat) :
-    CommandElabM (Array (Array Syntax.Range)) := do
-  let pairs ← (Array.range pauses).mapM fun _ => return (← IO.Promise.new, ← IO.Promise.new)
-  pausePromises.set pairs[0]?
-  try
-    let state := Command.mkState (← getEnv) {} (← serverOptions)
-    let first ← waitInTime
-      (← Language.Lean.processCommands (Parser.mkInputContext input "Input.lean") {} state)
-    let root := SnapshotTask.finished none (toSnapshotTree first)
-    let mut shown := #[]
-    for h : i in [0:pairs.size] do
-      let (started, resume) := pairs[i]
-      discard <| waitInTime started.result? s!"pause {i}"
-      waitForEarlierCommands first
-      shown := shown.push (← progress root)
-      pausePromises.set pairs[i + 1]?
-      resume.resolve ()
-    waitForAll root.get
-    return shown.push (← progress root)
-  finally
-    for (_, resume) in pairs do resume.resolve ()
-    pausePromises.set none
+    CommandElabM (Array (Array Syntax.Range)) :=
+  whilePaused input pauses fun first => progress (.finished none (toSnapshotTree first))
 
 /-
 While the second item of a top-level list is elaborated, the ranges in progress are that item's
@@ -205,14 +134,6 @@ run_cmd do
     paragraph before the inner list in progress: {marksLine running input "Moss"}\n\
     inner second item in progress: {marksLine running input "Lichen"}\n\
     afterwards: {after.map (showRange input)}"
-
-/-- The lines of {name}`text` that the editor marks as in progress for the ranges {name}`ranges`. -/
-meta def markedLines (ranges : Array Syntax.Range) (text : String) : List Nat :=
-  let fileMap := FileMap.ofString text
-  let lines := ranges.toList.flatMap fun r =>
-    let start := (fileMap.toPosition r.start).line
-    List.range' start ((fileMap.toPosition r.stop).line + 1 - start)
-  lines.eraseDups
 
 /--
 The document whose top-level blocks are {name}`blocks`, which can use the role and the directive of
