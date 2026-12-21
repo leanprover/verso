@@ -1,11 +1,11 @@
 base: total 55 errors 0
-edit 1 deleteSibling garbage
+edit 1 deleteSibling typo
   reused 12 (21.8%) reusable 12 (21.8%) total 55 boundary reuse stopped errors 0
-edit 2 insertSibling garbage
+edit 2 insertSibling typing
   reused 15 (28.8%) reusable 18 (34.6%) total 52 boundary reuse stopped errors 0
 edit 3 insertSibling garbage
   reused 31 (58.5%) reusable 48 (90.6%) total 53 boundary reuse stopped errors 0
-edit 4 addMetadata garbage
+edit 4 addMetadata wholeHunks
   reused 53 (96.4%) reusable 53 (96.4%) total 55 boundary reuse stopped errors 0
-edit 5 insertSibling garbage
+edit 5 insertSibling typo
   reused 54 (98.2%) reusable 54 (98.2%) total 55 boundary reuse stopped errors 0

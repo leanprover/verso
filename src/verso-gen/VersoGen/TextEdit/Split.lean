@@ -31,18 +31,37 @@ public inductive SplitStrategy where
   it, and the nonsense is then removed.
   -/
   | garbage
+  /--
+  A typo is made and corrected before each replacement: a short piece of text is inserted and
+  removed again, and then the replacement is made.
+  -/
+  | typo
 deriving ToJson, FromJson, BEq, Repr, Inhabited
 
 /-- Short pieces of nonsense that break Verso syntax. -/
 public def garbagePieces : List String := [":::", "```", "{", "[^", "*_", "%%%", "](", "\n# "]
 
+/-- The pieces that the typo strategy inserts at a replacement's start. -/
+public def typoPieces : List String := "*" :: "_" :: garbagePieces
+
+/-- The role without contents that the typo strategy inserts at the end of a line. -/
+public def typoRole : String := " {x}"
+
+/-- The end of the line of {name}`s` that contains {name}`p`. -/
+def lineEnd (s : String) (p : String.Pos.Raw) : s.Pos :=
+  if h : p ≤ s.rawEndPos then (s.posGE p h).find '\n' else s.endPos
+
+/-- Where the typo strategy inserts its piece for a replacement that starts at {name}`p`. -/
+def typoPos (old : String) (p : String.Pos.Raw) (atLineEnd : Bool) : String.Pos.Raw :=
+  if atLineEnd then (lineEnd old p).offset else p
+
 /--
 Splits the replacements between two texts into a sequence of replacements, with the strategy's
 random choices made in {name}`Plausible.Gen`. The given replacements are in document order, with
-positions in the first text. Each replacement of the result has positions in the text that the
-replacements before it give.
+positions in the first text, {name}`old`. Each replacement of the result has positions in the text
+that the replacements before it give.
 -/
-public def splitReplacements (strategy : SplitStrategy) (reps : Array Replacement) :
+public def splitReplacements (strategy : SplitStrategy) (old : String) (reps : Array Replacement) :
     Plausible.Gen (Array Replacement) := do
   let mut out : Array Replacement := #[]
   -- The end of the previous replacement, in the first text and in the current text
@@ -56,12 +75,11 @@ public def splitReplacements (strategy : SplitStrategy) (reps : Array Replacemen
     | .typing =>
       if stop > start then out := out.push { start, stop, text := "" }
       let mut pos := start
-      let mut chunkStart : String.Pos.Raw := 0
-      while chunkStart < r.text.rawEndPos do
+      let mut chunkStart := r.text.startPos
+      while chunkStart ≠ r.text.endPos do
         let n := (← Plausible.Gen.choose Nat 1 4 (by decide)).val
-        let chunkStop := n.fold (init := chunkStart) fun _ _ p =>
-          if p < r.text.rawEndPos then p.next r.text else p
-        let chunk := String.Pos.Raw.extract r.text chunkStart chunkStop
+        let chunkStop := chunkStart.nextn n
+        let chunk := r.text.extract chunkStart chunkStop
         chunkStart := chunkStop
         out := out.push { start := pos, stop := pos, text := chunk }
         pos := pos + chunk
@@ -70,6 +88,14 @@ public def splitReplacements (strategy : SplitStrategy) (reps : Array Replacemen
       out := out.push { start, stop := start, text := piece }
       out := out.push { start := start + piece, stop := stop + piece, text := r.text }
       out := out.push { start, stop := start + piece, text := "" }
+    | .typo =>
+      let atLineEnd ← Plausible.Gen.elements [true, false] (by decide)
+      let piece ←
+        if atLineEnd then pure typoRole else Plausible.Gen.elements typoPieces (by decide)
+      let pos := ((typoPos old r.start atLineEnd).unoffsetBy r.start).offsetBy start
+      out := out.push { start := pos, stop := pos, text := piece }
+      out := out.push { start := pos, stop := pos + piece, text := "" }
+      out := out.push { start, stop, text := r.text }
     oldCursor := r.stop
     cursor := start + r.text
   return out

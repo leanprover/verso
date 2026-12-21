@@ -5,5 +5,8 @@ Author: David Thrane Christiansen
 -/
 module
 public import VersoGen.TextEdit.Basic
+public import VersoGen.TextEdit.Basic.Lemmas
 public import VersoGen.TextEdit.Split
+public import VersoGen.TextEdit.Split.Lemmas
 public import VersoGen.TextEdit.Permute
+public import VersoGen.TextEdit.Permute.Lemmas
