@@ -16,7 +16,7 @@ release_note
   version := ⟨4, 38, 0⟩
   breaking := false
   tag := "subfigures"
-  prs := []
+  prs := [1205]
 
 #doc (Manual) "Subfigures in STEM Genres" =>
 
