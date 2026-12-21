@@ -250,10 +250,9 @@ end
 
 /-- A numbered box's caption, which the box places above or below its content. -/
 @[directive]
-public meta def caption : DirectiveExpanderOf Unit
-  | (), stxs => do
-    let blocks ← stxs.mapM elabBlock
-    ``(Verso.Doc.Block.other Block.caption #[ $[ $blocks ],* ])
+public meta def caption : IncrementalDirectiveExpanderOf Unit
+  | (), stxs =>
+    return Incremental.elabChildrenThen stxs fun xs => ``(Verso.Doc.Block.other Block.caption $xs)
 
 /-- Whether a block's syntax is a {lit}`caption` directive. -/
 meta def isCaption (stx : Syntax) : DocElabM Bool := do
@@ -269,7 +268,7 @@ The block extension takes the kind and an optional tag. Numbered boxes must have
 {lit}`caption`.
 -/
 public meta def numberedBox (block : Name) (kind : NumberedBoxKind)
-    : DirectiveExpanderOf NumberedBoxArgs
+    : IncrementalDirectiveExpanderOf NumberedBoxArgs
   | { tag }, stxs => do
     let captions ← stxs.filterM (isCaption ·.raw)
     if captions.isEmpty then
@@ -277,8 +276,8 @@ public meta def numberedBox (block : Name) (kind : NumberedBoxKind)
     if h : captions.size > 1 then
       throwErrorAt captions[1]
         "`{kind.domain.getString!}` blocks must have exactly one {.ofConstName ``caption}"
-    let blocks ← stxs.mapM elabBlock
-    ``(Verso.Doc.Block.other ($(mkCIdent block) $(quote kind) $(quote tag)) #[ $[ $blocks ],* ])
+    return Incremental.elabChildrenThen stxs fun xs =>
+      ``(Verso.Doc.Block.other ($(mkCIdent block) $(quote kind) $(quote tag)) $xs)
 
 public section
 /-- A numbered figure, which is a TeX {lit}`figure` float. -/
@@ -300,7 +299,7 @@ end
 
 /-- A numbered figure, with its caption below it. -/
 @[directive]
-public meta def figure : DirectiveExpanderOf NumberedBoxArgs :=
+public meta def figure : IncrementalDirectiveExpanderOf NumberedBoxArgs :=
   numberedBox ``Block.figure {
     name := { htmlName := "Figure", htmlPlural := "Figures", texName := "\\figurename" }
     caption := .below
@@ -318,7 +317,7 @@ A numbered table, with its caption above it. Its content is usually a {lit}`tabl
 table's cells.
 -/
 @[directive]
-public meta def numberedTable : DirectiveExpanderOf NumberedBoxArgs :=
+public meta def numberedTable : IncrementalDirectiveExpanderOf NumberedBoxArgs :=
   numberedBox ``Block.numberedTable {
     name := { htmlName := "Table", htmlPlural := "Tables", texName := "\\tablename" }
     caption := .above
