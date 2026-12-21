@@ -274,7 +274,7 @@ Diagrams can be defined using the `illuminate` library and added to documents us
 :::paragraph
 For example, a diagram with a connected circle and rectangle can be rendered using the following code:
 ````
-```diagram (cssWidth := "50%") (texWidth := "0.5\\textwidth")
+```diagram (alt := "A circle and a rectangle, joined by a curved line") (cssWidth := "50%") (texWidth := "0.5\\textwidth")
 open Illuminate Diagram in
 let c := circle 50 (name := `c)
 let r := rect 80 90 (name := `r)
@@ -287,7 +287,7 @@ hsep 10 [c, r]
 
 It results in the following output:
 
-```diagram (cssWidth := "50%") (texWidth := "0.5\\textwidth")
+```diagram (alt := "A circle and a rectangle, joined by a curved line") (cssWidth := "50%") (texWidth := "0.5\\textwidth")
 open Illuminate Diagram in
 let c := circle 50 (name := `c)
 let r := rect 80 90 (name := `r)

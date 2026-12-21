@@ -99,14 +99,12 @@ def pictureWidth? (place : String) (b : Doc.Block AnyStem) : Option (Except Stri
   | .other b _ =>
     let b := StemGenre.toBlock b
     if b.name == ``Block.diagram then
-      some <| match b.data with
-        | .arr #[_, _, _, _, width] =>
-          match Lean.fromJson? (α := Option Length) width with
-          | .ok (some w) => .ok w
-          | _ =>
-            .error s!"Diagrams in {place} need an inherent size. Give the diagram a `unit` \
-              argument, which is the length of one diagram unit, such as `(unit := \"1mm\")`."
-        | _ => .error "Expected five-element JSON for a diagram"
+      some <| match Lean.fromJson? (α := DiagramData) b.data with
+        | .ok { width := some w, .. } => .ok w
+        | .ok _ =>
+          .error s!"Diagrams in {place} need an inherent size. Give the diagram a `unit` \
+            argument, which is the length of one diagram unit, such as `(unit := \"1mm\")`."
+        | .error _ => .error "Expected a diagram's JSON"
     else
       none
   | _ => none
@@ -194,11 +192,11 @@ def pictureInline : Doc.Block AnyStem → Doc.Block AnyStem
   | .other b content =>
     let d := StemGenre.toBlock b
     if d.name == ``Block.diagram then
-      match d.data with
-      | .arr #[svg, css, tex, _, width] =>
-        .other (StemGenre.ofBlock { d with data := .arr #[svg, css, tex, .bool true, width] })
+      match Lean.fromJson? (α := DiagramData) d.data with
+      | .ok data =>
+        .other (StemGenre.ofBlock { d with data := Lean.toJson { data with inline := true } })
           content
-      | _ => .other b content
+      | .error _ => .other b content
     else
       .other b content
   | other => other

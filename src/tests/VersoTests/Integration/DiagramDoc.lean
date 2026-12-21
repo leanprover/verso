@@ -25,18 +25,18 @@ authors := ["Harry Q. Bovik"]
 
 A standalone diagram:
 
-```diagram (cssWidth := "10em") (texWidth := "10em")
+```diagram (alt := "A rectangle") (cssWidth := "10em") (texWidth := "10em")
 Illuminate.Diagram.rect 30 20 (fill := Illuminate.Color.white)
 ```
 
 A pair of diagrams at one scale, composed inside a row:
 
 :::row (align := middle)
-```diagram (unit := "0.5mm")
+```diagram (alt := "A square") (unit := "0.5mm")
 Illuminate.Diagram.rect 20 20 (fill := Illuminate.Color.white)
 ```
 
-```diagram (unit := "0.5mm")
+```diagram (alt := "The word hi") (unit := "0.5mm")
 Illuminate.Diagram.text "hi" {}
 ```
 :::

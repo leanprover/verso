@@ -59,6 +59,8 @@ structure DiagramConfig where
   inline : Bool
   /-- The length of one diagram unit, as a term of type {name}`Length`. -/
   unit : Option (ArgParse.WithSyntax Term)
+  /-- A description of the diagram for readers who can't see it, which is required. -/
+  alt : Option String
 
 open Verso.Stem.LengthSyntax in
 /--
@@ -89,13 +91,30 @@ meta def DiagramConfig.parse : ArgParse DocElabM DiagramConfig :=
     <*> .named' `texWidth true
     <*> .flag `inline false
     <*> .named `unit (.withSyntax namedOrStringLength) true
+    <*> .named `alt .string true
 
 meta instance : FromArgs DiagramConfig DocElabM := ⟨DiagramConfig.parse⟩
 
+/-- A rendered diagram, as it's saved in its block. -/
+structure DiagramData where
+  /-- The diagram as SVG. -/
+  svg : String
+  /-- The width in HTML, as a CSS length. -/
+  cssWidth : String
+  /-- The width in TeX, as a TeX length. -/
+  texWidth : String
+  /-- Whether the diagram is part of a larger layout, which leaves out standalone framing. -/
+  inline : Bool
+  /-- The diagram's inherent width, which replaces both of the other widths. -/
+  width : Option Length
+  /-- A description of the diagram for readers who can't see it. -/
+  alt : String
+deriving ToJson, FromJson
+
 block_extension Block.diagram
     (svg : String) (cssWidth : String) (texWidth : String) (inline : Bool)
-    (width : Option Length := none) where
-  data := Json.arr #[.str svg, .str cssWidth, .str texWidth, .bool inline, Lean.toJson width]
+    (width : Option Length) (alt : String) where
+  data := Lean.toJson { svg, cssWidth, texWidth, inline, width, alt : DiagramData }
   extraCss := [
     r#"
 .diagram svg text[font-family="text"] {
@@ -110,33 +129,31 @@ block_extension Block.diagram
   toHtml :=
     open Verso.Output.Html in
     some <| fun _ _ _ data _ => do
-      let .arr #[.str svgStr, .str css, .str _tex, .bool isInline, width] := data
-        | reportError "Expected five-element JSON for diagram" *> pure .empty
-      let css := match Lean.fromJson? (α := Option Length) width with
-        | .ok (some w) => w.toCss
-        | _ => css
+      let .ok (d : DiagramData) := Lean.fromJson? data
+        | reportError "Expected a diagram's JSON" *> pure .empty
+      let css := d.width.map (·.toCss) |>.getD d.cssWidth
       let style :=
         ";".intercalate <|
           s!"width: {css}" ::
-          (if isInline then ["display: inline-block"] else [])
+          (if d.inline then ["display: inline-block"] else [])
+      -- The text is the accessible name of the whole diagram, and its SVG is hidden from
+      -- assistive technology.
       pure html%{
-        <div class="diagram" style={style}>
-          {Html.raw svgStr}
+        <div class="diagram" style={style} role="img" aria-label={d.alt}>
+          {Html.raw d.svg}
         </div>
       }
   usePackages := ["\\usepackage{svg}"]
   toTeX :=
     some <| fun _ _ _ data _ => do
-      let .arr #[.str svgStr, .str _css, .str tex, .bool isInline, width] := data
-        | reportError "Expected five-element JSON for diagram" *> pure .empty
-      let tex := match Lean.fromJson? (α := Option Length) width with
-        | .ok (some w) => w.toTeX
-        | _ => tex
+      let .ok (d : DiagramData) := Lean.fromJson? data
+        | reportError "Expected a diagram's JSON" *> pure .empty
+      let tex := d.width.map (·.toTeX) |>.getD d.texWidth
       let filename ← modifyGet fun s =>
-        let fn := extraFileName s.extraFiles s!"diagram-{svgStr.hash}" "svg" svgStr
-        (fn, { s with extraFiles := s.extraFiles.insert fn svgStr })
+        let fn := extraFileName s.extraFiles s!"diagram-{d.svg.hash}" "svg" d.svg
+        (fn, { s with extraFiles := s.extraFiles.insert fn d.svg })
 
-      if isInline then
+      if d.inline then
         pure (.raw s!"\\includesvg[width={tex}]\{{filename}}")
       else
         pure (.raw s!"\\begin\{center}\\includesvg[width={tex}]\{{filename}}\\end\{center}\n")
@@ -152,13 +169,15 @@ the output. HTML output inlines the SVG; LaTeX output writes the SVG next to `ma
 includes it via `\includesvg{...}`.
 
 ````
-```diagram (cssWidth := "20em") (texWidth := "20em")
+```diagram (alt := "A rectangle") (cssWidth := "20em") (texWidth := "20em")
 Illuminate.Diagram.rect 30 20
 ```
 ````
 
 The available arguments are:
 
+* `alt := "<text>"` — a description of the diagram for readers who can't see it, which is
+  required. In HTML, it's the diagram's accessible name.
 * `cssWidth := "<length>"` — a CSS length used in HTML output.
 * `cssScale := <number>` — instead of `cssWidth`, a scale factor multiplied by the diagram's
   natural viewBox width and emitted as an `em` value. Useful for keeping line widths
@@ -177,6 +196,9 @@ those, the document compiles to HTML but the PDF build will fail when it reaches
 @[code_block]
 meta def diagram : CodeBlockExpanderOf DiagramConfig
   | cfg, str => do
+    let some alt := cfg.alt
+      | throwError "Diagrams need an `alt` argument that describes them for readers who can't see \
+          them, such as `(alt := \"A circle and a rectangle\")`"
     let (svg, diagramWidth) ←
       elabAndStoreDiagram str
         (scope := fun act => runWithOpenDecls <| runWithVariables fun _ => act)
@@ -197,5 +219,5 @@ meta def diagram : CodeBlockExpanderOf DiagramConfig
         `(some (($(quote units) : Rat) * ($(unit.val) : Length)))
     ``(Verso.Doc.Block.other
         (Block.diagram $(quote svg) $(quote cssWidth)
-        $(quote <| cfg.texWidth.getD "\\textwidth") $(quote cfg.inline) $width)
+        $(quote <| cfg.texWidth.getD "\\textwidth") $(quote cfg.inline) $width $(quote alt))
         #[Verso.Doc.Block.code $(quote str.getVersoCodeBlock)])

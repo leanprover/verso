@@ -380,7 +380,7 @@ The Society's two towers, drawn to one scale.
 Nordre Fyrtoft.
 :::
 
-```diagram (unit := "1.2mm")
+```diagram (alt := "The taller lighthouse, Nordre Fyrtoft") (unit := "1.2mm")
 lighthouse 20
 ```
 ::::
@@ -390,7 +390,7 @@ lighthouse 20
 Søndre Fyrtoft.
 :::
 
-```diagram (unit := "1.2mm")
+```diagram (alt := "The shorter lighthouse, Søndre Fyrtoft") (unit := "1.2mm")
 lighthouse 12
 ```
 ::::
