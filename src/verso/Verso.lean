@@ -37,6 +37,7 @@ public import Verso.Output.Html.CssVars
 public import Verso.Output.Html.ElasticLunr
 public import Verso.Output.Html.Hoist
 public import Verso.Output.Html.KaTeX
+public import Verso.Output.Html.MathJax
 public import Verso.Output.Html.Namespace
 public import Verso.Output.Html.Nesting
 public import Verso.Output.Html.Page

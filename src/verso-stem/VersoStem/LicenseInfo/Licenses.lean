@@ -158,3 +158,18 @@ thereof, including modifications:
  * Notice of any changes or modifications, through a copyright statement on the new code or document such as "This software or document includes material copied from or derived from "Editable Combobox With Both List and Inline Autocomplete Example" at https://www.w3.org/WAI/ARIA/apg/patterns/combobox/examples/combobox-autocomplete-both/. Copyright © 2024 World Wide Web Consortium. https://www.w3.org/copyright/software-license-2023/"
 
 "#
+
+public def MathJax : LicenseInfo where
+  identifier := "Apache-2.0 AND OFL-1.1 AND LPPL-1.3c"
+  dependency := "MathJax"
+  howUsed := "MathJax is used to render mathematical notation, in the STIX Two Math, New Computer \
+    Modern Math or TeX Gyre Schola Math font."
+  link := "https://www.mathjax.org/"
+  text := #[
+    { header? := some "MathJax: Apache License 2.0",
+      text := include_str "../../../../vendored-js/mathjax/mathjax/LICENSE" },
+    { header? := some "STIX Two Math: SIL Open Font License 1.1",
+      text := include_str "../../../../vendored-js/mathjax/licenses/STIX-OFL.txt" },
+    { header? := some "New Computer Modern Math and TeX Gyre Schola Math: GUST Font License",
+      text := include_str "../../../../vendored-js/mathjax/licenses/GUST-FONT-LICENSE.txt" }
+  ]

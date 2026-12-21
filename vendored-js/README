@@ -10,4 +10,6 @@ popper.js - https://popper.js.org/docs/v2/ (MIT)
 
 KaTeX - https://github.com/KaTeX/KaTeX (MIT)
 
+MathJax - https://www.mathjax.org/ (Apache-2.0), with fonts under the SIL Open Font License and the GUST Font License; see mathjax/VENDORED.md
+
 axe-core - https://github.com/dequelabs/axe-core (MPL-2.0, test suite only)
