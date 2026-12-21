@@ -128,12 +128,15 @@ public def permalinkCss : String := r#"
 }
 "#
 
-/-- Renders the section number of the current part, followed by a non-breaking space. -/
+/--
+Renders the section number of the current part, followed by a non-breaking space, in a
+{lit}`span` with the class {lit}`section-number`.
+-/
 public def sectionHtml (ctxt : TraverseContext) : Html :=
   match sectionString ctxt with
   | none => .empty
    -- Non-breaking space because section numbers shouldn't end up on a line alone
-  | some s => .text (s ++ " ")
+  | some s => .element "span" #[("class", "section-number")] (.text (s ++ " "))
 
 /-- A section heading: its level, the value of its {lit}`id` attribute, and its contents. -/
 public structure Heading where
@@ -144,10 +147,19 @@ public structure Heading where
   /-- The heading contents, including any section number and permalink widget. -/
   content : Html
 
-/-- Renders the heading element, with its {lit}`id` attribute when it has one. -/
+/--
+Renders the heading element, with its {lit}`id` attribute when it has one.
+
+Levels beyond six, which have no HTML element, are a {lit}`div` with {lit}`role="heading"` and an
+{lit}`aria-level` attribute.
+-/
 public def Heading.toHtml (heading : Heading) : Html :=
   let attrs := heading.htmlId.map (fun id => #[("id", id.toString)]) |>.getD #[]
-  .element s!"h{heading.level}" attrs heading.content
+  if heading.level ≤ 6 then
+    .element s!"h{heading.level}" attrs heading.content
+  else
+    .element "div" (attrs ++ #[("role", "heading"), ("aria-level", toString heading.level)])
+      heading.content
 
 /--
 Constructs a section heading with its registered {lit}`id` attribute, section number, and
