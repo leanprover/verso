@@ -447,6 +447,23 @@ meta partial def handleSyms (_params : DocumentSymbolParams) (prev : RequestTask
             syms := mergeInto sym syms
       pure syms
 
+open Lean Server in
+/--
+The innermost node of the embedded Lean syntax at `pos` whose kind is a declaration for which `f`
+returns a value, together with that value.
+-/
+meta def embeddedSyntaxAt (snap : Snapshots.Snapshot) (pos : String.Pos.Raw)
+    (f : Name → RequestM (Option α)) : RequestM (Option (Syntax × α)) := do
+  let env := snap.cmdState.env
+  for stx in EmbeddedLeanSyntax.collected env do
+    unless stx.getRange?.any (·.contains pos) do continue
+    let some stack := stx.findStack? (·.getRange?.any (·.contains pos)) | continue
+    for (s, _) in stack do
+      if let .node _ kind _ := s then
+        if env.contains kind then
+          if let some x ← f kind then return some (s, x)
+  return none
+
 open Lean Server Lsp RequestM in
 meta def handleDef (params : TextDocumentPositionParams) (prev : RequestTask (Array LeanLocationLink)) : RequestM (RequestTask (Array LeanLocationLink)) := do
   let doc ← readDoc
@@ -675,32 +692,35 @@ where
           | [] => break
       pure regions
 
+open Lean Lsp in
+/--
+The hover whose range is innermost, with earlier hovers winning ties. A hover without a range is
+outermost.
+-/
+meta def innermost (hovers : List Hover) : Option Hover :=
+  hovers.foldl (init := none) fun
+    | none, h => some h
+    | some best, h =>
+      match best.range?, h.range? with
+      | none, some _ => some h
+      | some outer, some inner => if rangeContains outer inner then some h else some best
+      | _, _ => some best
+
 open Lean Server Lsp RequestM in
 meta def handleHover (params : HoverParams) (prev : RequestTask (Option Hover)) : RequestM (RequestTask (Option Hover)) := do
   let doc ← readDoc
   let text := doc.meta.text
   let pos := text.lspPosToUtf8Pos params.position
   bindWaitFindSnap doc (·.endPos + ' ' >= pos) (notFoundX := pure prev) fun snap => do
-    withFallbackAs (·.isSome) prev <| do
-      let nodes := customInfoAt CustomHover snap pos |>.toList
-      match nodes with
-      | [] => pure none
-      | h :: hs =>
-        let mut best := h
-        for node@(stx, _) in hs do
-          if contains text best.fst stx then
-            best := node
-        pure <| some {
-          contents := {kind := .markdown, value := best.snd.markedString},
-          range? := best.fst.lspRange text
-        }
-  where
-    contains (text : FileMap) (stx1 stx2 : Syntax) : Bool :=
-      match stx1.lspRange text, stx2.lspRange text with
-      | none, none => false
-      | none, some _ => true
-      | some _, none => false
-      | some r1, some r2 => rangeContains r1 r2
+    let hover (stx : Syntax) (value : String) : Hover :=
+      { contents := { kind := .markdown, value }, range? := stx.lspRange text }
+    let custom := customInfoAt CustomHover snap pos |>.toList.map fun (stx, h) => hover stx h.markedString
+    let syntaxDoc ← embeddedSyntaxAt snap pos fun kind => findDocString? snap.cmdState.env kind
+    let syntaxDoc := (syntaxDoc.map fun (stx, doc) => hover stx doc).toList
+    RequestM.bindTaskCheap prev fun lean =>
+      let lean := match lean with | .ok (some h) => [h] | _ => []
+      -- Custom hovers win ties with Lean's hover, which wins ties with syntax docstrings.
+      pure <| .pure <| innermost (custom ++ lean ++ syntaxDoc)
 
 open Lean Server FileWorker in
 /--
