@@ -133,6 +133,12 @@ where
       reportError s!"The article has more than one edition named {list}. Give each edition its own \
         name, because the name selects the edition and is the name of its output directory."
       return
+    let flagged := all.filter (·.properties.flag `anonymous)
+    unless flagged.isEmpty do
+      for edition in flagged do
+        reportError s!"The edition `{edition.name}` sets the flag `anonymous` in its properties. \
+          Set the edition's `anonymous` field instead, as in `.html (anonymous := true)`."
+      return
     for name in cfg.editions do
       unless all.any (·.name == name) do
         reportError s!"The article has no edition named `{name}`."

@@ -65,8 +65,8 @@ appendix := true
 :::::::
 
 /--
-Traverses an article with the driver's traversal and shows the number of each section in each
-edition's view.
+Traverses an article with the driver's traversal and shows the number of each section for each
+edition.
 -/
 def numbers (doc : Part Article) : IO Unit := do
   let logger : Logger IO := { log _ _ _ := pure (), errors := pure #[], warnings := pure #[] }
@@ -103,7 +103,7 @@ print:
 /-- An HTML edition that leaves out identifying content. -/
 def anonymousWeb : Edition :=
   { name := "anonymous-web", label := "Anonymous web", template := ``sectionsOnly,
-    properties := Properties.ofList [(`format, "HTML")] |>.setBool `anonymous }
+    anonymous := true, properties := .ofList [(`format, "HTML")] }
 
 #docs (Article) twoWebs "Two Webs" :=
 :::::::

@@ -85,14 +85,17 @@ def Template.latexArticle : Template where
     let fonts ← fontSetup options.engine options.fonts (document "").asString
     writeTeX outDir options.engine (document fonts.preamble) tex.extraFiles fonts.files tex.images
 
-/-- An edition that uses the standard LaTeX article class. -/
+/--
+An edition that uses the standard LaTeX article class.
+-/
 def Edition.latexArticle
     (name := "article") (label := "LaTeX article") (options : LaTeXArticleOptions := {})
-    (captionPlacements : List (Name × CaptionPlacement) := [])
+    (captionPlacements : List (Name × CaptionPlacement) := []) (anonymous : Bool := false)
     : Edition where
   name
   label
   template := ``Template.latexArticle
+  anonymous
   properties := .ofList [(`format, "TeX")]
   options := toJson options
   captionPlacements := captionPlacementsOfList captionPlacements

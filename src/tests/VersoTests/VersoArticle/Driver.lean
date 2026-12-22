@@ -175,6 +175,27 @@ exit code: 1
 #eval show IO Unit from do
   build duplicated.toPart []
 
+#docs (Article) flaggedAnonymous "Flagged Anonymous" :=
+:::::::
+%%%
+editions := [{ first with properties := first.properties.setBool `anonymous }]
+%%%
+
+Text.
+:::::::
+
+/-
+Anonymity is the edition's field, so setting it as a property is an error, and nothing is built.
+-/
+/--
+info: The edition `first` sets the flag `anonymous` in its properties. Set the edition's `anonymous` field instead, as in `.html (anonymous := true)`.
+An error was encountered!
+exit code: 1
+-/
+#test_msgs in
+#eval show IO Unit from do
+  build flaggedAnonymous.toPart []
+
 open Verso.Genre.Article in
 /-- An author whose affiliation has no country. -/
 def countryless : Author where
@@ -227,7 +248,7 @@ An abstract that isn't at the start of the article's text is reported at its dir
 editions are built anyway.
 -/
 /--
-info: src/tests/VersoTests/VersoArticle/Driver.lean:218:0-220:3: An article's abstract must be at the start of its text, before any other text or sections.
+info: src/tests/VersoTests/VersoArticle/Driver.lean:239:0-241:3: An article's abstract must be at the start of its text, before any other text or sections.
 Built the edition `tex`: .lake/test-output/article-driver/tex/main.tex
 An error was encountered!
 exit code: 1

@@ -11,7 +11,7 @@ open Verso Doc Genre Stem
 
 namespace Verso.Tests.VersoArticle.FrontMatter
 
-/-! Tests for the front matter of HTML editions. -/
+/-! Tests for the front matter of editions. -/
 
 open Article
 
@@ -50,22 +50,30 @@ info: <p class="authors"><span class="author"><button type="button" class="autho
 
 /-- An HTML edition that leaves out identifying content. -/
 def anonymous : Edition :=
-  { Edition.html (name := "anonymous") (options := { baseUrl := some "https://example.org/paper" }) with
-    properties := Properties.ofList [(`format, "HTML")] |>.setBool `anonymous }
+  .html (name := "anonymous") (options := { baseUrl := some "https://example.org/paper" })
+    (anonymous := true)
+
+/-- Anonymous editions of each TeX template. -/
+def anonymousTeX : List Edition := [
+  .latexArticle (name := "article") (anonymous := true),
+  .amsart (name := "amsart") (anonymous := true),
+  .lncs (name := "lncs") (anonymous := true),
+  .acmart (name := "acm") (options := .submission)
+]
 
 #docs (Article) paper "Paper" :=
 :::::::
 %%%
 authors := [ada, grace]
 venue := some "Proceedings of the Workshop"
-editions := [anonymous]
+editions := anonymous :: anonymousTeX
 %%%
 
 The paper's text.
 :::::::
 
 /--
-An anonymous edition shows a line in place of the authors, and nothing in its page identifies them.
+An anonymous edition shows a line in place of the authors, and nothing in its output identifies them.
 -/
 @[test]
 def anonymousLeavesOutAuthors : Test := IO.FS.withTempDir fun dir => do
@@ -78,3 +86,8 @@ def anonymousLeavesOutAuthors : Test := IO.FS.withTempDir fun dir => do
   for s in ["Ada Example", "Grace Example", "ada@example.org", "0000-0002-1825-0097",
       "Example University", "Lighthouse Keepers", "id=\"authors\""] do
     assertTrue (!page.contains s) s!"the page contains “{s}”"
+  for edition in anonymousTeX do
+    let tex ← IO.FS.readFile (dir / edition.name / "main.tex")
+    for s in ["Ada Example", "Grace Example", "ada@example.org", "0000-0002-1825-0097",
+        "Example University", "Lighthouse Keepers"] do
+      assertTrue (!tex.contains s) s!"the {edition.name} edition contains “{s}”"

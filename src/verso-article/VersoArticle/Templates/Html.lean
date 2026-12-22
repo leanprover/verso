@@ -136,8 +136,8 @@ def renderArticleHtml (doc : Part Article) (state : TraverseState) (options : Ht
     pure (title, markImageParagraphs (body ++ sections) ++ authorsSection, toc)
   let ((title, body, toc), hovers) ← (act.run {}).run {}
   let authors :=
-    if anonymous then anonymousAuthorsHtml
-    else if md.authors.isEmpty then .empty
+    if md.authors.isEmpty then .empty
+    else if anonymous then anonymousAuthorsHtml
     else authorsHtml dataDir md.authors
   let frontMatter := authors ++ publicationLineHtml md
   let abstractText := abstract.map blockText
@@ -292,14 +292,17 @@ def Template.html : Template where
     IO.FS.writeFile index ("<!DOCTYPE html>\n" ++ page.render)
     return index
 
-/-- The HTML edition, which every article has unless it lists its editions. -/
+/--
+The HTML edition, which every article has unless it lists its editions.
+-/
 def Edition.html
     (name := "html") (label := "HTML version") (options : HtmlOptions := {})
-    (captionPlacements : List (Name × CaptionPlacement) := [])
+    (captionPlacements : List (Name × CaptionPlacement) := []) (anonymous : Bool := false)
     : Edition where
   name
   label
   template := ``Template.html
+  anonymous
   properties := .ofList [(`format, "HTML")]
   options := toJson options
   captionPlacements := captionPlacementsOfList captionPlacements

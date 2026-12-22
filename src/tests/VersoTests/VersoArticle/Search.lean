@@ -19,7 +19,7 @@ open Article
 /-- An HTML edition that leaves out identifying content. -/
 def anonymous : Edition :=
   { Edition.html (name := "anonymous") with
-    properties := Properties.ofList [(`format, "HTML")] |>.setBool `anonymous }
+    anonymous := true, properties := .ofList [(`format, "HTML")] }
 
 #docs (Article) paper "Paper" :=
 :::::::
