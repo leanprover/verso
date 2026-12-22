@@ -64,6 +64,9 @@ colors.
     --verso-tooltip-border-color: light-dark(#8a857d, #6b665e);
     --verso-tooltip-separator-color: var(--verso--article-rule-color);
 
+    --verso-details-underline-color: var(--verso--article-muted-color);
+    --verso-details-underline-highlight-color: var(--verso-text-color);
+
     --verso-code-hover-bg-color: light-dark(#ebe7e0, #34302b);
     --verso-code-info-hover-bg-color: light-dark(#bcd0ff, #2c4486);
     --verso-code-warning-hover-bg-color: light-dark(#ffd580, #5e4a14);
@@ -735,13 +738,6 @@ main .author-name {
     border: none;
     padding: 0;
     cursor: pointer;
-    text-decoration: underline dotted color-mix(in srgb, currentColor 40%, transparent);
-    text-underline-offset: 0.2em;
-}
-
-main .author-name:hover,
-main .author-name:focus-visible {
-    text-decoration-color: currentColor;
 }
 
 main .affiliation-markers {
