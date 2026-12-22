@@ -15,7 +15,7 @@ release_note
   version := ⟨4, 38, 0⟩
   breaking := false
   tag := "output-clashes"
-  prs := []
+  prs := [1217]
 
 #doc (Manual) "Clashing Output Files Are Reported" =>
 
