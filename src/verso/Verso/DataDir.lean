@@ -36,12 +36,20 @@ public def dataDir : IO System.FilePath := do
     "directory in Verso's Lean library directory. Lake copies the files there when it builds Verso."
 
 /--
-Copies the subdirectory {name}`name` from Verso's data files to {name}`dest`, with all of its contents.
+Finds the subdirectory {name}`name` of Verso's data files. It is an error if the subdirectory
+doesn't exist.
 -/
-public def copyDataDir (name : System.FilePath) (dest : System.FilePath) : IO Unit := do
+public def dataSubdir (name : System.FilePath) : IO System.FilePath := do
   let src := (← dataDir) / name
   unless ← src.isDir do
     throw <| IO.userError s!"Verso's data files don't include `{name}`, which should be in `{src}`."
+  return src
+
+/--
+Copies the subdirectory {name}`name` from Verso's data files to {name}`dest`, with all of its contents.
+-/
+public def copyDataDir (name : System.FilePath) (dest : System.FilePath) : IO Unit := do
+  let src ← dataSubdir name
   for file in ← src.walkDir do
     unless ← file.isDir do
       let out := dest / System.mkFilePath (file.components.drop src.components.length)

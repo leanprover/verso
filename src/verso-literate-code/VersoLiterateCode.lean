@@ -1059,7 +1059,7 @@ def emitIndex (traverseContext : Context) (traverseState : State) (dir : Dir) (o
         v.getD {} |>.insert ref content
 
     -- Content-hashed bucket filenames to allow long cache times on HTTP servers. See the matching
-    -- comment in `VersoManual.emitSearchIndex` for the detailed rationale.
+    -- comment in `Verso.Stem.searchIndexFiles` for the detailed rationale.
     -- `window.searchIndexVersion` is emitted below for the loader.
     let indexData := index.toJson.compress
     let version := hashHex (hash indexData)

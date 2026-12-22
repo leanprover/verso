@@ -9,7 +9,6 @@ public import Verso.Doc
 public import VersoSearch
 public import VersoSearch.DomainSearch
 public import VersoStem.Sections
-import Verso.FS
 public import Verso.Output.Html.ElasticLunr
 
 set_option doc.verso true
@@ -17,22 +16,21 @@ set_option doc.verso true
 open Std (HashMap)
 open Lean (Json)
 open Verso.Doc
-open Verso.FS
 open Verso.Search
 open Verso (MonadBuildLog reportError)
 
 namespace Verso.Stem
 
 /--
-Writes the full-text search index for a document to a directory.
+Returns the files of the full-text search index for a document, with their names.
 
-The index is split into buckets that the search box loads as needed. The directory also receives
-the search library that reads the index.
+The index is split into buckets that the search box loads as needed. The files also include the
+search library that reads the index.
 -/
-public def emitSearchIndex [Monad m] [MonadLiftT IO m] [MonadBuildLog m]
+public def searchIndexFiles [Monad m] [MonadBuildLog m]
     {g : Genre} [IsStemPartMetadata g.PartMetadata] [TraversePart g]
-    (dir : System.FilePath) (state : TraverseState) (ctx : g.TraverseContext) (doc : Part g)
-    (hctx : g.TraverseContext = TraverseContext := by rfl) : m Unit := do
+    (state : TraverseState) (ctx : g.TraverseContext) (doc : Part g)
+    (hctx : g.TraverseContext = TraverseContext := by rfl) : m (Array (String × String)) := do
   let stemContext : IndexM g TraverseContext := hctx ▸ IndexM.traverseContext
   have : Indexable g := {
     partHeader p := do
@@ -58,7 +56,7 @@ public def emitSearchIndex [Monad m] [MonadLiftT IO m] [MonadBuildLog m]
   }
 
   match mkIndexAndDocs doc ctx with
-  | .error e => reportError e; return ()
+  | .error e => reportError e; return #[]
   | .ok (index, indexDocs) =>
     -- `context` (the breadcrumb text) is no longer an indexed field — it's
     -- display-only and its boost was 0.1, so indexing it nearly duplicated
@@ -83,10 +81,11 @@ public def emitSearchIndex [Monad m] [MonadLiftT IO m] [MonadBuildLog m]
     let indexData := index.toJson.compress
     let version := hashHex (hash indexData)
 
+    let mut files := #[]
     for (bucket, docs) in docBuckets do
       let docJson := bucketDocsToJson docs contextMap
-      IO.FS.writeFile (dir / s!"searchIndex_{bucket}.{version}.js")
-        s!"window.docContents[{bucket}].resolve({docJson.compress});"
+      files := files.push (s!"searchIndex_{bucket}.{version}.js",
+        s!"window.docContents[{bucket}].resolve({docJson.compress});")
 
     -- Per-doc priority map, emitted alongside the elasticlunr index inside the eagerly-loaded
     -- searchIndex.js. Kept separate from the lazily-fetched per-bucket content so full-text
@@ -99,9 +98,8 @@ public def emitSearchIndex [Monad m] [MonadLiftT IO m] [MonadBuildLog m]
     let indexJs := indexJs ++ "window.searchIndex = elasticlunr ? __versoSearchIndex : null;\n"
     let indexJs := indexJs ++ "window.docPriorities = " ++ priorityJson.compress ++ ";\n"
     let indexJs := indexJs ++ "window.searchIndexVersion = " ++ toString (Json.str version) ++ ";\n"
-    IO.FS.writeFile (dir / "searchIndex.js") indexJs
-
-    IO.FS.writeFile (dir / "elasticlunr.min.js") Verso.Output.Html.elasticlunr.js
+    return files.push ("searchIndex.js", indexJs)
+      |>.push ("elasticlunr.min.js", Verso.Output.Html.elasticlunr.js)
 
 where
   -- Not using a proper hash because this needs to be implemented identically in JS
@@ -113,24 +111,20 @@ where
       n := n + 1
     return hash
 
-
 /--
-Writes the search box's scripts and stylesheets to a directory.
+Returns the search box's scripts and stylesheets, with their names.
 
 The files include the search domains' configuration and {lit}`search-config.js`, which every page
 loads. The optional {name}`searchPagePath` is the path of the full-page search results, relative
 to the site root. When it is given, pressing Enter in the search box opens that page.
 -/
-public def emitSearchBox
-    (dir : System.FilePath) (domains : DomainMappers)
-    (priorities : SearchPriorities := {})
-    (searchPagePath : Option String := none) : IO Unit := do
-  ensureDir dir
-  for (file, contents) in searchBoxCode do
-    IO.FS.writeBinFile (dir / file) contents
-  IO.FS.writeFile (dir / "domain-mappers.js") ((domains.toJs priorities).pretty (width := 70))
-  IO.FS.writeFile (dir / "domain-display.css") domains.quickJumpCss
+public def searchBoxFiles (domains : DomainMappers) (priorities : SearchPriorities := {})
+    (searchPagePath : Option String := none) : Array (String × (String ⊕ ByteArray)) :=
   let configJs := match searchPagePath with
     | some path => s!"window.searchPagePath = {toString (Json.str path)};\n"
     | none => ""
-  IO.FS.writeFile (dir / "search-config.js") configJs
+  searchBoxCode.map (fun (file, contents) => (file, .inr contents)) ++ #[
+    ("domain-mappers.js", .inl ((domains.toJs priorities).pretty (width := 70))),
+    ("domain-display.css", .inl domains.quickJumpCss),
+    ("search-config.js", .inl configJs)
+  ]

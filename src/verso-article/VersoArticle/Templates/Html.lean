@@ -12,6 +12,8 @@ import VersoArticle.Abstract
 import VersoArticle.Templates.WebFonts
 import Verso.Output.Html.Page
 import VersoStem.Search
+import Verso.FilePlan
+import Verso.DataDir
 import VersoSearch.DomainSearch
 import MultiVerso
 
@@ -26,6 +28,8 @@ open Verso.Stem
 open Verso.Output Html
 open Lean (Html)
 open Lean (Name ToJson FromJson toJson fromJson?)
+open Verso.FS (FilePlan)
+open Verso (dataSubdir)
 
 /-- The stylesheet for the page layout of HTML editions. -/
 def articleCss : String := include_str "../../../../static-web/article/article.css"
@@ -270,26 +274,46 @@ def Template.html : Template where
     let page ← match finalizePage none page with
       | .ok page => pure page
       | .error e => throw <| .userError e
-    let data := outDir / dataDir
-    IO.FS.createDirAll (data / "fonts")
-    IO.FS.writeFile (data / "verso-vars.css") «verso-vars.css»
+    let builtIn := "Verso's built-in files"
+    let data : System.FilePath := dataDir
     let fontFaces := String.join (WebFont.all.toList.map (·.fontFaces "fonts"))
-    IO.FS.writeFile (data / "article.css") (fontFaces ++ "\n" ++ permalinkCss ++ "\n" ++ articleCss)
+    let mut site : FilePlan BuildM := {}
+    site := site
+      |>.add (data / "verso-vars.css") builtIn (.text «verso-vars.css»)
+      |>.add (data / "article.css") builtIn
+        (.text (fontFaces ++ "\n" ++ permalinkCss ++ "\n" ++ articleCss))
+      |>.add (data / "toc.js") builtIn (.text tocJs)
+      |>.add (data / "theme.js") builtIn (.text themeJs)
+      |>.add (data / "code-scroll.js") builtIn (.text codeScrollJs)
+      |>.add (data / "orcid-id.svg") builtIn (.text orcidIdSvg)
     for font in WebFont.all do
-      font.write (data / "fonts")
-    state.writeFiles data
-    copyImageFiles state outDir
-    state.features.emitFiles state.math data
-    IO.FS.writeFile (data / "toc.js") tocJs
-    IO.FS.writeFile (data / "theme.js") themeJs
-    IO.FS.writeFile (data / "code-scroll.js") codeScrollJs
-    IO.FS.writeFile (data / "orcid-id.svg") orcidIdSvg
-    IO.FS.writeFile (outDir / "-verso-docs.json") (toString article.hovers.dedup.docJson)
-    IO.FS.writeFile (outDir / "xref.json") (Multi.xrefJson state.domains state.externalTags).compress
-    emitSearchBox (outDir / "-verso-search") state.quickJump
-    emitSearchIndex (outDir / "-verso-search") state ({} : TraverseContext) doc
+      site ← site.addCopies (data / "fonts" / font.directory) s!"the font `{font.directory}`"
+        (← (dataSubdir ("fonts" / font.directory) : IO _))
+    for (name, contents) in state.toHtmlAssets.files do
+      site := site.add (data / name) s!"the asset `{name}`"
+        (contents.elim .text .bytes)
+    for feature in state.features do
+      if let some name := feature.dataDirName? state.math then
+        site ← site.addCopies (data / name) s!"Verso's `{name}` files"
+          (← (dataSubdir name : IO _))
+    for (path, name) in state.imageFiles do
+      site := site.add ("images" / name) s!"the image `{path}`" (.copy path)
+    site := site
+      |>.add "-verso-docs.json" "the hover data" (.text (toString article.hovers.dedup.docJson))
+      |>.add "xref.json" "the cross-reference data"
+        (.text (Multi.xrefJson state.domains state.externalTags).compress)
+    for (name, contents) in searchBoxFiles state.quickJump do
+      site := site.add ("-verso-search" / name) "the search box" (contents.elim .text .bytes)
+    for (name, contents) in ← searchIndexFiles state ({} : TraverseContext) doc do
+      site := site.add ("-verso-search" / name) "the search index" (.text contents)
+    site := site.add "index.html" "the article's page" (.text ("<!DOCTYPE html>\n" ++ page.render))
+    let clashes := state.toHtmlAssets.conflicts ++ site.clashes
+    unless clashes.isEmpty do
+      for message in clashes do
+        reportError message
+      throw <| .userError s!"The output of `{edition.name}` has clashing files"
+    site.write outDir
     let index := outDir / "index.html"
-    IO.FS.writeFile index ("<!DOCTYPE html>\n" ++ page.render)
     return index
 
 /--

@@ -12,7 +12,7 @@ public section
 
 namespace Verso.Genre.Manual
 
-export Stem (BlockContext Contents Domains emitSearchBox emitSearchIndex externalTag freshId freshTag Heading
+export Stem (BlockContext Contents Domains externalTag freshId freshTag Heading
   Numbering PartHeader partHeading permalink providedTag sectionDomainMapper sectionHtml Tag tagPart TraverseContext
   TraverseState)
 
