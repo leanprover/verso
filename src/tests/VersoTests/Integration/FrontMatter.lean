@@ -41,6 +41,15 @@ tag := "ch1"
 This is the first numbered chapter.
 It should appear after `\mainmatter`.
 
+# Interlude
+%%%
+tag := "interlude"
+number := false
+%%%
+
+This is an unnumbered chapter between numbered ones.
+It should appear in the main matter without a number.
+
 # Chapter Two
 %%%
 tag := "ch2"
