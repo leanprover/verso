@@ -29,13 +29,13 @@ def assets : HtmlAssets :=
 /-- The conflict is reported, and the edition's directory isn't created. -/
 @[test]
 def conflictingAssetsAreNotWritten : Errata.Test := do
-  let state := (TraverseState.initialize {}).addExtensionResources assets [] []
   IO.FS.withTempDir fun dir => do
     let out := dir / "html"
     let logger ← Logger.new
-    try
-      discard <| (Template.html.build Edition.html plain.toPart state out).run
-        (extension_impls% (genre := Article)) |>.run logger
-    catch e => if (← logger.errors).isEmpty then throw e
+    let build : BuildM Unit := do
+      let (doc, state) ← traverse plain.toPart {}
+      discard <| Template.html.build Edition.html doc (state.addExtensionResources assets [] []) out
+    try (build.run (extension_impls% (genre := Article))).run logger
+    catch e : IO.Error => if (← logger.errors).isEmpty then throwThe IO.Error e
     assertBEq assets.conflicts ((← logger.errors).map (·.text))
     assertBEq false (← out.pathExists)
