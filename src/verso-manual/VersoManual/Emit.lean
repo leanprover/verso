@@ -489,7 +489,7 @@ def emitTocResizeJs (dir : System.FilePath) : IO Unit := do
   let plan : FilePlan IO := {}
   plan.add #["toc-resize.js"] "Verso's built-in files" (.text tocResize.js) |>.write dir
 
-/-- Returns the files of {lit}`-verso-search`, which are the search box and the search index. -/
+/-- Returns the files of {lit}`-verso-search`, namely the search box and the search index. -/
 def searchFiles [Monad m] [MonadBuildLog m]
     (config : RenderConfig) (state : TraverseState) (text : Part Manual) : m (FilePlan n) := do
   let mut plan : FilePlan n := {}
@@ -735,15 +735,6 @@ where
           definitionIds linkTargets {} false (depth - 1) dir (path.push nextFile) p
     else plan
   termination_by depth
-
-  @[deprecated emitHtmlMulti.partFiles +typeChanged (since := "2026-12-22")]
-  emitPart (bookTitle : Html) (authors : List String) (authorshipNote : Option String) (bookContents)
-      (opts ctxt state definitionIds linkTargets codeOptions)
-      (root : Bool) (depth : Nat) (dir : System.FilePath) (part : Part Manual) : StateT (State Html) (ReaderT AllRemotes (ReaderT ExtensionImpls (BuildLogT IO))) Unit := do
-    let thisFile := part.metadata.bind (·.file) |>.getD (part.titleString.sluggify.toString)
-    let pages := partFiles bookTitle authors authorshipNote bookContents opts ctxt state
-      definitionIds linkTargets codeOptions root depth dir #[] part
-    pages.write (if root then dir else dir.join thisFile)
 
 structure SavedState where
   text : Part Manual

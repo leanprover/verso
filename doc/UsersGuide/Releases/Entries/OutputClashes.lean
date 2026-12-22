@@ -19,7 +19,7 @@ release_note
 
 #doc (Manual) "Clashing Output Files Are Reported" =>
 
-* A manual's HTML output is checked before anything is written. Two files at the same path, a path that's both a file and a directory, a directory spelled two ways, or an empty path component is an error, and the message says what produced each file. Paths are compared ignoring the case of ASCII letters.
-* When there's a clash, nothing is written. A manual whose parts used to overwrite each other's pages, such as two parts with the same `file` or a part with the file name `find`, now fails to build.
-* `emitFindHtml`, `emitSearchResultsHtml`, `emitTocResizeJs` and `emitHtmlMulti.emitPart` are deprecated in favor of `addFindFiles`, `addSearchResultsPage`, `addSupportFiles` and `emitHtmlMulti.partFiles`.
-* Copied files are copied in chunks of 128 KiB.
+The manual genre no longer unconditionally emits files.
+Instead, it checks for multiple attempts to write the same file, failing if this is detected.
+This is done by creating a file tree object ahead of time.
+As a consequence, {name}`emitFindHtml`, {name}`emitSearchResultsHtml` and {name}`emitTocResizeJs` are deprecated in favor of {name}`addFindFiles`, {name}`addSearchResultsPage` and {name}`addSupportFiles`.
