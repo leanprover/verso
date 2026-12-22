@@ -63,16 +63,24 @@ def copy(page: Page, block: Locator, label: str = "Copy") -> tuple[str, str]:
     block.hover()
     button = block.get_by_role("button", name=label, exact=True)
     button.click()
-    page.wait_for_function("async () => (await navigator.clipboard.readText()) !== ''")
-    expect(button).to_contain_text("Copied")
-    return page.evaluate(
+    # The button can still show "Copied" from an earlier copy, so the clipboard's text is what
+    # shows that this copy has finished. The page polls for it, because `wait_for_function`
+    # doesn't await an async predicate.
+    contents = page.evaluate(
         """async () => {
+            const deadline = Date.now() + 5000;
+            while ((await navigator.clipboard.readText()) === '') {
+                if (Date.now() > deadline) throw new Error('Nothing was copied');
+                await new Promise((resolve) => setTimeout(resolve, 50));
+            }
             const [item] = await navigator.clipboard.read();
             const text = await (await item.getType('text/plain')).text();
             const html = await (await item.getType('text/html')).text();
             return [text, html];
         }"""
     )
+    expect(button).to_contain_text("Copied")
+    return contents
 
 
 GOALS = (

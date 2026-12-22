@@ -57,9 +57,11 @@ public def TraverseState.headAssets (state : TraverseState) (dataDir : String :=
     sortJs (state.extraJsFiles.toArray.map (false, ·.toStaticJsFile))
       |>.map fun (_, f) => (inData f.filename, f.defer)
   let featureJsFiles :=
-    state.features.toArray.flatMap fun f => f.jsFilePaths.map fun (name, defer) => (inData name, defer)
+    state.features.toArray.flatMap fun f =>
+      (f.jsFilePaths state.math).map fun (name, defer) => (inData name, defer)
   let stylesheets :=
-    (state.extraCssFiles.toArray.map (·.filename) ++ state.features.toArray.flatMap (·.cssFilePaths))
+    (state.extraCssFiles.toArray.map (·.filename) ++
+        state.features.toArray.flatMap (·.cssFilePaths state.math))
       |>.map inData
   { scripts := featureJsFiles ++ extraJsFiles, stylesheets,
     css := state.extraCss.toArray, js := state.extraJs.toArray }

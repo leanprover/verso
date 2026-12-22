@@ -173,7 +173,7 @@ window.onload = async () => {
             /* Verso generated the HTML from the Markdown at site build time. */
             const parsed = new DOMParser().parseFromString(data, "text/html");
             info.append(...parsed.body.childNodes);
-            if (typeof versoRenderMath === "function") versoRenderMath(info);
+            window.versoMath?.render(info);
         } else {
             info.textContent = `Failed to load doc ID: ${hoverId}`;
         }
@@ -223,6 +223,9 @@ window.onload = async () => {
         },
         onHidden(inst) {
             visibleTippies.delete(inst.reference);
+        },
+        onDestroy(inst) {
+            window.versoMath?.clear?.(inst.popper);
         },
         content(tgt) {
             const content = document.createElement("span");

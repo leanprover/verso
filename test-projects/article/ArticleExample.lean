@@ -78,7 +78,9 @@ infixl:65 " ⊕ₙ " => Nat.add
 /-- The predecessor, written as a superscript. -/
 postfix:max "⁻¹" => Nat.pred
 
-/-- The sublists of a list, which stand for the subsets of a finite set. -/
+/--
+The sublists of a list, which stand for the subsets of a finite set. A list of $n$ elements has $2^n$.
+-/
 def powerset {α : Type} : List α → List (List α)
   | [] => [[]]
   | x :: xs => let ps := powerset xs; ps ++ ps.map (x :: ·)

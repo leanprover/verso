@@ -262,7 +262,7 @@ def Template.html : Template where
     let options ← match fromJson? (α := HtmlOptions) edition.options with
       | .ok o => pure o
       | .error e => throw <| .userError s!"The HTML options of `{edition.name}` are invalid: {e}"
-    let state := state.addExtensionResources { features := .ofArray #[.MathJax] } [] []
+    let state := state.addExtensionResources { features := {.math}, mathRenderer := some .mathJax } [] []
     let article ← renderArticleHtml doc state options edition.anonymous
     let headMeta := headMetaHtml (doc.metadata.getD {}) doc.titleString article.abstractText
       edition.anonymous options.baseUrl
@@ -279,7 +279,7 @@ def Template.html : Template where
       font.write (data / "fonts")
     state.writeFiles data
     copyImageFiles state outDir
-    state.features.emitFiles data
+    state.features.emitFiles state.math data
     IO.FS.writeFile (data / "toc.js") tocJs
     IO.FS.writeFile (data / "theme.js") themeJs
     IO.FS.writeFile (data / "code-scroll.js") codeScrollJs
