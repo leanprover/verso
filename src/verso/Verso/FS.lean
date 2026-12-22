@@ -21,6 +21,21 @@ public def ensureDir (dir : System.FilePath) : IO Unit := do
   if !(← dir.isDir) then
     throw (↑ s!"Not a directory: {dir}")
 
+/-- The size in bytes of the chunks that files are copied in: 128 KiB. -/
+public def copyChunkSize : USize := 128 * 1024
+
+/--
+Copies the contents of the file {name}`src` to {name}`tgt`, which is created or replaced. The
+contents are copied in chunks of {name}`copyChunkSize` bytes.
+-/
+public def copyFileContents (src tgt : System.FilePath) : IO Unit :=
+  withFile src .read fun h =>
+    withFile tgt .write fun h' => do
+      let mut buf ← h.read copyChunkSize
+      while !buf.isEmpty do
+        h'.write buf
+        buf ← h.read copyChunkSize
+
 /--
 Recursively copies a directory of files from {name}`src` to {name}`tgt`. Any errors are reported via
 {name}`MonadBuildLog`, and paths that don't satisfy {name}`copyFile` are skipped.
@@ -37,9 +52,4 @@ public partial def copyRecursively
     for d in ← (src.readDir : IO _) do
       copyRecursively d.path (tgt / d.fileName) (copyFile := copyFile)
   else
-    withFile src .read fun h =>
-      withFile tgt .write fun h' => do
-        let mut buf ← h.read 1024
-        while !buf.isEmpty do
-          h'.write buf
-          buf ← h.read 1024
+    (copyFileContents src tgt : IO _)

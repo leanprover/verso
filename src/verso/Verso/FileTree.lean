@@ -167,7 +167,7 @@ public partial def write [Monad m] [MonadLiftT IO m]
   match tree with
   | .file _ (.text s) => (IO.FS.writeFile path s : IO _)
   | .file _ (.bytes b) => (IO.FS.writeBinFile path b : IO _)
-  | .file _ (.copy source) => (do IO.FS.writeBinFile path (← IO.FS.readBinFile source) : IO _)
+  | .file _ (.copy source) => (copyFileContents source path : IO _)
   | .file _ (.generate contents) => do
     let s ← contents
     (IO.FS.writeFile path s : IO _)
