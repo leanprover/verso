@@ -1,0 +1,7 @@
+{"textDocument":
+ {"uri":
+  "file:///src/tests/interactive/test-cases/lean_format_action_outside.lean"},
+ "range":
+ {"start": {"line": 10, "character": 2}, "end": {"line": 10, "character": 2}},
+ "context": {"diagnostics": []}}
+[]

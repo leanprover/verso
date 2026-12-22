@@ -20,6 +20,8 @@ public import VersoStem.Extension
 public import VersoStem.HighlightedCode
 public import VersoStem.ExampleDefs
 public import VersoStem.InlineLean.Block
+public meta import VersoStem.InlineLean.Format
+public meta import Lean.Server.CodeActions
 public import VersoStem.InlineLean.IO
 public import VersoStem.InlineLean.LongLines
 public meta import VersoStem.InlineLean.LongLines
@@ -419,13 +421,17 @@ commands before an edit and, in the first changed command, the tactics before th
 calls it at most once, with the code block's own code, and from the state in which the code block
 started. A second call in the same code block, and a call from anywhere else, elaborates every
 command. What `toHighlightedLeanContent` does runs on every elaboration of the code block.
+
+When `formattable` is set and `str` is a code block without parse errors, the function adds an info
+leaf for the code action that formats the block's code.
 -/
 meta def elabCommands [Literal k] (config : LeanBlockConfig) (str : TSyntax k)
     (toHighlightedLeanContent :
       (shouldShow : Bool) → (hls : Task Highlighted) → (commands : Array Syntax) →
         (str : TSyntax k) → DocElabM Term)
     (minCommands : Option Nat := none)
-    (maxCommands : Option Nat := none) :
+    (maxCommands : Option Nat := none)
+    (formattable : Bool := false) :
     DocElabM Term :=
   withoutAsync <| do
     PointOfInterest.save (← getRef) ((config.name.map (·.toString)).getD (abbrevFirstLine 20 (Literal.decode str)))
@@ -456,6 +462,15 @@ meta def elabCommands [Literal k] (config : LeanBlockConfig) (str : TSyntax k)
     let cmds := result.commands.map (·.stx)
     for cmd in cmds do EmbeddedLeanSyntax.save cmd
     let messages : MessageLog := result.messages.foldl (init := {}) (·.add ·)
+
+    if formattable && str.raw.isOfKind Lean.Doc.versoCodeBlockKind && !cmds.any (·.hasMissing) then
+      let formatting : LeanCodeFormatting := {
+        code := ⟨str.raw⟩
+        commands := result.commands.map fun c => (c.stx, c.cmdStateBefore)
+        infoTrees := result.commands.filterMap (·.infoTree?)
+        width := ← getFormatWidth
+      }
+      pushInfoLeaf <| .ofCustomInfo { stx := str.raw, value := .mk formatting }
 
     let nonTerm := cmds.filter (! Parser.isTerminalCommand ·)
     if let some maxCmds := maxCommands then
@@ -494,7 +509,40 @@ meta def lean : CodeBlockExpanderOf LeanBlockConfig
   | config, str => do
     -- Only a code block is rendered wide enough for its line lengths to matter.
     if config.show then warnLongLines str
-    elabCommands config str fun shouldShow hls _ str => toHighlightedLeanBlockOf shouldShow hls str
+    elabCommands config str (formattable := true) fun shouldShow hls _ str =>
+      toHighlightedLeanBlockOf shouldShow hls str
+
+open Lean Server Lsp RequestM in
+/--
+Offers to format the Lean code of each `lean` code block in the requested range, at the width of
+the block's long-line warning. The formatter runs when the action is resolved.
+-/
+@[code_action_provider]
+meta def formatLeanCodeBlocks : CodeActionProvider := fun params snap => do
+  let doc ← readDoc
+  let text := doc.meta.text
+  let startPos := text.lspPosToUtf8Pos params.range.start
+  let endPos := text.lspPosToUtf8Pos params.range.end
+  let blocks := snap.infoTree.foldInfo (init := #[]) fun _ info result => Id.run do
+    let .ofCustomInfo { stx, value } := info | result
+    let some formatting := value.get? LeanCodeFormatting | result
+    let (some head, some tail) := (stx.getPos?, stx.getTailPos?) | result
+    unless head ≤ endPos && startPos ≤ tail do return result
+    result.push (formatting, head, tail)
+  return blocks.map fun (formatting, head, tail) =>
+    let title := s!"Format Lean code ({formatting.width} columns)"
+    {
+      eager := { title, kind? := "refactor.rewrite" }
+      lazy? := some do
+        let range := text.utf8RangeToLspRange ⟨head, tail⟩
+        let (title, edits) := match formatting.format text with
+          | some newText => (title, #[({ range, newText } : TextEdit)])
+          | none => (s!"{title}: no changes", #[])
+        return {
+          title, kind? := "refactor.rewrite"
+          edit? := some <| .ofTextDocumentEdit { textDocument := doc.versionedIdentifier, edits }
+        }
+    }
 
 @[role]
 meta def leanCommand : RoleExpanderOf LeanBlockConfig
