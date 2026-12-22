@@ -22,7 +22,7 @@ def web : Article.Edition :=
 /-- An anonymous TeX edition. -/
 def review : Article.Edition :=
   { name := "review", label := "Review", template := `none,
-    properties := Properties.ofList [(`format, "TeX")] |>.setBool `anonymous }
+    anonymous := true, properties := .ofList [(`format, "TeX")] }
 
 /-- A TeX edition that identifies the authors. -/
 def final : Article.Edition :=
@@ -97,10 +97,10 @@ final: [Paper, Everyone reads this., Only the final version thanks the funder., 
 Properties serialize as a JSON object with the flags that are set and the string values.
 -/
 /--
-info: {"strings": {"format": "TeX"}, "flags": ["anonymous"]}
+info: {"strings": {"format": "TeX"}, "flags": ["draft"]}
 -/
 #test_msgs in
-#eval IO.println (Lean.toJson review.properties).pretty
+#eval IO.println (Lean.toJson (review.properties.setBool `draft)).pretty
 
 /-
 A property that is given twice is an error, and so is a Boolean value for a string-valued property.

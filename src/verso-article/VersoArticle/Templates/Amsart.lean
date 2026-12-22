@@ -166,14 +166,17 @@ def Template.amsart : Template where
     let fonts ← fontSetup options.engine options.fonts (document "").asString
     writeTeX outDir options.engine (document fonts.preamble) tex.extraFiles fonts.files tex.images
 
-/-- An edition that uses the AMS {lit}`amsart` class. -/
+/--
+An edition that uses the AMS {lit}`amsart` class.
+-/
 def Edition.amsart
     (name := "amsart") (label := "AMS version") (options : AmsartOptions := {})
-    (captionPlacements : List (Name × CaptionPlacement) := [])
+    (captionPlacements : List (Name × CaptionPlacement) := []) (anonymous : Bool := false)
     : Edition where
   name
   label
   template := ``Template.amsart
+  anonymous
   properties := .ofList [(`format, "TeX")]
   options := toJson options
   captionPlacements := captionPlacementsOfList captionPlacements

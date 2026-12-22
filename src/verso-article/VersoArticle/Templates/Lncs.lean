@@ -198,14 +198,17 @@ def Template.lncs : Template where
     let fonts ← fontSetup options.engine options.fonts (document "").asString
     writeTeX outDir options.engine (document fonts.preamble) tex.extraFiles fonts.files tex.images
 
-/-- An edition that uses Springer's {lit}`llncs` class, for Lecture Notes in Computer Science. -/
+/--
+An edition that uses Springer's {lit}`llncs` class, for Lecture Notes in Computer Science.
+-/
 def Edition.lncs
     (name := "lncs") (label := "LNCS version") (options : LncsOptions := {})
-    (captionPlacements : List (Name × CaptionPlacement) := [])
+    (captionPlacements : List (Name × CaptionPlacement) := []) (anonymous : Bool := false)
     : Edition where
   name
   label
   template := ``Template.lncs
+  anonymous
   properties := .ofList [(`format, "TeX")]
   options := toJson options
   captionPlacements := captionPlacementsOfList captionPlacements

@@ -95,13 +95,16 @@ partial def blocksForEdition (edition : Edition) (blocks : Array (Doc.Block Arti
     | b => some b
 
 /--
-Produces an edition's view of an article.
+Rewrites the article content for an edition.
 
-The view leaves out the {lit}`only` blocks, inlines, and parts whose conditions aren't satisfied by the
-edition.
+This omits the {lit}`only` blocks, inlines, and parts whose conditions aren't satisfied by the
+edition. If the edition is anonymous, the authors are replaced with a placeholder.
 -/
 partial def forEdition (edition : Edition) (part : Part Article) : Part Article :=
   { part with
+    metadata := part.metadata.map fun md =>
+      if edition.anonymous && !md.authors.isEmpty then { md with authors := [anonymousAuthor] }
+      else md
     title := inlinesForEdition edition part.title
     content := blocksForEdition edition part.content
     subParts := part.subParts.filterMap fun p =>

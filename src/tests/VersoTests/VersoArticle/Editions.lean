@@ -24,7 +24,8 @@ def pamphletEdition : Edition where
   label := "Pamphlet"
   template := ``pamphlet
   options := Lean.Json.mkObj [("paper", "a5")]
-  properties := Properties.ofList [(`format, "PDF")] |>.setBool `anonymous
+  anonymous := true
+  properties := .ofList [(`format, "PDF")]
 
 #docs (Article) listed "Listed" :=
 :::::::

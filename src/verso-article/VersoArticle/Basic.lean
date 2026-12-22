@@ -74,6 +74,9 @@ def PartMetadata.withoutDocumentFields (md : PartMetadata) : PartMetadata :=
     authors := [], keywords := [], date := none, venue := none, doi := none, journalUrl := none,
     publicationDate := none, editions := [] }
 
+/-- The author that stands in for the authors of an anonymous edition. -/
+def anonymousAuthor : Author := { name := { display := "Anonymous author(s)" } }
+
 end Article
 
 /-- A genre for writing articles that are built for several output targets at once. -/

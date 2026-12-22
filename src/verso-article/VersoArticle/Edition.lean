@@ -97,7 +97,7 @@ instance : Lean.Quote Properties where
 One output of an article, such as its web page, an anonymous submission, or a camera-ready version.
 
 An edition is plain data. It refers to the template that renders it by name, and the template's
-options are stored as JSON. Its properties, such as its format or whether it is anonymous, may be
+options are stored as JSON. Whether it's anonymous and its properties, such as its format, may be
 used to conditionally include content.
 -/
 structure Edition where
@@ -114,7 +114,15 @@ structure Edition where
   options : Json := .null
   /-- Whether readers of other editions are pointed to this one. -/
   isPublic : Bool := true
-  /-- The edition's properties, such as the flag {lit}`anonymous` or the string {lit}`format`. -/
+  /--
+  Whether the edition leaves out what identifies the authors, replacing them with a placeholder. The
+  {lit}`only` flag {lit}`anonymous` tests this field.
+  -/
+  anonymous : Bool := false
+  /--
+  The edition's properties, such as its format. The flag {lit}`anonymous` is reserved for the
+  edition's field of that name.
+  -/
   properties : Properties := {}
   /-- Where the edition's PDF will be published, for editions that produce one. -/
   pdfLocation : Option String := none
@@ -133,11 +141,11 @@ structure Edition where
 deriving BEq, Hashable, Repr, ToJson, FromJson
 
 /--
-Whether the edition omits information that identifies the authors, which is its {lit}`anonymous`
-flag.
+Checks whether an edition has a flag. The flag {lit}`anonymous` is the edition's field of that name,
+and other flags are its properties.
 -/
-def Edition.anonymous (edition : Edition) : Bool :=
-  edition.properties.flag `anonymous
+def Edition.flag (edition : Edition) (name : Name) : Bool :=
+  if name == `anonymous then edition.anonymous else edition.properties.flag name
 
 /--
 A condition on editions, which selects the editions that include some content.
@@ -158,7 +166,7 @@ deriving BEq, Hashable, Repr, ToJson, FromJson, Inhabited, Lean.Quote
 /-- Checks whether an edition matches a condition. -/
 def Condition.matches (condition : Condition) (edition : Edition) : Bool :=
   (condition.names.isEmpty || condition.names.contains edition.name) &&
-    condition.flags.all (fun (f, v) => edition.properties.flag f == v) &&
+    condition.flags.all (fun (f, v) => edition.flag f == v) &&
     condition.strings.all fun (p, v) => edition.properties.string? p == some v
 
 /-- Registers a definition of type {lit}`Verso.Genre.Article.Template` as an article template. -/

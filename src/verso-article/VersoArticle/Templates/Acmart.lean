@@ -82,8 +82,7 @@ structure AcmartOptions where
   /-- Whether to typeset the article for review, with line numbers. -/
   review : Bool := false
   /--
-  Whether the article is anonymous, with the authors hidden. An edition with these options has the
-  {lit}`anonymous` flag.
+  Whether the article is anonymous.
   -/
   anonymous : Bool := false
   /-- Whether the article is formatted for reading on screen, with colored links. -/
@@ -282,7 +281,8 @@ def Edition.acmart
     : Edition where
   name
   label
-  properties := Properties.ofList [(`format, "TeX")] |>.setBool `anonymous options.anonymous
+  anonymous := options.anonymous
+  properties := .ofList [(`format, "TeX")]
   template := ``Template.acmart
   options := toJson options
   captionPlacements := captionPlacementsOfList captionPlacements
