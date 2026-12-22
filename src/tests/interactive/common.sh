@@ -53,9 +53,13 @@ function exec_capture {
     # backtraces are system-specific, strip them
     # mvar suffixes like in `?m.123` are deterministic but prone to change on minor changes, so strip them
     # similarly, links to the language reference may have URL components depending on the toolchain, so normalize those
+    # the formatter writes the test directive `--^` as `-- ^`, so in the resolution of a format action, it's turned back
+    # into `--^`, and the expected edit applied to the test file gives a runnable test
     LEAN_BACKTRACE=0 "$@" 2>&1 \
       | perl -pe 's/(\?(\w|_\w+))\.[0-9]+/\1/g' \
-      | perl -pe 's/https:\/\/lean-lang\.org\/doc\/reference\/(v?[0-9.]+(-rc[0-9]+)?|latest)/REFERENCE/g'  > "$f.produced.out"
+      | perl -pe 's/https:\/\/lean-lang\.org\/doc\/reference\/(v?[0-9.]+(-rc[0-9]+)?|latest)/REFERENCE/g' \
+      | perl -pe '$fmt = /^Resolution of Format Lean code/ ? 1 : /^(Resolution of |\{"textDocument")/ ? 0 : $fmt; s/-- \^/--^/g if $fmt' \
+      > "$f.produced.out"
 }
 
 

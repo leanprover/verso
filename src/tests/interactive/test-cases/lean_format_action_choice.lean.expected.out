@@ -1,0 +1,34 @@
+{"textDocument":
+ {"uri":
+  "file:///src/tests/interactive/test-cases/lean_format_action_choice.lean"},
+ "range":
+ {"start": {"line": 19, "character": 2}, "end": {"line": 19, "character": 2}},
+ "context": {"diagnostics": []}}
+[{"title": "Format Lean code (60 columns)",
+  "kind": "refactor.rewrite",
+  "data":
+  {"providerResultIndex": 0,
+   "providerName": "Verso.Stem.InlineLean.formatLeanCodeBlocks",
+   "params":
+   {"textDocument":
+    {"uri":
+     "file:///src/tests/interactive/test-cases/lean_format_action_choice.lean"},
+    "range":
+    {"start": {"line": 19, "character": 2},
+     "end": {"line": 19, "character": 2}},
+    "context": {"diagnostics": []}}}}]
+Resolution of Format Lean code (60 columns):
+{"title": "Format Lean code (60 columns)",
+ "kind": "refactor.rewrite",
+ "edit":
+ {"documentChanges":
+  [{"textDocument":
+    {"version": 1,
+     "uri":
+     "file:///src/tests/interactive/test-cases/lean_format_action_choice.lean"},
+    "edits":
+    [{"range":
+      {"start": {"line": 12, "character": 0},
+       "end": {"line": 21, "character": 0}},
+      "newText":
+      "syntax:65 (name := otherAdd) term:65 \" + \" term:66 : term\nnotation:65 a \" +++ \" b => Nat.add a b\nnotation:65 a \" +++ \" b => String.append a b\ninfixl:65 \" &&& \" => Nat.add\ninfixl:65 \" &&& \" => String.append\ndef total : Nat := 1000000 + 2000000\ndef joined : String := \"a\"   +++   \"b\"\ndef joined' : String := \"a\" &&& \"b\" -- after\n--^ codeAction\n"}]}]}}

@@ -1,0 +1,34 @@
+{"textDocument":
+ {"uri":
+  "file:///src/tests/interactive/test-cases/lean_format_action_width.lean"},
+ "range":
+ {"start": {"line": 14, "character": 2}, "end": {"line": 14, "character": 2}},
+ "context": {"diagnostics": []}}
+[{"title": "Format Lean code (40 columns)",
+  "kind": "refactor.rewrite",
+  "data":
+  {"providerResultIndex": 0,
+   "providerName": "Verso.Stem.InlineLean.formatLeanCodeBlocks",
+   "params":
+   {"textDocument":
+    {"uri":
+     "file:///src/tests/interactive/test-cases/lean_format_action_width.lean"},
+    "range":
+    {"start": {"line": 14, "character": 2},
+     "end": {"line": 14, "character": 2}},
+    "context": {"diagnostics": []}}}}]
+Resolution of Format Lean code (40 columns):
+{"title": "Format Lean code (40 columns)",
+ "kind": "refactor.rewrite",
+ "edit":
+ {"documentChanges":
+  [{"textDocument":
+    {"version": 1,
+     "uri":
+     "file:///src/tests/interactive/test-cases/lean_format_action_width.lean"},
+    "edits":
+    [{"range":
+      {"start": {"line": 14, "character": 0},
+       "end": {"line": 17, "character": 0}},
+      "newText":
+      "def addAll (x y z : Nat) : Nat :=\n  x + y + z + x + y + z + x + y + z + x\n    + y + z\n--^ codeAction\ntheorem addAll_zero\n    : addAll 0 0 0 = 0 := by\n  simp [addAll]\n"}]}]}}

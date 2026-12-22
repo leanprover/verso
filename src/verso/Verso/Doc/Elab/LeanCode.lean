@@ -176,6 +176,8 @@ instance : ToSnapshotTree LeanCodeSnapshot where
 public structure LeanCodeCommand where
   /-- The command's syntax. -/
   stx : Syntax
+  /-- The command state before the command. -/
+  cmdStateBefore : Command.State
   /-- The command's info tree. -/
   infoTree? : Option InfoTree
   /--
@@ -233,21 +235,24 @@ private def parseMessages (ictx : Parser.InputContext) (before : Parser.ModulePa
   (Parser.parseCommand ictx pmctx before .empty).2.2
 
 /--
-The command {name}`s` once it is finished, with the parse messages {name}`parsed`.
+The command {name}`s` once it is finished, with the parse messages {name}`parsed` and the command
+state {name}`before` before it.
 
 A command before the end of the input is finished with all of its snapshot tasks. The command at the
 end of the input has only its parse messages. Once its info tree is done, the snapshot tasks of its
 elaboration are cancelled.
 -/
-private def finishedCommand (s : CommandParsedSnapshot) (parsed : MessageLog) :
-    BaseIO LeanCodeCommand := do
+private def finishedCommand (s : CommandParsedSnapshot) (parsed : MessageLog)
+    (before : Command.State) : BaseIO LeanCodeCommand := do
   let info ← IO.wait s.elabSnap.infoTreeSnap.task
   let elabMessages ← if isEndOfInput s then
       (toSnapshotTree s.elabSnap).children.forM (·.cancelRec)
       pure #[]
     else
       pure <| (toSnapshotTree s.elabSnap).getAll.flatMap (·.diagnostics.msgLog.toArray)
-  return { stx := s.stx, infoTree? := info.infoTree?, messages := parsed.toArray ++ elabMessages }
+  return {
+    stx := s.stx, cmdStateBefore := before, infoTree? := info.infoTree?
+    messages := parsed.toArray ++ elabMessages }
 
 /--
 The syntax {name}`stx` with an empty leading text at its first token.
@@ -419,7 +424,8 @@ public def elabLeanCode (code : Syntax) (cmdState : Command.State) (config : Lea
       repeat
         let some s ← waitUnlessResolved takenByNext next | break
         let some _ ← waitUnlessResolved takenByNext (← commandDone s) | break
-        commands := commands.push (s, ← finishedCommand s (parseMessages ictx before.1 before.2 s))
+        commands := commands.push
+          (s, ← finishedCommand s (parseMessages ictx before.1 before.2 s) before.2)
         before := (s.parserState, (← IO.wait s.elabSnap.resultSnap.task).cmdState)
         match s.nextCmdSnap? with
         | some t => next := t.task
