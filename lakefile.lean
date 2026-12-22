@@ -271,7 +271,6 @@ input_dir wptUrlTests where
 
 -- All test code: Errata test modules, compile-time tests, fixtures, and generators. Submodules are
 -- globbed so each is built and every `@[test]` module is discoverable.
-@[default_target]
 lean_lib VersoTests where
   srcDir := "src/tests"
   roots := #[`VersoTests]
@@ -300,7 +299,6 @@ lean_exe «errata-run-one» where
   supportInterpreter := true
 
 -- Tests that exercise Errata using Errata itself.
-@[default_target]
 lean_lib ErrataTests where
   srcDir := "src/errata-tests"
   roots := #[`ErrataTests]
@@ -687,43 +685,36 @@ input_file leanToolchain where
   text := true
   path := "lean-toolchain"
 
-@[default_target]
 lean_lib UsersGuide where
   srcDir := "doc"
   leanOptions := #[⟨`weak.linter.verso.manual.headerTags, true⟩]
   needs := #[leanToolchain]
 
 -- A demo site that shows how to generate websites with Verso.
-@[default_target]
 lean_lib DemoSite where
   srcDir := "test-projects/website"
   roots := #[`DemoSite]
 
 -- An example of a textbook project built in Verso.
-@[default_target]
 lean_lib DemoTextbook where
   srcDir := "test-projects/textbook"
   roots := #[`DemoTextbook]
 
 -- An example of a package documentation project built in Verso.
-@[default_target]
 lean_lib PackageManual where
   srcDir := "test-projects/package-manual"
   roots := #[`PackageManual]
 
 -- An example of a minimal nontrivial custom genre.
-@[default_target]
 lean_lib SimplePage where
   srcDir := "test-projects/custom-genre"
   roots := #[`SimplePage]
 
 -- An example of a paper written in the article genre.
-@[default_target]
 lean_lib ArticleExample where
   srcDir := "test-projects/article"
   roots := #[`ArticleExample]
 
-@[default_target]
 lean_lib TutorialExample where
   srcDir := "test-projects/tutorial-test"
 
