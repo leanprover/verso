@@ -16,7 +16,7 @@ release_note
   version := ⟨4, 38, 0⟩
   breaking := false
   tag := "bibtex-citations"
-  prs := []
+  prs := [1219]
 
 #doc (Manual) "BibTeX Databases and Citations" =>
 
