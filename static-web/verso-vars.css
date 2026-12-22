@@ -113,4 +113,28 @@
     /* The background of interactive code while hovered (hoverable tokens, occurrences of a
        hovered binding, and the tactics that expand to a proof state) */
     --verso-code-hover-bg-color: #eeeeee;
+
+    /** Text that opens its details **/
+    /*
+    Text that opens its details when clicked, such as an author's name, is underlined. The
+    highlighted color and style apply while the text is hovered or focused.
+    */
+    --verso-details-underline-color: color-mix(in srgb, currentColor 40%, transparent);
+    --verso-details-underline-style: dotted;
+    --verso-details-underline-highlight-color: currentColor;
+    --verso-details-underline-highlight-style: dotted;
+}
+
+/** Text that opens its details, inside the button that opens them **/
+.opens-details {
+    text-decoration-line: underline;
+    text-decoration-color: var(--verso-details-underline-color);
+    text-decoration-style: var(--verso-details-underline-style);
+    text-underline-offset: 0.2em;
+}
+
+.opens-details:is(:hover, :focus-visible),
+button:is(:hover, :focus-visible) .opens-details {
+    text-decoration-color: var(--verso-details-underline-highlight-color);
+    text-decoration-style: var(--verso-details-underline-highlight-style);
 }

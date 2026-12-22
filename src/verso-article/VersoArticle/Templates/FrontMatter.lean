@@ -75,7 +75,7 @@ public def authorsHtml (dataDir : String) (authors : List Author) : Html :=
         (.text (",".intercalate (nums.map toString)))
   let name (i : Nat) (a : Author) : Html :=
     .element "span" #[("class", "author")] <|
-      .element "button" #[("type", "button"), ("class", "author-name"),
+      .element "button" #[("type", "button"), ("class", "author-name opens-details"),
         ("popovertarget", authorDetailsId i), ("style", s!"anchor-name: --{authorEntryId i}")]
         (.text a.displayName) ++
       markers a ++
