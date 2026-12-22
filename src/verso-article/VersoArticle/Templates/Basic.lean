@@ -7,6 +7,7 @@ module
 
 public import VersoArticle.Basic
 public import VersoArticle.Edition
+public import VersoStem.Citation.Cite
 
 set_option doc.verso true
 
@@ -38,6 +39,17 @@ structure Template where
   aren't listed fall back to their kind's placement.
   -/
   captionPlacements : Lean.NameMap CaptionPlacement := {}
+  /--
+  How citations and the bibliography are rendered in an edition, or why the edition's options are
+  invalid.
+  -/
+  citations : Edition → Except String Citation.Renderer := fun _ => .ok .default
+  /--
+  The heading of the bibliography section that an edition gets when it cites works.
+
+  A template that places its renderer's bibliography command itself gives {lean}`none`.
+  -/
+  bibliographySection : Edition → Option String := fun _ => some "References"
 
 /-- Article templates by their declaration names. -/
 abbrev Templates := Lean.NameMap Template

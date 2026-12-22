@@ -262,6 +262,7 @@ items.
 -/
 @[article_template]
 def Template.html : Template where
+  citations _ := .ok { html? := some { headingNames := ("Section", "Subsection") } }
   build edition doc state outDir := do
     let options ← match fromJson? (α := HtmlOptions) edition.options with
       | .ok o => pure o

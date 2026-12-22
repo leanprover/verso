@@ -102,6 +102,7 @@ instance : ToJson (Doc.Genre.PartMetadata Article) := inferInstanceAs (ToJson Pa
 instance : FromJson (Doc.Genre.PartMetadata Article) := inferInstanceAs (FromJson PartMetadata)
 instance : IsStemPartMetadata (Doc.Genre.PartMetadata Article) :=
   inferInstanceAs (IsStemPartMetadata PartMetadata)
+instance : Inhabited (Doc.Genre.PartMetadata Article) := ⟨({} : PartMetadata)⟩
 
 instance : Doc.TraversePart Article where
   inPart p := (·.inPart p)

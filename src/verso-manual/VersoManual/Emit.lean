@@ -132,6 +132,12 @@ structure Config extends HtmlConfig, TeXConfig, OutputConfig where
   both sides.
   -/
   searchPriorities : SearchPriorities := {}
+
+  /--
+  The heading of the bibliography, which lists the works that the manual cites. A manual without
+  citations has no bibliography.
+  -/
+  bibliographyTitle : String := "References"
 deriving ToJson, FromJson
 
 structure RenderConfig extends Config where
@@ -203,6 +209,8 @@ def traverse (text : Part Manual) (config : Config) : EmitM (Part Manual × Trav
   let mut text := footnotesToMarginNotes text
   if !config.draft then
     text := removeDraftParts text
+  text := Stem.Citation.placeBibliography text config.bibliographyTitle
+    (beforeTrailingUnnumbered := true) (draft := config.draft)
   if config.verbose then
     IO.println "Initializing extensions"
   let extensionImpls ← readThe ExtensionImpls

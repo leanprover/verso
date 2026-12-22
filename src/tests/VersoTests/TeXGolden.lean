@@ -18,6 +18,7 @@ import VersoTests.Integration.Escape
 import VersoTests.Integration.FrontMatter
 import VersoTests.Integration.DiagramDoc
 import VersoTests.Integration.TwoSideDoc
+import VersoTests.Integration.CitationDoc
 import VersoTests.CheckTeX
 import Errata
 
@@ -41,7 +42,7 @@ def texGolden (dir : System.FilePath) (doc : Verso.Doc.VersoDoc Manual)
     { destination := output, emitTeX := true, emitHtmlMulti := .no, twoside, extraFiles,
       extraFilesTeX }
   let logger ← Verso.Logger.new
-  emitTeX config doc.toPart |>.run extension_impls% |>.run logger
+  emitTeX config doc.toPart |>.run (extension_impls% (genre := Verso.Genre.Manual)) |>.run logger
   goldenDir (base / "expected") output
   if ← flag "check-tex" then
     -- `-shell-escape` lets the `svg` package call Inkscape to rasterize `diagram` attachments.
@@ -81,3 +82,7 @@ def twoSideDoc : Test := texGolden "twoside-doc" TwoSideDoc.doc (twoside := true
 /-- A document with diagrams renders to its golden TeX. -/
 @[test]
 def diagramDoc : Test := texGolden "diagram-doc" DiagramDoc.doc
+
+/-- A document with citations renders to its golden TeX and BibTeX file. -/
+@[test]
+def citationDoc : Test := texGolden "citation-doc" CitationDoc.doc

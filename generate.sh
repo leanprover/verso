@@ -34,6 +34,10 @@ build_pdf() {
   mkdir -p _out/tex
   pushd _out/tex
   lualatex -shell-escape main
+  # A document with citations leaves a control file for biber.
+  if [ -f main.bcf ]; then
+    biber main
+  fi
   lualatex -shell-escape main
   lualatex -shell-escape main
   popd

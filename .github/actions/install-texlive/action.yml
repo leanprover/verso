@@ -94,6 +94,10 @@ runs:
                   unicode-math
                   xetex
                   xstring
+                  biblatex
+                  biber
+                  logreq
+                  csquotes
 
         - name: Check `tlmgr` version
           shell: bash

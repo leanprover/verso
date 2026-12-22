@@ -176,6 +176,24 @@ def lncsDocument (options : LncsOptions) (fontPreamble : String) (md : PartMetad
   }
 
 /--
+How citations are rendered in an {lit}`llncs` edition.
+
+Citations are numbered with Springer's BibTeX style {lit}`splncs04`, as Springer's instructions ask.
+With {lit}`citeAuthorYear`, every citation is an error. Springer's author-year mode labels each
+bibliography entry with its year and expects the authors' names in the text to be typed by hand, and
+Springer distributes no BibTeX style that writes such entries.
+-/
+def LncsOptions.citations (o : LncsOptions) : Citation.Renderer where
+  tex? := some <|
+    if o.citeAuthorYear then
+      { name := "llncs with author-year citations"
+        cite _ _ _ _ := .error "llncs with `citeAuthorYear` can't cite references from Verso. \
+          Remove `citeAuthorYear` from the LNCS options to cite with numbers in Springer's style."
+        bibliography := .raw "" }
+    else
+      .numbered "llncs" "splncs04"
+
+/--
 Writes an article as LaTeX for Springer's {lit}`llncs` class.
 
 LNCS shows email addresses under institutes. An author who has an email address but no affiliation
@@ -192,11 +210,15 @@ def Template.lncs : Template where
       if a.email.isSome && a.affiliation.isEmpty then
         reportWarning s!"The author “{a.displayName}” has an email address but no affiliation, \
           so LNCS can't show the address."
-    let tex ← renderArticleTeX doc state
+    let tex ← renderArticleTeX doc state options.citations
     let document fontPreamble := lncsDocument options fontPreamble md
       state.texPackages.toList state.texPreambleItems.toList tex
     let fonts ← fontSetup options.engine options.fonts (document "").asString
     writeTeX outDir options.engine (document fonts.preamble) tex.extraFiles fonts.files tex.images
+  citations edition :=
+    (fromJson? (α := LncsOptions) edition.options).map (·.citations) |>.mapError fun e =>
+      s!"The LNCS options of `{edition.name}` are invalid: {e}"
+  bibliographySection _ := none
 
 /--
 An edition that uses Springer's {lit}`llncs` class, for Lecture Notes in Computer Science.

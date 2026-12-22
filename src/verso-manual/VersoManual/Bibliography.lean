@@ -15,8 +15,12 @@ public import MultiVerso.Slug
 public import VersoManual.Basic
 public import VersoManual.Marginalia
 public meta import Verso.Doc.Elab.Monad
+public import VersoStem.BibTeX
+public import VersoStem.Citation
 
 public section
+
+set_option linter.deprecated false
 
 open Lean Elab
 open Verso Doc Elab Html
@@ -41,6 +45,7 @@ inductive Month where
   | september | october | november | december
 deriving ToJson, FromJson, DecidableEq, Ord, Repr
 
+@[deprecated "Write a `Verso.Stem.Reference` and cite it with the citation roles" (since := "2026-12-21")]
 structure InProceedings where
   title : Doc.Inline Manual
   authors : Array (Doc.Inline Manual)
@@ -51,6 +56,7 @@ structure InProceedings where
   url : Option String := none
 deriving ToJson, FromJson, BEq, Hashable, Ord
 
+@[deprecated "Write a `Verso.Stem.Reference` and cite it with the citation roles" (since := "2026-12-21")]
 structure Thesis where
   title : Doc.Inline Manual
   author : Doc.Inline Manual
@@ -60,6 +66,7 @@ structure Thesis where
   url : Option String := none
 deriving ToJson, FromJson, BEq, Hashable, Ord
 
+@[deprecated "Write a `Verso.Stem.Reference` and cite it with the citation roles" (since := "2026-12-21")]
 structure ArXiv where
   title : Doc.Inline Manual
   authors : Array (Doc.Inline Manual)
@@ -70,6 +77,7 @@ deriving ToJson, FromJson, BEq, Hashable, Ord
 section
 attribute [local instance] lexOrd
 
+@[deprecated "Write a `Verso.Stem.Reference` and cite it with the citation roles" (since := "2026-12-21")]
 structure Article where
   title : Doc.Inline Manual
   authors : Array (Doc.Inline Manual)
@@ -83,6 +91,7 @@ structure Article where
 deriving ToJson, FromJson, BEq, Hashable, Ord
 end
 
+@[deprecated "Write a `Verso.Stem.Reference` and cite it with the citation roles" (since := "2026-12-21")]
 inductive Citable where
   | inProceedings : InProceedings → Citable
   | thesis : Thesis → Citable
@@ -117,7 +126,6 @@ def Citable.url : Citable → Option String
   | .thesis p => p.url
   | .arXiv p => some s!"https://arxiv.org/abs/{p.id}"
   | .article p => p.url
-
 
 private def slugString : Doc.Inline Manual → String
   | .text s | .code s | .math _ s => s
@@ -264,6 +272,7 @@ where
     | none => title
     | some u => makeLink u title
 
+@[deprecated "Cite with the `citet`, `citep` and `citehere` roles" (since := "2026-12-21")]
 def Citable.inlineHtml [Monad m]
     (go : Doc.Inline Genre.Manual → HtmlT Manual m Html)
     (baseId : String)
@@ -294,6 +303,7 @@ where
     else andList <$> p.authors.mapM (go ∘ Bibliography.lastName)
 
 open Verso.Doc.TeX in
+@[deprecated "Cite with the `citet`, `citep` and `citehere` roles" (since := "2026-12-21")]
 def Citable.inlineTeX
     (go : Doc.Inline Genre.Manual → TeXT Manual (BuildLogT IO) Output.TeX)
     (ps : List Citable)
@@ -408,42 +418,139 @@ inline_extension Inline.cite (citations : List Citable) (style : Style := .paren
             | panic! s!"Untagged citation with data {data}"
           Citable.inlineHtml go link.htmlId.toString v' v.2
 
-structure CiteConfig where
-  citations : List Name
+attribute [deprecated "Cite with the `citet`, `citep` and `citehere` roles" (since := "2026-12-21")] Inline.cite
 
-section
-variable [Monad m] [MonadInfoTree m] [MonadLiftT CoreM m] [MonadEnv m] [MonadError m] [MonadFileMap m]
 
-meta partial def CiteConfig.parse : ArgParse m CiteConfig :=
-  CiteConfig.mk <$> many1 (.positional `citation .resolvedName)
+/-- The text of a {name}`Citable`'s inline content, with each problem that it has for a reference. -/
+private partial def citableText (field : String) (inl : Doc.Inline Manual) :
+    RefText.Text × Array String :=
+  match inl with
+  | .text s => (.text s, #[])
+  | .code s => (.code s, #[])
+  | .math m s => (.math m s, #[])
+  | .emph xs => let (xs, ps) := many xs; (.emph xs, ps)
+  | .bold xs => let (xs, ps) := many xs; (.bold xs, ps)
+  | .concat xs => let (xs, ps) := many xs; (.concat xs, ps)
+  | .link xs url => let (xs, ps) := many xs; (.link xs url, ps)
+  | .linebreak s => (.text s, #[])
+  | .footnote .. => (.empty, #[s!"the field `{field}` contains a footnote"])
+  | .image .. => (.empty, #[s!"the field `{field}` contains an image"])
+  | .other i xs =>
+    let (xs, ps) := many xs
+    (.concat xs, ps.push s!"the field `{field}` contains the element `{i.name}`")
 where
-  many1 p := (· :: ·) <$> p <*> .many p
+  many (xs : Array (Doc.Inline Manual)) : Array RefText.Text × Array String :=
+    xs.foldl (init := (#[], #[])) fun (out, ps) x =>
+      let (x, ps') := citableText field x
+      (out.push x, ps ++ ps')
 
-meta instance : FromArgs CiteConfig m where
-  fromArgs := CiteConfig.parse
+/-- The plain text of a {name}`Citable`'s inline content. -/
+private def citablePlain (field : String) (inl : Doc.Inline Manual) : String :=
+  RefText.plain (citableText field inl).1
 
-end
+/-- The months by their English names and three-letter abbreviations, in lower case. -/
+private def monthNumber? (s : String) : Option Nat :=
+  let names := ["january", "february", "march", "april", "may", "june", "july", "august",
+    "september", "october", "november", "december"]
+  let s := s.trimAscii.toString.toLower
+  match names.idxOf? s with
+  | some i => some (i + 1)
+  | none => (names.map (·.take 3 |>.toString)).idxOf? s |>.map (· + 1) <|> s.toNat?
+
+/-- Converts a {name}`Citable` to a {name}`Stem.Reference` and the problems of the conversion. -/
+def Citable.toReferenceAndProblems (c : Citable) : Stem.Reference × Array String := Id.run do
+  let mut problems := #[]
+  let text (field : String) (inl : Doc.Inline Manual) : RefText.Text × Array String :=
+    let (t, ps) := citableText field inl
+    (RefText.normalize t, ps)
+  let names (inls : Array (Doc.Inline Manual)) : Stem.Reference.NameList :=
+    { names := inls.flatMap fun inl =>
+        (Stem.Reference.NameList.ofString (citablePlain "author" inl)).names }
+  let (title, ps) := text "title" c.title
+  problems := problems ++ ps
+  let base : Stem.Reference := {
+    title, author := names c.authors, date := some { start := { year := c.year } }, url := c.url }
+  match c with
+  | .inProceedings p =>
+    let (booktitle, ps) := text "booktitle" p.booktitle
+    problems := problems ++ ps
+    let (series, ps) := (p.series.map (text "series")).getD (.empty, #[])
+    problems := problems ++ ps
+    return ({ base with
+      type := .inproceedings
+      booktitle := booktitle
+      series := series
+      editor := (p.editors.map names).getD {} }, problems)
+  | .thesis p =>
+    let (institution, ps) := text "university" p.university
+    problems := problems ++ ps
+    let (degree, ps) := text "degree" p.degree
+    problems := problems ++ ps
+    return ({ base with type := .thesis, institution := #[institution], type' := degree }, problems)
+  | .arXiv p =>
+    return ({ base with
+      type := .online
+      url := none
+      eprint := some { id := p.id, archive := some "arXiv" } }, problems)
+  | .article p =>
+    let (journal, ps) := text "journal" p.journal
+    problems := problems ++ ps
+    let month := p.month.bind (monthNumber? ∘ citablePlain "month")
+    let volume := citablePlain "volume" p.volume
+    let number := citablePlain "number" p.number
+    let pages := (p.pages.map fun (a, b) => #[{ start := toString a, stop := some (toString b) }])
+      |>.getD #[]
+    return ({ base with
+      type := .article
+      journal := journal
+      pages := pages
+      volume := if volume.isEmpty then none else some volume
+      number := if number.isEmpty then none else some number
+      date := some { start := { year := c.year, month } } }, problems)
+
+instance : Stem.Citation.ToReference Citable where
+  toReference c := c.toReferenceAndProblems.1
+  problems c := c.toReferenceAndProblems.2
+
+instance : Stem.Citation.ToReference InProceedings where
+  toReference c := (Citable.inProceedings c).toReferenceAndProblems.1
+  problems c := (Citable.inProceedings c).toReferenceAndProblems.2
+
+instance : Stem.Citation.ToReference Thesis where
+  toReference c := (Citable.thesis c).toReferenceAndProblems.1
+  problems c := (Citable.thesis c).toReferenceAndProblems.2
+
+instance : Stem.Citation.ToReference ArXiv where
+  toReference c := (Citable.arXiv c).toReferenceAndProblems.1
+  problems c := (Citable.arXiv c).toReferenceAndProblems.2
+
+instance : Stem.Citation.ToReference Article where
+  toReference c := (Citable.article c).toReferenceAndProblems.1
+  problems c := (Citable.article c).toReferenceAndProblems.2
+
+/--
+How the manual genre renders citations.
+
+The manual's preamble redefines {lit}`\href` to make footnotes, so citations and the bibliography
+get the original {lit}`\href` back. In HTML, each in-text citation shows the full entries in margin
+notes.
+-/
+def renderer : Stem.Citation.Renderer where
+  tex? := some { Stem.Citation.TeXRenderer.biblatex with
+    preamble := Stem.Citation.TeXRenderer.biblatex.preamble ++
+      ["\\AtEveryCite{\\let\\href\\oldhref}", "\\AtBeginBibliography{\\let\\href\\oldhref}"] }
+  html? := some { marginNotes := true }
+
+/-- Citations in manuals use the manual's renderer. -/
+@[inline_extension Stem.Inline.cite (genre := Manual)]
+def citeDescr : InlineDescr := Stem.Citation.citeDescr renderer
+
+/-- Bibliographies in manuals use the manual's renderer. -/
+@[block_extension Stem.Block.bibliography (genre := Manual)]
+def bibliographyDescr : BlockDescr := Stem.Citation.bibliographyDescr renderer
 
 end Bibliography
 
 export Verso.Genre.Manual.Bibliography (InProceedings Thesis ArXiv Article)
 
-open Bibliography
-
-@[role]
-meta def citep : RoleExpanderOf CiteConfig
-  | config, extra => do
-    let xs := config.citations.map mkIdent |>.toArray
-    ``(Doc.Inline.other (Inline.cite ([$xs,*] : List Citable) Style.parenthetical) #[$(← extra.mapM elabInline),*])
-
-@[role]
-meta def citet : RoleExpanderOf CiteConfig
-  | config, extra => do
-    let xs := config.citations.map mkIdent |>.toArray
-    ``(Doc.Inline.other (Inline.cite ([$xs,*] : List Citable) Style.textual) #[$(← extra.mapM elabInline),*])
-
-@[role]
-meta def citehere : RoleExpanderOf CiteConfig
-  | config, extra => do
-    let xs := config.citations.map mkIdent |>.toArray
-    ``(Doc.Inline.other (Inline.cite ([$xs,*] : List Citable) Style.here) #[$(← extra.mapM elabInline),*])
+export Verso.Stem (citep citet citehere)

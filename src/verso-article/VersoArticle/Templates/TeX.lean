@@ -69,8 +69,12 @@ open Verso.Output.TeX in
 /--
 Renders an article to TeX. The abstract at the start of the article's text is rendered separately,
 so that templates can place it where their document class requires.
+
+When the article cites works and has no bibliography section, the bibliography command of the
+{name}`renderer` follows the last section before the appendices.
 -/
-def renderArticleTeX (doc : Part Article) (state : TraverseState) : BuildM RenderedTeX := do
+def renderArticleTeX (doc : Part Article) (state : TraverseState)
+    (renderer : Citation.Renderer := .default) : BuildM RenderedTeX := do
   let appendixErrors := appendixProblems doc
   unless appendixErrors.isEmpty do
     throw <| .userError <| "\n".intercalate appendixErrors.toList
@@ -89,10 +93,14 @@ def renderArticleTeX (doc : Part Article) (state : TraverseState) : BuildM Rende
     let sections ← doc.subParts.mapM (·.toTeX none)
     pure (title, abstract, body, sections)
   let ((title, abstract, body, sections), out) ← act (opts, {}, state, {}) {}
+  -- A bibliography section in the document already contains the bibliography.
+  let bibliography : Array TeX :=
+    if Citation.citedCount state == 0 || Citation.partHasBibliography doc then #[]
+    else (renderer.tex?.map (·.bibliography)).toArray
   -- `\appendix` switches TeX to lettered sections for the rest of the document.
   let sections := match doc.subParts.findIdx? (·.metadata.any (·.appendix)) with
-    | some i => sections.extract 0 i ++ #[\TeX{\appendix}] ++ sections.extract i
-    | none => sections
+    | some i => sections.extract 0 i ++ bibliography ++ #[\TeX{\appendix}] ++ sections.extract i
+    | none => sections ++ bibliography
   return { title, abstract, body, sections, extraFiles := out.extraFiles, images := state.imageFiles }
 
 open Verso.Output.TeX in

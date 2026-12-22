@@ -780,8 +780,12 @@ main .authors.anonymous {
     font-style: italic;
 }
 
-/* Each author's details open next to the name where anchor positioning is supported. */
-.author-details:popover-open {
+/*
+Each author's details, and the details of each cited work, open next to the name or entry where
+anchor positioning is supported.
+*/
+.author-details:popover-open,
+.reference-details:popover-open {
     margin: 0;
     max-width: min(22rem, calc(100vw - 2rem));
     padding: 0.75rem 1rem;
@@ -799,7 +803,8 @@ main .authors.anonymous {
 }
 
 @supports (position-area: bottom) {
-    .author-details:popover-open {
+    .author-details:popover-open,
+    .reference-details:popover-open {
         translate: none;
         top: auto;
         left: auto;
@@ -825,7 +830,8 @@ main .authors.anonymous {
 }
 
 .author-details .label,
-.author-entry .label {
+.author-entry .label,
+.reference-details .label {
     font-variant-caps: all-small-caps;
     letter-spacing: 0.08em;
     margin-inline-end: 0.25em;
