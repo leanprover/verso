@@ -27,6 +27,7 @@ public import Verso.Doc.SemanticTokens.EmbeddedSyntax
 public import Verso.Doc.Suggestion
 public import Verso.Doc.TeX
 public import Verso.ExpectString
+public import Verso.FileTree
 public import Verso.FS
 public import Verso.Hover
 public import Verso.Instances

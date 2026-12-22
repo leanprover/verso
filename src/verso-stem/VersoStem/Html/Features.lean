@@ -11,7 +11,7 @@ public import VersoStem.Html.AssetFiles
 public import VersoStem.Html.DataFile
 public import VersoStem.Html.JsFile
 public import VersoStem.Html.CssFile
-import Verso.Output.Html.KaTeX
+import Verso.DataDir
 import Verso.Output.Html.MathJax
 public import VersoStem.LicenseInfo
 import VersoStem.LicenseInfo.Licenses
@@ -78,6 +78,14 @@ public def jsFilePaths : MathRenderer → Array (String × Bool)
   | .katex => #[("katex/katex.js", true), ("katex/math.js", true)]
   | .mathJax => #[("mathjax/verso-mathjax.js", true), ("mathjax/tex-chtml-nofont.js", true)]
 
+/--
+Returns the name of the subdirectory of Verso's data files that holds a math renderer's files. The
+files are written to a subdirectory with the same name.
+-/
+public def dataDirName : MathRenderer → String
+  | .katex => "katex"
+  | .mathJax => "mathjax"
+
 /-- Writes the files for a math renderer to the destination directory. -/
 public def emitFiles : MathRenderer → System.FilePath → IO Unit
   | .katex, dir => writeKaTeX (dir / "katex")
@@ -131,6 +139,16 @@ public def jsFilePaths (math : MathRenderer) : HtmlFeature → Array (String × 
   | .math => math.jsFilePaths
   -- This is handled specially due to the need to generate the search index
   | .search => #[]
+
+/--
+Returns the name of the subdirectory of Verso's data files that holds a feature's files, given the
+page's math renderer, if the feature has files there. The files are written to a subdirectory with
+the same name.
+-/
+public def dataDirName? (math : MathRenderer) : HtmlFeature → Option String
+  | .math => some math.dataDirName
+  -- This is handled specially due to the need to generate the search index
+  | .search => none
 
 /--
 Writes the files for a feature to the destination directory, given the page's math renderer.
