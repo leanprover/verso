@@ -63,7 +63,8 @@ Renders the table of contents of an article's top-level sections.
 Appendices are listed in a group with the label “Appendices” after the other sections, and the
 entries in {name}`after` follow the group. When
 {name}`depth` is set, the list shows that many levels of sections and has the attribute
-{lit}`data-fixed-depth`. Margin notes in section titles are left out.
+{lit}`data-fixed-depth`. Margin notes in section titles are left out, and content in them that's
+marked as suppressible navigation is replaced by its fallback.
 -/
 public def tocHtml (depth : Option Nat) (sections appendices : Array TocEntry)
     (after : Array TocEntry := #[]) : Html :=
@@ -75,6 +76,6 @@ public def tocHtml (depth : Option Nat) (sections appendices : Array TocEntry)
         .element "ol" #[] (.seq (appendices.map (·.html depth)))
   let attrs := #[("class", "article-toc")] ++
     (depth.map (fun d => #[("data-fixed-depth", toString d)]) |>.getD #[])
-  Hoist.suppress "margin" <|
+  Hoist.suppress "navigation" <| Hoist.suppress "margin" <|
     .element "ol" attrs
       (.seq (sections.map (·.html depth)) ++ appendixGroup ++ .seq (after.map (·.html depth)))
