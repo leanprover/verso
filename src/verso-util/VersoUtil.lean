@@ -12,4 +12,5 @@ public import VersoUtil.Elan
 public import VersoUtil.Hash
 public import VersoUtil.InfoTree
 public import VersoUtil.LzCompress
+public import VersoUtil.Strings
 public import VersoUtil.Zip

@@ -19,26 +19,30 @@ def outputFile : System.FilePath :=
   "src" / "verso-stem" / "VersoStem" / "Unicode" / "Case.lean"
 
 /-- Reads a hexadecimal number. -/
-def hex? (s : String) : Option Nat :=
-  if s.isEmpty then none
-  else s.toList.foldlM (init := 0) fun n c =>
-    if c.isDigit then some (n * 16 + (c.toNat - '0'.toNat))
-    else if 'A' ≤ c ∧ c ≤ 'F' then some (n * 16 + (c.toNat - 'A'.toNat + 10))
-    else if 'a' ≤ c ∧ c ≤ 'f' then some (n * 16 + (c.toNat - 'a'.toNat + 10))
-    else none
+def hex? (s : String.Slice) : Option Nat := do
+  guard !s.isEmpty
+  let mut n := 0
+  for c in s.chars do
+    let d ←
+      if c.isDigit then some (c.toNat - '0'.toNat)
+      else if 'A' ≤ c ∧ c ≤ 'F' then some (c.toNat - 'A'.toNat + 10)
+      else if 'a' ≤ c ∧ c ≤ 'f' then some (c.toNat - 'a'.toNat + 10)
+      else none
+    n := n * 16 + d
+  return n
 
 /--
 Reads the code point range of one line that assigns {name}`property`.
 
 A line has the form {lit}`0061..007A ; Lowercase # comment` or {lit}`00AA ; Lowercase # comment`.
 -/
-def rangeOf? (property : String) (line : String) : Option (Nat × Nat) := do
-  let data := (line.splitOn "#").head!
-  let [range, prop] := data.splitOn ";" | none
-  guard (prop.trimAscii.toString == property)
-  match range.trimAscii.toString.splitOn ".." with
-  | [one] => let n ← hex? one; pure (n, n)
-  | [lo, hi] => pure (← hex? lo, ← hex? hi)
+def rangeOf? (property : String) (line : String.Slice) : Option (Nat × Nat) := do
+  let data ← (line.split '#').toArray[0]?
+  let #[range, prop] := (data.split ';').toArray | none
+  guard (prop.trimAscii == property.toSlice)
+  match (range.trimAscii.split "..").toArray with
+  | #[one] => let n ← hex? one; pure (n, n)
+  | #[lo, hi] => pure (← hex? lo, ← hex? hi)
   | _ => none
 
 /-- Sorts the ranges and joins the ranges that touch. -/
@@ -53,13 +57,21 @@ def merge (ranges : Array (Nat × Nat)) : Array (Nat × Nat) := Id.run do
     | none => out := out.push (lo, hi)
   return out
 
-/-- Writes a number as a hexadecimal literal with at least four digits. -/
-def hexLit (n : Nat) : String :=
-  let digits := (String.ofList (Nat.toDigits 16 n)).toUpper
-  "0x" ++ String.ofList (List.replicate (4 - digits.length) '0') ++ digits
+/-- Writes a number as at least four hexadecimal digits. -/
+def hexName (n : Nat) : String := Id.run do
+  let mut digits := #[]
+  let mut n := n
+  while n > 0 || digits.size < 4 do
+    digits := digits.push (Nat.digitChar (n % 16)).toUpper
+    n := n / 16
+  return digits.foldr (init := "") fun c out => out.push c
 
-/-- Writes a number as at least four hexadecimal digits, for a function's name. -/
-def hexName (n : Nat) : String := (hexLit n).drop 2 |>.toString
+/-- Writes a number as a hexadecimal literal with at least four digits. -/
+def hexLit (n : Nat) : String := "0x" ++ hexName n
+
+/-- Joins strings with a separator between them. -/
+def joinWith (sep : String) (strings : Array String) : String :=
+  strings.foldl (init := "") fun out s => if out.isEmpty then s else out ++ sep ++ s
 
 /-- The test of one range on the code point {lit}`v`. -/
 def rangeTest (range : Nat × Nat) : String :=
@@ -77,17 +89,23 @@ the start of its right subtree's first range and calls one of its two subtrees. 
 {name}`pfx` followed by the first and last code points that it covers.
 -/
 partial def tree (pfx : String) (ranges : Array (Nat × Nat)) : Array String × String :=
-  let name := s!"{pfx}_{hexName ranges[0]!.1}_{hexName ranges.back!.2}"
-  if ranges.size ≤ leafSize then
-    let tests := ranges.toList.map rangeTest
-    (#[s!"def {name} (v : UInt32) : Bool :=\n  " ++ " ||\n  ".intercalate tests ++ "\n"], name)
-  else
-    let mid := ranges.size / 2
-    let (leftDefs, left) := tree pfx (ranges.extract 0 mid)
-    let (rightDefs, right) := tree pfx (ranges.extract mid ranges.size)
-    let split := hexLit ranges[mid]!.1
-    (leftDefs ++ rightDefs ++
-      #[s!"def {name} (v : UInt32) : Bool :=\n  if v < {split} then {left} v else {right} v\n"], name)
+  match ranges[0]?, ranges.back? with
+  | some (first, _), some (_, last) =>
+    let name := s!"{pfx}_{hexName first}_{hexName last}"
+    if h : ranges.size ≤ leafSize then
+      let tests := joinWith " ||\n  " (ranges.map rangeTest)
+      (#[s!"def {name} (v : UInt32) : Bool :=\n  " ++ tests ++ "\n"], name)
+    else
+      let mid := ranges.size / 2
+      let split := hexLit (ranges[mid]'(by grind [leafSize])).1
+      let (leftDefs, left) := tree pfx (ranges.extract 0 mid)
+      let (rightDefs, right) := tree pfx (ranges.extract mid)
+      (leftDefs ++ rightDefs ++
+        #[s!"def {name} (v : UInt32) : Bool :=\n  if v < {split} then {left} v else {right} v\n"],
+        name)
+  | _, _ =>
+    let name := s!"{pfx}_none"
+    (#[s!"def {name} (_ : UInt32) : Bool := false\n"], name)
 
 /-- Removes the ASCII code points from some ranges, which the public functions test directly. -/
 def aboveAscii (ranges : Array (Nat × Nat)) : Array (Nat × Nat) :=
@@ -101,9 +119,10 @@ The tree of one property, followed by its public function.
 def predicate (property fnName asciiTest : String) (ranges : Array (Nat × Nat)) : String :=
   let (defs, root) := tree property.toLower (aboveAscii ranges)
   let comment :=
-    s!"-- The functions below form a binary search tree over the {(aboveAscii ranges).size} ranges of " ++
-    s!"characters above U+007F\n-- that have the Unicode `{property}` property, in increasing order.\n\n"
-  comment ++ "\n".intercalate defs.toList ++ "\n" ++
+    s!"-- The functions below form a binary search tree over the {(aboveAscii ranges).size} \
+      ranges of characters above U+007F\n-- that have the Unicode `{property}` property, in \
+      increasing order.\n\n"
+  comment ++ joinWith "\n" defs ++ "\n" ++
     s!"/-- Checks whether a character has the Unicode `{property}` property. -/\n" ++
     s!"public def {fnName} (c : Char) : Bool :=\n  " ++
     s!"if c.val < 0x80 then c.{asciiTest} else {root} c.val\n"
@@ -112,10 +131,18 @@ def main (args : List String) : IO UInt32 := do
   let [input] := args
     | IO.eprintln "usage: lake env lean --run scripts/unicode-case.lean DerivedCoreProperties.txt"
       return 1
-  let lines := (← IO.FS.readFile input).splitOn "\n"
-  let version := (lines.head!.dropWhile (· == '#')).trimAscii.toString
-  let lower := merge (lines.filterMap (rangeOf? "Lowercase")).toArray
-  let upper := merge (lines.filterMap (rangeOf? "Uppercase")).toArray
+  let contents ← IO.FS.readFile input
+  let some firstLine := (contents.split '\n').toArray[0]?
+    | IO.eprintln s!"{input} is empty"
+      return 1
+  let version := (firstLine.dropWhile (· == '#')).trimAscii.copy
+  let mut lowerRanges := #[]
+  let mut upperRanges := #[]
+  for line in contents.split '\n' do
+    if let some r := rangeOf? "Lowercase" line then lowerRanges := lowerRanges.push r
+    if let some r := rangeOf? "Uppercase" line then upperRanges := upperRanges.push r
+  let lower := merge lowerRanges
+  let upper := merge upperRanges
   if lower.isEmpty || upper.isEmpty then
     IO.eprintln s!"{input} doesn't assign the Lowercase and Uppercase properties"
     return 1

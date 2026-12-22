@@ -4,16 +4,13 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Author: David Thrane Christiansen
 -/
 module
+
 public import Verso.Doc.ArgParse
 public import Verso.Hint
 public import Verso.SmartSuggestions
 public import VersoStem.Citation.Locator
 
 set_option doc.verso true
-
-/-!
-The arguments of citation roles and the resolution of citation labels.
--/
 
 namespace Verso.Stem.Citation
 
@@ -38,7 +35,9 @@ structure CiteConfig where
   citations : Array CiteArg
   /-- The part of the work that the citation points to. -/
   locator : Locator := {}
-  /-- Whether the citation cites only the understood parts of references that couldn't be imported. -/
+  /--
+  Whether the citation cites only the readable parts of references that failed to import.
+  -/
   allowImportErrors : Bool := false
 
 section
@@ -60,7 +59,8 @@ def locatorKind : ValDesc m LocatorKind where
   description := "kind of the cited part (`lemma`, `section`, `page`, ...)"
   signature := .String ∪ .Ident
   get v := do
-    let name ← match v with
+    let name ←
+      match v with
       | .name n => pure n.getId.toString
       | .str s => pure s.getString
       | other => throwErrorAt other.syntax "Expected a locator kind, got {other.syntax}"
@@ -84,14 +84,16 @@ The arguments are one or more labels, followed by the optional named arguments {
 {lit}`index` of a locator, and the flag {lit}`allowImportErrors`.
 -/
 partial def CiteConfig.parse : ArgParse m CiteConfig :=
-  (fun first rest kind index allowImportErrors =>
-      { citations := (first :: rest).toArray, locator := { kind, index }, allowImportErrors })
-    <$> .positional `citation citeArg
-    <*> .many (.positional `citation citeArg)
-    <*> .named `kind locatorKind true
+  (fun first rest kind index allowImportErrors => {
+        citations := (first :: rest).toArray
+        locator := { kind, index }
+        allowImportErrors
+      })
+      <$> .positional `citation citeArg
+    <*> .many (.positional `citation citeArg) <*> .named `kind locatorKind true
     <*> .named `index locatorIndex true
     <*> .flag `allowImportErrors false
-      (some "Cite only the understood parts of references that couldn't be imported completely")
+      (some "Cite only the readable parts of references that failed to import completely")
 
 instance : FromArgs CiteConfig m where
   fromArgs := CiteConfig.parse
@@ -115,31 +117,41 @@ Resolves a citation label to the constant that it names.
 
 A label is an identifier, or a string that stands for a name with one component. The constant's type
 must satisfy {name}`accepts`. A name that doesn't resolve is an error with the nearest names of
-acceptable constants as suggestions.
+constants as suggestions, among those whose types satisfy {name}`suggestable`.
 -/
-def resolveCitation {m : Type → Type}
-    [Monad m] [MonadEnv m] [MonadError m] [MonadLiftT CoreM m]
-    (arg : CiteArg) (accepts : Expr → Bool) : m Name := do
+def resolveCitation
+    {m : Type → Type} [Monad m] [MonadEnv m] [MonadError m] [MonadLiftT CoreM m]
+    (arg : CiteArg) (accepts : Expr → m Bool) (suggestable : Environment → Expr → Bool)
+    : m Name := do
   let ident : Ident := ⟨mkIdentFrom arg.stx arg.name⟩
-  let decl? : Option Name ← (liftM <| try
-      some <$> realizeGlobalConstNoOverloadWithInfo ident
-    catch _ => pure none : CoreM (Option Name))
+  let decl? : Option Name ←
+    (liftM <|
+        try
+          some <$> realizeGlobalConstNoOverloadWithInfo ident
+        catch _ =>
+          pure none
+      : CoreM (Option Name))
   match decl? with
   | some decl =>
     let type := (← getConstInfo decl).type
-    unless accepts type do
+    unless ← accepts type do
       throwErrorAt arg.stx "Can't cite '{decl}': its type is{indentExpr type}"
     return decl
   | none =>
     let env ← getEnv
-    let decls := env.constants.fold (init := #[]) fun out n info =>
-      if !n.isInternal && accepts info.type then out.push n else out
+    let suggestable := suggestable env
+    let decls :=
+      env.constants.fold (init := #[]) fun out n info =>
+        if !n.isInternal && suggestable info.type then out.push n else out
     let names ← (liftM (decls.mapM fun d => unresolveNameGlobal d : CoreM (Array Name)) : m _)
     let byText : Array (String × Name) := names.map fun n => (n.toString (escape := false), n)
     let close := smartSuggestions (byText.map (·.1)) arg.name.toString
-    let suggestions : Array Meta.Hint.Suggestion := close.filterMap fun text =>
-      (byText.find? (·.1 == text)).map fun (_, n) => (suggestionText arg n : String)
+    let suggestions : Array Meta.Hint.Suggestion :=
+      close.filterMap fun text =>
+        (byText.find? (·.1 == text)).map fun (_, n) => (suggestionText arg n : String)
     let hint ←
-      if suggestions.isEmpty then pure m!""
-      else (hintAt arg.stx "Use the name of a reference" suggestions : CoreM _)
+      if suggestions.isEmpty then
+        pure m!""
+      else
+        (hintAt arg.stx "Use the name of a reference" suggestions : CoreM _)
     throwErrorAt arg.stx m!"Unknown reference '{arg.label}'{hint}"

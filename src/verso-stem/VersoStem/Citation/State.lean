@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Author: David Thrane Christiansen
 -/
 module
+
 public import Lean.Data.Json
 public import Std.Data.HashMap
 public import Std.Data.HashSet
@@ -89,14 +90,20 @@ text and year get the year suffixes {lit}`a`, {lit}`b`, and so on.
 -/
 def references [Source ρ] (state : CitationState ρ) : Array (CitedReference ρ) := Id.run do
   -- Each reference's sort key and the author text and year that its suffix depends on.
-  let keyed := state.cited.map fun (label, reference) =>
-    (Source.sortKey reference, label, reference, (Source.authorText reference, Source.year reference))
+  let keyed :=
+    state.cited.map fun (label, reference) => (
+      Source.sortKey reference,
+      label,
+      reference,
+      (Source.authorText reference, Source.year reference)
+    )
   let sorted := keyed.qsort fun (k1, l1, _) (k2, l2, _) => k1 < k2 || (k1 == k2 && l1.cmp l2 == .lt)
   -- The number of references that share each author text and year.
   let mut groupSizes : Std.HashMap (String × String) Nat := {}
   for (_, _, _, group) in sorted do
     groupSizes := groupSizes.insert group (groupSizes.getD group 0 + 1)
-  let uses : Std.HashMap Lean.Name (Array CiteUse) := .ofList state.uses.toList
+  let uses : Std.HashMap Lean.Name (Array CiteUse) :=
+    ({} : Std.HashMap Lean.Name (Array CiteUse)).insertMany state.uses
   let mut seen : Std.HashMap (String × String) Nat := {}
   let mut out : Array (CitedReference ρ) := #[]
   let mut ids : Std.HashSet Slug := {}

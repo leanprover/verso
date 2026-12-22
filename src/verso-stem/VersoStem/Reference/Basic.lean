@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Author: David Thrane Christiansen
 -/
 module
+
 public import Lean.ToExpr
 public import Lean.Data.Json
 public import VersoStem.Author
@@ -87,7 +88,7 @@ private def isOneGroup (s : String) : Bool := Id.run do
   let mut depth := 0
   let mut i := 0
   let n := s.length
-  for c in s.toList do
+  for c in s do
     i := i + 1
     if c == '{' then
       depth := depth + 1
@@ -97,29 +98,80 @@ private def isOneGroup (s : String) : Bool := Id.run do
   return false
 
 /--
+Splits TeX source at the last space or {lit}`~` outside of braces into the text in front of it and
+the last word.
+-/
+private def splitLastWord (s : String) : String × String := Id.run do
+  let mut depth := 0
+  let mut split : Option (s.Pos × s.Pos) := none
+  let mut p := s.startPos
+  while h : p ≠ s.endPos do
+    let c := p.get h
+    let next := p.next h
+    if c == '{' then
+      depth := depth + 1
+    else if c == '}' then
+      depth := depth - 1
+    else if depth == 0 && (c == ' ' || c == '~') then
+      split := some (p, next)
+    p := next
+  match split with
+  | some (stop, start) => (s.extract s.startPos stop, s.extract start s.endPos)
+  | none => ("", s)
+
+/--
 Converts a name that BibTeX's rules split into parts.
 
 Each part is converted to plain text with {name}`convert`. A name that is a single brace group, such
-as {lit}`{Barnes and Noble, Inc.}`, is the name of an organization and isn't split.
+as {lit}`{Barnes and Noble, Inc.}`, is the name of an organization and isn't split. A family name
+that starts with a particle that ends in an apostrophe, such as {lit}`d’Alembert`, is split into
+the particle and the family name. A particle that is joined to the family name by a hyphen, as in
+{lit}`al-Hassan`, is part of the family name.
 -/
 def nameOfBibTeX [Monad m] (convert : String → m String) (name : BibTeX.Name) : m Author.Name := do
-  let isGroup := name.first.isEmpty && name.von.isEmpty && name.jr.isEmpty &&
-    isOneGroup name.last && (BibTeX.Name.tokens name.last).size == 1
+  let isGroup :=
+    name.first.isEmpty && name.von.isEmpty && name.jr.isEmpty && isOneGroup name.last
+      && (BibTeX.Name.tokens name.last).size == 1
   if isGroup then
     return { display := ← convert name.last, parts := none }
+  let (vonSource, lastSource) :=
+    match name.von.isEmpty, BibTeX.Name.splitApostropheParticle? name.last with
+    | true, some (particle, family) => (particle, family)
+    | false, _ =>
+      if name.vonHyphen then
+        let (particle, joined) := splitLastWord name.von
+        (particle, joined ++ "-" ++ name.last)
+      else
+        (name.von, name.last)
+    | true, none => (name.von, name.last)
   let given ← convert name.first
-  let von ← convert name.von
-  let family ← convert name.last
+  let von ← convert vonSource
+  let family ← convert lastSource
   let jr ← convert name.jr
   let nonempty (s : String) : Option String := if s.isEmpty then none else some s
-  let display := " ".intercalate ([given, von, family].filter (!·.isEmpty))
+  let lastName := if von.isEmpty then family else Author.Name.joinParticle von family
+  let display :=
+    if given.isEmpty then
+      lastName
+    else if lastName.isEmpty then
+      given
+    else
+      given ++ " " ++ lastName
   let display := if jr.isEmpty then display else s!"{display}, {jr}"
-  return { display, parts := some {
-    family := nonempty family, given := nonempty given, nonDroppingParticle := nonempty von
-    suffix := (nonempty jr).map .afterComma } }
+  return {
+    display
+    parts :=
+      some {
+        family := nonempty family
+        given := nonempty given
+        nonDroppingParticle := nonempty von
+        suffix := (nonempty jr).map .afterComma
+      }
+  }
 
 /-- Removes the braces from text, which is how names written in Lean are read. -/
-def stripBraces (s : String) : String := s.toList.filter (· ∉ ['{', '}']) |> String.ofList
+def stripBraces (s : String) : String :=
+  s.foldl (fun out c => if c == '{' || c == '}' then out else out.push c) ""
 
 /--
 Reads names with BibTeX's rules.
@@ -129,15 +181,26 @@ Names are separated by {lit}`and`, and each one has the form {lit}`First von Las
 -/
 def NameList.ofString (value : String) : NameList :=
   let list := BibTeX.NameList.parse value
-  { names := list.names.map fun n => Id.run (nameOfBibTeX (pure ∘ stripBraces) n), others := list.others }
+  {
+    names := list.names.map fun n => Id.run (nameOfBibTeX (pure ∘ stripBraces) n)
+    others := list.others
+  }
 
 instance : Coe String NameList := ⟨NameList.ofString⟩
 
-instance : Coe (Array String) NameList where
-  coe names := { names := names.flatMap (NameList.ofString · |>.names) }
+/--
+Combines the name lists of several fields, in order.
 
-instance : Coe (List String) NameList where
-  coe names := { names := names.toArray.flatMap (NameList.ofString · |>.names) }
+The result ends in “and others” when any of the lists does.
+-/
+def NameList.ofStrings (values : Array String) : NameList :=
+  values.foldl (init := {}) fun out value =>
+    let list := NameList.ofString value
+    { names := out.names ++ list.names, others := out.others || list.others }
+
+instance : Coe (Array String) NameList := ⟨NameList.ofStrings⟩
+
+instance : Coe (List String) NameList := ⟨(NameList.ofStrings ·.toArray)⟩
 
 instance : Coe (Array Author.Name) NameList := ⟨fun names => { names }⟩
 
@@ -162,7 +225,11 @@ instance : OfNat (Option Date) n := ⟨some { start := { year := n } }⟩
 /-- The text of a date part in ISO 8601 form, such as {lit}`1984-05`. -/
 def DatePart.iso (d : DatePart) : String :=
   let pad (n : Nat) := if n < 10 then s!"0{n}" else toString n
-  let year := toString d.year
+  -- ISO 8601 writes a year with at least four digits.
+  let year :=
+    let digits := toString d.year.natAbs
+    let digits := "".pushn '0' (4 - digits.length) ++ digits
+    if d.year < 0 then "-" ++ digits else digits
   match d.month, d.day with
   | some m, some day => s!"{year}-{pad m}-{pad day}"
   | some m, none => s!"{year}-{pad m}"
@@ -174,30 +241,45 @@ def Date.iso (d : Date) : String :=
   | some stop => s!"{d.start.iso}/{stop.iso}"
   | none => d.start.iso
 
+/-- The number of days in a month of a year in the Gregorian calendar. -/
+def daysInMonth (year : Int) (month : Nat) : Nat :=
+  match month with
+  | 2 => if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) then 29 else 28
+  | 4 | 6 | 9 | 11 => 30
+  | _ => 31
+
+/-- Checks whether a day is a day of a month of a year. -/
+def isDayOf (year : Int) (month day : Nat) : Bool :=
+  1 ≤ month && month ≤ 12 && 1 ≤ day && day ≤ daysInMonth year month
+
 /-- Reads a date part in ISO 8601 form. -/
-def DatePart.ofIso? (s : String) : Option DatePart := do
-  let parts := s.trimAscii.toString.splitOn "-"
-  let (neg, parts) := if parts.head? == some "" then (true, parts.drop 1) else (false, parts)
-  let num (p : String) : Option Nat := if p.isEmpty then none else p.toNat?
-  let year (y : String) : Option Int := (num y).map fun n => if neg then -(n : Int) else n
+private def datePartOfIso? (s : String.Slice) : Option DatePart := do
+  let parts := (s.trimAscii.split '-').toArray
+  let (neg, parts) := if parts[0]?.any (·.isEmpty) then (true, parts.extract 1) else (false, parts)
+  let num (p : String.Slice) : Option Nat := if p.isEmpty then none else p.toNat?
+  let year (y : String.Slice) : Option Int := (num y).map fun n => if neg then -(n : Int) else n
   match parts with
-  | [y] => pure { year := ← year y }
-  | [y, m] =>
+  | #[y] => pure { year := ← year y }
+  | #[y, m] =>
     let m ← num m
     guard (1 ≤ m && m ≤ 12)
     pure { year := ← year y, month := m }
-  | [y, m, d] =>
+  | #[y, m, d] =>
+    let y ← year y
     let m ← num m
     let d ← num d
-    guard (1 ≤ m && m ≤ 12 && 1 ≤ d && d ≤ 31)
-    pure { year := ← year y, month := m, day := d }
+    guard (isDayOf y m d)
+    pure { year := y, month := m, day := d }
   | _ => none
+
+/-- Reads a date part in ISO 8601 form. -/
+def DatePart.ofIso? (s : String) : Option DatePart := datePartOfIso? s.toSlice
 
 /-- Reads a date in ISO 8601 form, which is a range when two dates are separated by {lit}`/`. -/
 def Date.ofIso? (s : String) : Option Date :=
-  match s.trimAscii.toString.splitOn "/" with
-  | [d] => DatePart.ofIso? d |>.map ({ start := · })
-  | [a, b] => do pure { start := ← DatePart.ofIso? a, stop := ← DatePart.ofIso? b }
+  match (s.trimAscii.split '/').toArray with
+  | #[d] => datePartOfIso? d |>.map ({ start := · })
+  | #[a, b] => do pure { start := ← datePartOfIso? a, stop := ← datePartOfIso? b }
   | _ => none
 
 /-- A range of pages, or a single page. The ends are text, so pages such as {lit}`xii` work. -/
@@ -219,19 +301,21 @@ Ranges are separated by commas, and the ends of a range by an en dash, by {lit}`
 hyphen between digits.
 -/
 def PageRange.ofString (s : String) : Array PageRange :=
-  (s.splitOn ",").toArray.filterMap fun part =>
+  (s.split ',').toArray.filterMap fun part =>
     let part := part.trimAscii.toString
-    if part.isEmpty then none
+    if part.isEmpty then
+      none
     else
       let part := part.replace "--" "–" |>.replace "—" "–"
-      match part.splitOn "–" with
-      | [a, b] => some { start := a.trimAscii.toString, stop := some b.trimAscii.toString }
+      match (part.split '–').toArray with
+      | #[a, b] => some { start := a.trimAscii.copy, stop := some b.trimAscii.copy }
       | _ =>
-        match part.splitOn "-" with
-        | [a, b] =>
+        match (part.split '-').toArray with
+        | #[a, b] =>
           if a.all Char.isDigit && b.all Char.isDigit && !a.isEmpty && !b.isEmpty then
-            some { start := a, stop := some b }
-          else some { start := part }
+            some { start := a.copy, stop := some b.copy }
+          else
+            some { start := part }
         | _ => some { start := part }
 
 instance : Coe String (Array PageRange) := ⟨PageRange.ofString⟩
@@ -246,7 +330,8 @@ instance : OfNat Edition n := ⟨.number n⟩
 instance : OfNat (Option Edition) n := ⟨some (.number n)⟩
 
 instance : Coe String Edition where
-  coe s := match s.toNat? with
+  coe s :=
+    match s.toNat? with
     | some n => .number n
     | none => .text s
 
@@ -405,29 +490,33 @@ def nameFields (r : Reference) : Array (String × NameList) := #[
 
 /-- The rich-text fields of a reference that aren't empty, with their biblatex field names. -/
 def textFields (r : Reference) : Array (String × RefText.Text) :=
-  #[("title", r.title), ("subtitle", r.subtitle), ("titleaddon", r.titleaddon),
+  #[
+    ("title", r.title), ("subtitle", r.subtitle), ("titleaddon", r.titleaddon),
     ("booktitle", r.booktitle), ("booksubtitle", r.booksubtitle), ("maintitle", r.maintitle),
     ("journaltitle", r.journal), ("journalsubtitle", r.journalsubtitle),
     ("issuetitle", r.issuetitle), ("eventtitle", r.eventtitle), ("series", r.series),
     ("type", r.type'), ("howpublished", r.howpublished), ("note", r.note),
-    ("addendum", r.addendum), ("version", r.version), ("venue", r.venue)].filter
-    (!RefText.isEmpty ·.2)
+    ("addendum", r.addendum), ("version", r.version), ("venue", r.venue)
+  ].filter (! RefText.isEmpty ·.2)
 
 /-- The literal lists of a reference that aren't empty, with their biblatex field names. -/
 def listFields (r : Reference) : Array (String × Array RefText.Text) :=
-  #[("publisher", r.publisher), ("institution", r.institution),
-    ("organization", r.organization), ("location", r.location)].filter (!·.2.isEmpty)
+  #[
+    ("publisher", r.publisher), ("institution", r.institution),
+    ("organization", r.organization), ("location", r.location)
+  ].filter (!·.2.isEmpty)
 
 /-- The short literal fields of a reference that are present, with their biblatex field names. -/
 def literalFields (r : Reference) : Array (String × String) :=
-  #[("editortype", r.editortype), ("editoratype", r.editoratype),
+  #[
+    ("editortype", r.editortype), ("editoratype", r.editoratype),
     ("editorbtype", r.editorbtype), ("editorctype", r.editorctype),
     ("nameatype", r.nameatype), ("namebtype", r.namebtype), ("namectype", r.namectype),
     ("volume", r.volume), ("volumes", r.volumes), ("number", r.number), ("issue", r.issue),
     ("chapter", r.chapter), ("part", r.part), ("eid", r.eid),
     ("edition", r.edition.map (·.text')), ("pagetotal", r.pagetotal), ("doi", r.doi),
-    ("url", r.url), ("isbn", r.isbn), ("issn", r.issn), ("langid", r.langid)].filterMap
-    fun (n, v?) => v?.map (n, ·)
+    ("url", r.url), ("isbn", r.isbn), ("issn", r.issn), ("langid", r.langid)
+  ].filterMap fun (n, v?) => v?.map (n, ·)
 
 /-- Checks whether a reference has a date or a publication state. -/
 def hasDate (r : Reference) : Bool := r.date.isSome || r.pubstate.isSome
@@ -446,32 +535,50 @@ def missingFields (r : Reference) : Array String := Id.run do
   let date := r.hasDate
   match r.type with
   | .article =>
-    out := need (!r.author.isEmpty) "author" out |> need title "title" |> need (!r.journal.isEmpty) "journal"
-      |> need date "date"
+    out :=
+      need (!r.author.isEmpty) "author" out
+        |> need title "title"
+        |> need (!r.journal.isEmpty) "journal"
+        |> need date "date"
   | .book | .unpublished =>
     out := need (!r.author.isEmpty) "author" out |> need title "title" |> need date "date"
   | .inbook | .incollection | .inproceedings =>
-    out := need (!r.author.isEmpty) "author" out |> need title "title"
-      |> need (!r.booktitle.isEmpty) "booktitle" |> need date "date"
+    out :=
+      need (!r.author.isEmpty) "author" out
+        |> need title "title"
+        |> need (!r.booktitle.isEmpty) "booktitle"
+        |> need date "date"
   | .collection =>
     out := need (!r.editor.isEmpty) "editor" out |> need title "title" |> need date "date"
   | .proceedings =>
     out := need title "title" out |> need date "date"
   | .phdThesis | .mastersThesis | .techReport =>
-    out := need (!r.author.isEmpty) "author" out |> need title "title"
-      |> need (!r.institution.isEmpty) "institution" |> need date "date"
+    out :=
+      need (!r.author.isEmpty) "author" out
+        |> need title "title"
+        |> need (!r.institution.isEmpty) "institution"
+        |> need date "date"
   | .thesis | .report =>
-    out := need (!r.author.isEmpty) "author" out |> need title "title"
-      |> need (!r.type'.isEmpty) "type" |> need (!r.institution.isEmpty) "institution"
-      |> need date "date"
+    out :=
+      need (!r.author.isEmpty) "author" out
+        |> need title "title"
+        |> need (!r.type'.isEmpty) "type"
+        |> need (!r.institution.isEmpty) "institution"
+        |> need date "date"
   | .online =>
-    out := need authorOrEditor "author or editor" out |> need title "title" |> need date "date"
-      |> need (r.url.isSome || r.doi.isSome || r.eprint.isSome) "url, doi or eprint"
+    out :=
+      need authorOrEditor "author or editor" out
+        |> need title "title"
+        |> need date "date"
+        |> need (r.url.isSome || r.doi.isSome || r.eprint.isSome) "url, doi or eprint"
   | .manual | .misc | .software | .dataset | .booklet =>
     out := need authorOrEditor "author or editor" out |> need title "title" |> need date "date"
   | .patent =>
-    out := need (!r.author.isEmpty) "author" out |> need title "title"
-      |> need r.number.isSome "number" |> need date "date"
+    out :=
+      need (!r.author.isEmpty) "author" out
+        |> need title "title"
+        |> need r.number.isSome "number"
+        |> need date "date"
   | .other _ => pure ()
   return out
 
@@ -480,11 +587,8 @@ def textProblems (r : Reference) : Array String :=
   let texts := r.textFields ++ (r.listFields.flatMap fun (n, ts) => ts.map (n, ·)) ++ r.fields
   texts.flatMap fun (n, t) => (RefText.problems t).map (s!"The field `{n}` contains {·}")
 
-/--
-The names that stand for a work's creators: its authors, or else its editors.
--/
-def creators (r : Reference) : NameList :=
-  if !r.author.isEmpty then r.author else r.editor
+/-- The names that stand for a work's creators: its authors, or else its editors. -/
+def creators (r : Reference) : NameList := if !r.author.isEmpty then r.author else r.editor
 
 /-- The year of a work, if it has a date. -/
 def year? (r : Reference) : Option Int := r.date.map (·.start.year)
@@ -495,15 +599,18 @@ def familyText (n : Author.Name) : String :=
   | some p =>
     let family := p.family.getD n.display
     match p.nonDroppingParticle with
-    | some particle => s!"{particle} {family}"
+    | some particle => Author.Name.joinParticle particle family
     | none => family
   | none => n.display
 
 /-- The key that sorts a name: family name, particle, given names and suffix, folded for sorting. -/
 def nameSortKey (n : Author.Name) : String :=
-  let parts := match n.parts with
-    | some p => [p.family.getD "", p.nonDroppingParticle.getD "", p.droppingParticle.getD "",
-        p.given.getD "", (p.suffix.map Author.Name.Suffix.text).getD ""]
+  let parts :=
+    match n.parts with
+    | some p => [
+      p.family.getD "", p.nonDroppingParticle.getD "", p.droppingParticle.getD "",
+      p.given.getD "", (p.suffix.map Author.Name.Suffix.text).getD ""
+    ]
     | none => [n.display]
   Unicode.foldForSort (" ".intercalate (parts.filter (!·.isEmpty)))
 

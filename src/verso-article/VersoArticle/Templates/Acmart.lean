@@ -281,7 +281,7 @@ def Template.acmart : Template where
     let tex ← renderArticleTeX doc state options.citations
     let document fontPreamble := acmartDocument options fontPreamble md
       state.texPackages.toList state.texPreambleItems.toList tex
-    let fonts ← fontSetup options.engine options.fonts (document "").asString
+    let fonts ← fontSetup options.engine options.fonts (tex.typesetText (document ""))
     writeTeX outDir options.engine (document fonts.preamble) tex.extraFiles fonts.files tex.images
   citations edition :=
     (fromJson? (α := AcmartOptions) edition.options).map (·.citations) |>.mapError fun e =>

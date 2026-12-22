@@ -4,10 +4,12 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Author: David Thrane Christiansen
 -/
 module
+
 public import Std.Data.HashMap
 public import Lean.Data.Json
 public import Lean.ToExpr
 public import VersoStem.BibTeX.Parser
+import VersoUtil.Strings
 
 set_option doc.verso true
 
@@ -19,6 +21,7 @@ inheritance.
 -/
 
 namespace Verso.Stem.BibTeX
+open Verso.Strings (ofLatin1)
 
 open Lean (Position Json ToJson FromJson ToExpr)
 
@@ -54,7 +57,9 @@ def Entry.toBibTeX (entry : Entry) : String := Id.run do
   let (openDelim, closeDelim) := if entry.key.contains '}' then ("(", ")") else ("{", "}")
   let mut out := s!"@{entry.type}{openDelim}{entry.key}"
   for (name, value) in entry.fields do
-    out := out ++ s!",\n  {name} = \{{value}}"
+    out :=
+      out ++ s!",\
+        \n  {name} = \{{value}}"
   return out ++ s!"\n{closeDelim}\n"
 
 /-- A BibTeX database. -/
@@ -75,6 +80,15 @@ structure Database where
   fieldSources : Array (Array (String × String × Position)) := #[]
   /-- The names of the fields that each entry inherits from its {lit}`crossref` parent. -/
   inheritedFields : Array (Array String) := #[]
+  /--
+  The macros that the fields of the database's entries use without a definition.
+
+  {open Database}
+
+  An undefined macro expands to empty text. There is one array for each entry, in the order of
+  {name}`entries`. Each pair holds a field's name and the name of an undefined macro in its value.
+  -/
+  undefinedMacros : Array (Array (String × String)) := #[]
 
 /--
 Builds a database from entries.
@@ -83,9 +97,17 @@ When two entries have the same key up to letter case, lookup finds the first one
 -/
 def Database.ofEntries (entries : Array Entry) (preamble : String := "") : Database := Id.run do
   let mut index : Std.HashMap String Nat := {}
-  for h : i in [0:entries.size] do
+  for h : i in 0...entries.size do
     index := index.insertIfNew entries[i].key.toLower i
-  return ⟨entries, preamble, index, #[], #[], #[]⟩
+  return {
+    entries
+    preamble
+    index
+    sources := #[]
+    fieldSources := #[]
+    inheritedFields := #[]
+    undefinedMacros := #[]
+  }
 
 instance : Inhabited Database := ⟨.ofEntries #[]⟩
 
@@ -94,26 +116,32 @@ def Database.source? (db : Database) (i : Nat) : Option (String × Position) := 
 
 /-- The file and position of a field of an entry of a database, when they are known. -/
 def Database.fieldSource? (db : Database) (i : Nat) (field : String) : Option (String × Position) :=
-  db.fieldSources[i]? >>= (·.findSome? fun (name, file, pos) =>
-    if name == field then some (file, pos) else none)
+  db.fieldSources[i]?
+    >>= (·.findSome? fun (name, file, pos) => if name == field then some (file, pos) else none)
 
 /-- Checks whether an entry of a database inherits a field from its {lit}`crossref` parent. -/
 def Database.inherits (db : Database) (i : Nat) (field : String) : Bool :=
   (db.inheritedFields[i]?.getD #[]).contains field
 
+/-- The undefined macros that are used in the value of a field of an entry. -/
+def Database.undefinedMacros? (db : Database) (i : Nat) (field : String) : Array String :=
+  (db.undefinedMacros[i]?.getD #[]).filterMap fun (f, m) => if f == field then some m else none
+
 /-- Finds the position of the entry that has a key. Letter case in the key is insignificant. -/
-def Database.findIdx? (db : Database) (key : String) : Option Nat :=
-  db.index[key.toLower]?
+def Database.findIdx? (db : Database) (key : String) : Option Nat := db.index[key.toLower]?
 
 /-- Finds the entry that has a key. Letter case in the key is insignificant. -/
 def Database.find? (db : Database) (key : String) : Option Entry := do
   db.entries[← db.findIdx? key]?
 
 instance : ToJson Database where
-  toJson db := .mkObj [
-    ("preamble", db.preamble), ("entries", ToJson.toJson db.entries),
-    ("sources", ToJson.toJson db.sources), ("fieldSources", ToJson.toJson db.fieldSources),
-    ("inheritedFields", ToJson.toJson db.inheritedFields)]
+  toJson db :=
+    .mkObj [
+      ("preamble", db.preamble), ("entries", ToJson.toJson db.entries),
+      ("sources", ToJson.toJson db.sources), ("fieldSources", ToJson.toJson db.fieldSources),
+      ("inheritedFields", ToJson.toJson db.inheritedFields),
+      ("undefinedMacros", ToJson.toJson db.undefinedMacros)
+    ]
 
 instance : FromJson Database where
   fromJson? json := private do
@@ -122,7 +150,14 @@ instance : FromJson Database where
     let sources ← json.getObjValAs? (Array (String × Position)) "sources"
     let fieldSources ← json.getObjValAs? (Array (Array (String × String × Position))) "fieldSources"
     let inheritedFields ← json.getObjValAs? (Array (Array String)) "inheritedFields"
-    return { Database.ofEntries entries preamble with sources, fieldSources, inheritedFields }
+    let undefinedMacros ← json.getObjValAs? (Array (Array (String × String))) "undefinedMacros"
+    return {
+      Database.ofEntries entries preamble with
+      sources
+      fieldSources
+      inheritedFields
+      undefinedMacros
+    }
 
 /-- The macros that are defined before the first file is read. -/
 def defaultMacros : Array (String × String) := #[
@@ -135,9 +170,10 @@ def defaultMacros : Array (String × String) := #[
 def collapseWhitespace (text : String) : String := Id.run do
   let mut out := ""
   let mut afterSpace := false
-  for c in text.toList do
+  for c in text do
     if isWhitespace c then
-      unless afterSpace do out := out.push ' '
+      unless afterSpace do
+        out := out.push ' '
       afterSpace := true
     else
       out := out.push c
@@ -146,16 +182,24 @@ def collapseWhitespace (text : String) : String := Id.run do
 
 end
 
+/-- An entry that has been loaded, with where it and its fields come from. -/
+private structure Loaded where
+  entry : Entry
+  /-- The file and position of the entry. -/
+  source : String × Position
+  /-- The name, file and position of each field. -/
+  fieldSources : Array (String × String × Position)
+  /-- The names of the fields that the entry inherits. -/
+  inherited : Array String := #[]
+  /-- The name of each field whose value uses an undefined macro, and the name of the macro. -/
+  undefined : Array (String × String) := #[]
+
 /-- The state of a load. -/
 private structure Loader where
-  macros : Std.HashMap String String := .ofList defaultMacros.toList
-  entries : Array Entry := #[]
-  /-- The file and position of each entry. -/
-  sources : Array (String × Position) := #[]
-  /-- The name, file and position of each field of each entry. -/
-  fieldSources : Array (Array (String × String × Position)) := #[]
-  /-- The names of the fields that each entry inherits. -/
-  inheritedFields : Array (Array String) := #[]
+  macros : Std.HashMap String String := ({} : Std.HashMap String String).insertMany defaultMacros
+  /-- The undefined macros that each macro's definition uses. -/
+  macroUndefined : Std.HashMap String (Array String) := {}
+  entries : Array Loaded := #[]
   index : Std.HashMap String Nat := {}
   preamble : String := ""
   keys : Std.HashSet String := {}
@@ -163,18 +207,21 @@ private structure Loader where
 
 private abbrev LoadM := StateM Loader
 
-private def log (severity : Severity) (file : String) (pos : Position) (text : String) :
-    LoadM Unit :=
+private def log (severity : Severity) (file : String) (pos : Position) (text : String)
+    : LoadM Unit :=
   modify fun s => { s with messages := s.messages.push { severity, file, pos, text } }
 
 /--
-Expands the macros of a value and joins its parts.
+Expands the macros of a value and joins its parts, returning the result and the names of the
+undefined macros that the value uses.
 
 The macro {name}`defining?` is the one that the value defines.
 -/
-private def expand (file : String) (pos : Position) (parts : Array ValuePart)
-    (defining? : Option String := none) : LoadM String := do
+private def expand
+    (file : String) (pos : Position) (parts : Array ValuePart) (defining? : Option String := none)
+    : LoadM (String × Array String) := do
   let mut out := ""
+  let mut undefined := #[]
   for part in parts do
     match part with
     | .braced text | .quoted text | .number text => out := out ++ text
@@ -184,9 +231,12 @@ private def expand (file : String) (pos : Position) (parts : Array ValuePart)
         log .warning file pos s!"macro `{name}` is used in its own definition"
       else if let some value := (← get).macros[name]? then
         out := out ++ value
+        -- A macro whose definition uses undefined macros passes them on to its uses.
+        undefined := undefined ++ (← get).macroUndefined.getD name #[]
       else
         log .warning file pos s!"macro `{name}` is undefined"
-  return collapseWhitespace out
+        undefined := undefined.push name
+  return (collapseWhitespace out, undefined)
 
 /-- Removes the space at each end of a collapsed value. -/
 private def trimValue (value : String) : String :=
@@ -195,34 +245,41 @@ private def trimValue (value : String) : String :=
 
 private def loadItem (file : String) : Item → LoadM Unit
   | .preamble pos value => do
-    let text ← expand file pos value
+    let (text, _) ← expand file pos value
     modify fun s => { s with preamble := s.preamble ++ text }
   | .string pos name value? => do
     let name := name.toLower
     -- A definition with a syntax error defines the macro as its own name.
-    let text ← match value? with
+    let (text, undefined) ←
+      match value? with
       | some value => expand file pos value (defining? := some name)
-      | none => pure name
-    modify fun s => { s with macros := s.macros.insert name text }
+      | none => pure (name, #[])
+    modify fun s => {
+      s with
+      macros := s.macros.insert name text
+      macroUndefined := s.macroUndefined.insert name undefined
+    }
   | .incomplete pos value defining? => do
     discard <| expand file pos value (defining? := defining?.map (·.toLower))
   | .entry pos type key fields => do
     let mut entry : Entry := { key, type := type.toLower, fields := #[] }
     let mut positions := #[]
+    let mut undefined := #[]
     for field in fields do
       let name := field.name.toLower
-      let value := trimValue (← expand file field.pos field.value)
+      let (value, missing) ← expand file field.pos field.value
       if entry.fields.any (·.1 == name) then
         log .warning file field.pos s!"ignoring the extra `{name}` field of `{key}`"
       else
-        entry := { entry with fields := entry.fields.push (name, value) }
+        entry := { entry with fields := entry.fields.push (name, trimValue value) }
         positions := positions.push (name, file, field.pos)
-    modify fun s => { s with
+        undefined := undefined ++ missing.map (name, ·)
+    modify fun s => {
+      s with
       index := s.index.insert key.toLower s.entries.size
-      entries := s.entries.push entry
-      sources := s.sources.push (file, pos)
-      fieldSources := s.fieldSources.push positions
-      inheritedFields := s.inheritedFields.push #[] }
+      entries :=
+        s.entries.push { entry, source := (file, pos), fieldSources := positions, undefined }
+    }
 
 private def loadFile (file : String) (contents : String) : LoadM Unit := do
   let parsed := parse file contents (← get).keys
@@ -234,8 +291,9 @@ private def loadFile (file : String) (contents : String) : LoadM Unit := do
   -- Orders the messages of this file by position.
   modify fun s =>
     let fileMessages := s.messages.extract before s.messages.size
-    let sorted := fileMessages.qsort fun a b =>
-      a.pos.line < b.pos.line || (a.pos.line == b.pos.line && a.pos.column < b.pos.column)
+    let sorted :=
+      fileMessages.qsort fun a b =>
+        a.pos.line < b.pos.line || (a.pos.line == b.pos.line && a.pos.column < b.pos.column)
     { s with messages := s.messages.extract 0 before ++ sorted }
 
 /--
@@ -245,41 +303,55 @@ Each entry that refers to a parent gets the parent's fields that it lacks. The e
 processed in order, so an entry inherits from its parent's parent only when the parent comes first.
 -/
 private def inherit : LoadM Unit := do
-  for i in [0:(← get).entries.size] do
-    let s ← get
-    let entry := s.entries[i]!
-    let some ref := entry.field? "crossref" | continue
-    let some p := s.index[ref.toLower]? | continue
-    let some parent := s.entries[p]? | continue
-    let mut fields := entry.fields.map fun (name, value) =>
-      if name == "crossref" then (name, parent.key) else (name, value)
-    let mut positions := s.fieldSources[i]!
-    let parentPositions := s.fieldSources[p]!
+  let index := (← get).index
+  let original := (← get).entries
+  -- The entries in front of the current one have inherited their fields already.
+  let mut entries := #[]
+  for child in original do
+    let some ref := child.entry.field? "crossref"
+      | entries := entries.push child; continue
+    let some p := index[ref.toLower]?
+      | entries := entries.push child; continue
+    let parent? := if h : p < entries.size then some entries[p] else original[p]?
+    let some parent := parent?
+      | entries := entries.push child; continue
+    let mut fields :=
+      child.entry.fields.map fun (name, value) =>
+        if name == "crossref" then (name, parent.entry.key) else (name, value)
+    let mut positions := child.fieldSources
     let mut inherited := #[]
-    for (name, value) in parent.fields do
+    let mut undefined := child.undefined
+    for (name, value) in parent.entry.fields do
       unless name == "crossref" || fields.any (·.1 == name) do
         fields := fields.push (name, value)
         inherited := inherited.push name
-        if let some source := parentPositions.find? (·.1 == name) then
+        undefined := undefined ++ parent.undefined.filter (·.1 == name)
+        if let some source := parent.fieldSources.find? (·.1 == name) then
           positions := positions.push source
-    set { s with
-      entries := s.entries.set! i { entry with fields }
-      fieldSources := s.fieldSources.set! i positions
-      inheritedFields := s.inheritedFields.set! i inherited }
-  for i in [0:(← get).entries.size] do
-    let s ← get
-    let entry := s.entries[i]!
-    let (file, pos) := s.sources[i]!
-    let some ref := entry.field? "crossref" | continue
-    match s.index[ref.toLower]? >>= (s.entries[·]?) with
+    entries :=
+      entries.push {
+        child with
+        entry := { child.entry with fields }
+        fieldSources := positions
+        inherited
+        undefined
+      }
+  let mut checked := #[]
+  for child in entries do
+    let (file, pos) := child.source
+    let some ref := child.entry.field? "crossref"
+      | checked := checked.push child; continue
+    match index[ref.toLower]? >>= (entries[·]?) with
     | none =>
-      log .error file pos s!"`{entry.key}` has a crossref to `{ref}`, which doesn't exist"
-      let fields := entry.fields.filter (·.1 != "crossref")
-      modify fun s => { s with entries := s.entries.set! i { entry with fields } }
+      log .error file pos s!"`{child.entry.key}` has a crossref to `{ref}`, which doesn't exist"
+      let fields := child.entry.fields.filter (·.1 != "crossref")
+      checked := checked.push { child with entry := { child.entry with fields } }
     | some parent =>
-      if (parent.field? "crossref").isSome then
+      if (parent.entry.field? "crossref").isSome then
         log .warning file pos
-          s!"`{entry.key}` has a crossref to `{parent.key}`, which also has a crossref"
+          s!"`{child.entry.key}` has a crossref to `{parent.entry.key}`, which also has a crossref"
+      checked := checked.push child
+  modify fun s => { s with entries := checked }
 
 public section
 
@@ -296,7 +368,18 @@ def Database.ofFiles (files : Array (String × String)) : Database × Array Mess
       loadFile file contents
     inherit
   let ((), s) := load.run {}
-  (⟨s.entries, s.preamble, s.index, s.sources, s.fieldSources, s.inheritedFields⟩, s.messages)
+  (
+    ⟨
+      s.entries.map (·.entry),
+      s.preamble,
+      s.index,
+      s.entries.map (·.source),
+      s.entries.map (·.fieldSources),
+      s.entries.map (·.inherited),
+      s.entries.map (·.undefined)
+    ⟩,
+    s.messages
+  )
 
 /--
 Reads files and builds a database from their contents.
@@ -311,10 +394,14 @@ def Database.load (paths : Array System.FilePath) : IO (Database × Array Messag
     match String.fromUTF8? bytes with
     | some contents => files := files.push (path.toString, contents)
     | none =>
-      let contents := String.ofList (bytes.toList.map fun b => Char.ofNat b.toNat)
+      let contents := ofLatin1 bytes
       files := files.push (path.toString, contents)
-      encodingWarnings := encodingWarnings.push {
-        severity := .warning, file := path.toString, pos := ⟨1, 0⟩
-        text := "the file isn't valid UTF-8, so it was read as Latin-1" }
+      encodingWarnings :=
+        encodingWarnings.push {
+          severity := .warning
+          file := path.toString
+          pos := ⟨1, 0⟩
+          text := "the file isn't valid UTF-8, so it was read as Latin-1"
+        }
   let (db, messages) := Database.ofFiles files
   return (db, encodingWarnings ++ messages)

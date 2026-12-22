@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Author: David Thrane Christiansen
 -/
 module
+
 public import Lean.ToExpr
 public import Lean.Data.Json
 public import Verso.Doc
@@ -27,7 +28,7 @@ public section
 
 /-- The inlines that rich text in references has beyond Verso's own. -/
 inductive RefText.Inline where
-  /-- Text whose letter case styles leave unchanged, such as a proper noun in a title. -/
+  /-- Text whose letter case is preserved by citation styles, such as a proper noun in a title. -/
   | nocase
   /-- Raised text, as in ordinals. -/
   | superscript
@@ -78,11 +79,13 @@ def mathModeExpr : Lean.Doc.MathMode → Expr
 
 /-- The expression for the type of rich text. -/
 def textTypeExpr : Expr :=
-  mkApp (mkConst ``Lean.Doc.Inline [Lean.Level.zero]) (mkApp (mkConst ``Genre.Inline) (mkConst ``RefText))
+  mkApp (mkConst ``Lean.Doc.Inline [Lean.Level.zero])
+    (mkApp (mkConst ``Genre.Inline) (mkConst ``RefText))
 
 /-- The expression that builds rich text. -/
 partial def textExpr (t : Text) : Expr :=
-  let ctor (c : Lean.Name) := mkApp (mkConst c [Lean.Level.zero]) (mkApp (mkConst ``Genre.Inline) (mkConst ``RefText))
+  let ctor (c : Lean.Name) :=
+    mkApp (mkConst c [Lean.Level.zero]) (mkApp (mkConst ``Genre.Inline) (mkConst ``RefText))
   let arr (xs : Array Text) : Expr := arrayExpr textTypeExpr (xs.map textExpr)
   match t with
   | .text s => mkApp (ctor ``Lean.Doc.Inline.text) (ToExpr.toExpr s)

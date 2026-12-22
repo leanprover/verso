@@ -17,7 +17,7 @@ public section
 
 open Verso.Doc (Part)
 open Verso.Stem
-open Verso.Stem.Citation (placeBibliography citeDescr bibliographyDescr)
+open Verso.Stem.Citation (placeBibliography citeDescr bibliographyDescr anonymousCitations)
 
 namespace Verso.Genre.Article
 
@@ -155,6 +155,8 @@ where
             | .ok r => pure r
             | .error e => throw <| .userError e
           let view := forEdition edition doc
+          -- The names of the cited constants can identify the authors.
+          let view := if edition.anonymous then anonymousCitations view else view
           let view := match template.bibliographySection edition with
             | some title => placeBibliography view title (draft := cfg.draft)
             | none => view

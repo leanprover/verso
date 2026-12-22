@@ -50,6 +50,7 @@ public import VersoStem.Table
 public import VersoStem.StemGenre
 public import VersoStem.UnicodeTeX
 public import VersoStem.Unicode.Case
+public import VersoStem.Unicode.Compose
 public import VersoStem.Unicode.Accents
 public import VersoStem.Unicode.Fold
 public import VersoStem.LicenseInfo

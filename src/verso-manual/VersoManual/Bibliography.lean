@@ -421,7 +421,12 @@ inline_extension Inline.cite (citations : List Citable) (style : Style := .paren
 attribute [deprecated "Cite with the `citet`, `citep` and `citehere` roles" (since := "2026-12-21")] Inline.cite
 
 
-/-- The text of a {name}`Citable`'s inline content, with each problem that it has for a reference. -/
+/--
+Converts a {name}`Citable`'s field to reference text.
+
+Footnotes and images are dropped and other elements are replaced by their contents. Each of these
+losses produces a message that explains it.
+-/
 private partial def citableText (field : String) (inl : Doc.Inline Manual) :
     RefText.Text × Array String :=
   match inl with
@@ -444,18 +449,58 @@ where
       let (x, ps') := citableText field x
       (out.push x, ps ++ ps')
 
-/-- The plain text of a {name}`Citable`'s inline content. -/
-private def citablePlain (field : String) (inl : Doc.Inline Manual) : String :=
-  RefText.plain (citableText field inl).1
+/--
+Converts a {name}`Citable`'s field to plain text.
 
-/-- The months by their English names and three-letter abbreviations, in lower case. -/
+The messages explain the content that the conversion lost.
+-/
+private def citablePlain (field : String) (inl : Doc.Inline Manual) : String × Array String :=
+  let (content, problems) := citableText field inl
+  (RefText.plain content, problems)
+
+/--
+The number of a month, given as a number, an English name, or a three-letter abbreviation, in any
+case.
+-/
 private def monthNumber? (s : String) : Option Nat :=
-  let names := ["january", "february", "march", "april", "may", "june", "july", "august",
-    "september", "october", "november", "december"]
-  let s := s.trimAscii.toString.toLower
-  match names.idxOf? s with
-  | some i => some (i + 1)
-  | none => (names.map (·.take 3 |>.toString)).idxOf? s |>.map (· + 1) <|> s.toNat?
+  let s := s.trimAscii.copy.toLower
+  match s with
+  | "january" | "jan" => some 1
+  | "february" | "feb" => some 2
+  | "march" | "mar" => some 3
+  | "april" | "apr" => some 4
+  | "may" => some 5
+  | "june" | "jun" => some 6
+  | "july" | "jul" => some 7
+  | "august" | "aug" => some 8
+  | "september" | "sep" => some 9
+  | "october" | "oct" => some 10
+  | "november" | "nov" => some 11
+  | "december" | "dec" => some 12
+  | _ => s.toNat?
+
+/--
+Splits the text of a {name}`Citable`'s author into the parts of a name.
+
+The family name is the last word, as in {name}`Bibliography.lastName`. The words {lit}`de`,
+{lit}`van` and {lit}`la` in front of it are a particle that stays with it, and the words before
+them are the given names.
+-/
+private def citableNameParts (display : String) : Author.Name.Parts :=
+  let words := ((display.split ' ').filter (!·.isEmpty)).toArray.map (·.copy)
+  match words.back? with
+  | none => {}
+  | some family =>
+    let before := words.pop
+    let particleCount := (before.reverse.takeWhile (#["de", "van", "la"].contains ·)).size
+    let given := Verso.Strings.intercalate " " (before.extract 0 (before.size - particleCount))
+    let particle :=
+      Verso.Strings.intercalate " " (before.extract (before.size - particleCount) before.size)
+    {
+      family := some family
+      given := if given.isEmpty then none else some given
+      nonDroppingParticle := if particle.isEmpty then none else some particle
+    }
 
 /-- Converts a {name}`Citable` to a {name}`Stem.Reference` and the problems of the conversion. -/
 def Citable.toReferenceAndProblems (c : Citable) : Stem.Reference × Array String := Id.run do
@@ -463,24 +508,35 @@ def Citable.toReferenceAndProblems (c : Citable) : Stem.Reference × Array Strin
   let text (field : String) (inl : Doc.Inline Manual) : RefText.Text × Array String :=
     let (t, ps) := citableText field inl
     (RefText.normalize t, ps)
-  let names (inls : Array (Doc.Inline Manual)) : Stem.Reference.NameList :=
-    { names := inls.flatMap fun inl =>
-        (Stem.Reference.NameList.ofString (citablePlain "author" inl)).names }
+  -- A name's display text is the text as written, and its parts are guessed from that text.
+  let names (field : String) (inls : Array (Doc.Inline Manual))
+      : Stem.Reference.NameList × Array String :=
+    inls.foldl (init := ({}, #[])) fun (list, ps) inl =>
+      let (display, ps') := citablePlain field inl
+      let name : Author.Name := { display, parts := some (citableNameParts display) }
+      ({ list with names := list.names.push name }, ps ++ ps')
   let (title, ps) := text "title" c.title
   problems := problems ++ ps
+  let (author, ps) := names "author" c.authors
+  problems := problems ++ ps
   let base : Stem.Reference := {
-    title, author := names c.authors, date := some { start := { year := c.year } }, url := c.url }
+    title
+    author
+    date := some { start := { year := c.year } }
+    url := c.url
+  }
   match c with
   | .inProceedings p =>
     let (booktitle, ps) := text "booktitle" p.booktitle
     problems := problems ++ ps
     let (series, ps) := (p.series.map (text "series")).getD (.empty, #[])
     problems := problems ++ ps
-    return ({ base with
-      type := .inproceedings
-      booktitle := booktitle
-      series := series
-      editor := (p.editors.map names).getD {} }, problems)
+    let (editor, ps) := (p.editors.map (names "editor")).getD ({}, #[])
+    problems := problems ++ ps
+    return (
+      { base with type := .inproceedings, booktitle := booktitle, series := series, editor },
+      problems
+    )
   | .thesis p =>
     let (institution, ps) := text "university" p.university
     problems := problems ++ ps
@@ -488,25 +544,39 @@ def Citable.toReferenceAndProblems (c : Citable) : Stem.Reference × Array Strin
     problems := problems ++ ps
     return ({ base with type := .thesis, institution := #[institution], type' := degree }, problems)
   | .arXiv p =>
-    return ({ base with
-      type := .online
-      url := none
-      eprint := some { id := p.id, archive := some "arXiv" } }, problems)
+    return (
+      {
+        base with
+        type := .online
+        url := none
+        eprint := some { id := p.id, archive := some "arXiv" }
+      },
+      problems
+    )
   | .article p =>
     let (journal, ps) := text "journal" p.journal
     problems := problems ++ ps
-    let month := p.month.bind (monthNumber? ∘ citablePlain "month")
-    let volume := citablePlain "volume" p.volume
-    let number := citablePlain "number" p.number
-    let pages := (p.pages.map fun (a, b) => #[{ start := toString a, stop := some (toString b) }])
-      |>.getD #[]
-    return ({ base with
-      type := .article
-      journal := journal
-      pages := pages
-      volume := if volume.isEmpty then none else some volume
-      number := if number.isEmpty then none else some number
-      date := some { start := { year := c.year, month } } }, problems)
+    let (month, ps) := (p.month.map (citablePlain "month")).getD ("", #[])
+    problems := problems ++ ps
+    let month := monthNumber? month
+    let (volume, ps) := citablePlain "volume" p.volume
+    problems := problems ++ ps
+    let (number, ps) := citablePlain "number" p.number
+    problems := problems ++ ps
+    let pages :=
+      (p.pages.map fun (a, b) => #[{ start := toString a, stop := some (toString b) }]) |>.getD #[]
+    return (
+      {
+        base with
+        type := .article
+        journal := journal
+        pages := pages
+        volume := if volume.isEmpty then none else some volume
+        number := if number.isEmpty then none else some number
+        date := some { start := { year := c.year, month } }
+      },
+      problems
+    )
 
 instance : Stem.Citation.ToReference Citable where
   toReference c := c.toReferenceAndProblems.1

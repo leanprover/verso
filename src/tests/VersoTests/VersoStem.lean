@@ -8,3 +8,4 @@ import VersoTests.VersoStem.License
 import VersoTests.VersoStem.Author
 import VersoTests.VersoStem.Tags
 import VersoTests.VersoStem.UnicodeCase
+import VersoTests.VersoStem.UnicodeCompose

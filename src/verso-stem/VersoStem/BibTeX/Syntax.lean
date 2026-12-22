@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Author: David Thrane Christiansen
 -/
 module
+
 public import Lean.Data.Position
 
 set_option doc.verso true
@@ -88,7 +89,8 @@ deriving Repr, BEq, Inhabited
 
 /-- Formats a message with its file, line and column. -/
 def Message.toString (msg : Message) : String :=
-  let severity := match msg.severity with
+  let severity :=
+    match msg.severity with
     | .error => "error"
     | .warning => "warning"
   s!"{msg.file}:{msg.pos.line}:{msg.pos.column}: {severity}: {msg.text}"
@@ -100,8 +102,25 @@ Checks whether a character is whitespace in a database file.
 
 BibTeX treats spaces, tabs and line ends alike.
 -/
-def isWhitespace (c : Char) : Bool :=
-  c == ' ' || c == '\t' || c == '\n' || c == '\r'
+def isWhitespace (c : Char) : Bool := c == ' ' || c == '\t' || c == '\n' || c == '\r'
+
+/-- The position after the letter at {name}`p`, when it is {name}`c` in either case. -/
+private def skipLetter? {s : String.Slice} (p : s.Pos) (c : Char) : Option s.Pos :=
+  if h : p ≠ s.endPos then
+    if (p.get h).toLower == c then some (p.next h) else none
+  else
+    none
+
+/--
+The position after the word {lit}`and` at {name}`p` and the whitespace character after it.
+
+The word can be in either case. BibTeX separates the names in a field with such an {lit}`and`.
+-/
+def andAfter? {s : String.Slice} (p : s.Pos) : Option s.Pos := do
+  let p ← skipLetter? (← skipLetter? (← skipLetter? p 'a') 'n') 'd'
+  if h : p ≠ s.endPos then
+    if isWhitespace (p.get h) then return p.next h
+  none
 
 /--
 Checks whether a character can be part of an identifier.
@@ -109,6 +128,5 @@ Checks whether a character can be part of an identifier.
 Entry types, field names and macro names are identifiers.
 -/
 def isIdChar (c : Char) : Bool :=
-  c.val ≥ 32 &&
-    !(c == ' ' || c == '"' || c == '#' || c == '%' || c == '\'' || c == '(' || c == ')' ||
-      c == ',' || c == '=' || c == '{' || c == '}')
+  c.val ≥ 32 && !(c == ' ' || c == '"' || c == '#' || c == '%' || c == '\'' || c == '(' || c == ')'
+    || c == ',' || c == '=' || c == '{' || c == '}')

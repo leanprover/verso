@@ -86,7 +86,7 @@ def Template.latexArticle : Template where
     let document fontPreamble := latexArticleDocument options.engine fontPreamble tex.title
       (authorsToTeX md.authors) date state.texPackages.toList state.texPreambleItems.toList
       tex.abstract (tex.body ++ tex.sections)
-    let fonts ← fontSetup options.engine options.fonts (document "").asString
+    let fonts ← fontSetup options.engine options.fonts (tex.typesetText (document ""))
     writeTeX outDir options.engine (document fonts.preamble) tex.extraFiles fonts.files tex.images
   citations _ := .ok texCitations
   bibliographySection _ := none

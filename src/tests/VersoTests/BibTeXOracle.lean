@@ -7,6 +7,9 @@ module
 
 public import VersoStem.BibTeX
 import Errata
+import VersoUtil.Strings
+
+open Verso.Strings (intercalate ofLatin1 skipWhile)
 
 open Verso.Stem.BibTeX Errata
 open Lean (Json ToJson toJson)
@@ -44,7 +47,7 @@ that isn't valid UTF-8 is read as Latin-1 on both sides.
 def internal : String := "zz.oracle."
 
 /-- The fields whose names are compared. -/
-def nameFields : List String := ["author", "editor"]
+def nameFields : Array String := #["author", "editor"]
 
 /-- The directory of the corpus files that are written for these tests. -/
 def oracleCorpus : System.FilePath := "src" / "tests" / "bibtex-oracle"
@@ -61,54 +64,37 @@ def kpsewhich (name : String) : TestM System.FilePath := do
 /-- Decodes bytes as UTF-8, or as Latin-1 when {name}`latin1` is set. -/
 def decode (latin1 : Bool) (bytes : ByteArray) : String :=
   if latin1 then
-    String.ofList (bytes.toList.map fun b => Char.ofNat b.toNat)
+    ofLatin1 bytes
   else
     (String.fromUTF8? bytes).getD ""
 
 /-! # Generating the style -/
 
-/-- Collects each maximal run of identifier characters that satisfies {name}`keep`. -/
-def identifiersWhere (chars : Array Char) (keep : (start stop : Nat) → Bool)
-    : Array String := Id.run do
-  let mut out := #[]
-  let mut i := 0
-  while i < chars.size do
-    if isIdChar chars[i]! then
-      let start := i
-      while i < chars.size && isIdChar chars[i]! do
-        i := i + 1
-      if keep start i then
-        out := out.push (String.ofList (chars.extract start i).toList).toLower
-    else
-      i := i + 1
-  return out
-
-/-- Skips whitespace forwards from {name}`i` and returns the character after it. -/
-def charAfter (chars : Array Char) (i : Nat) : Option Char := Id.run do
-  let mut i := i
-  while i < chars.size && isWhitespace chars[i]! do
-    i := i + 1
-  chars[i]?
-
 /-- Every identifier that follows an {lit}`@`, which includes every entry type. -/
-def scanTypes (contents : String) : Array String := Id.run do
-  let chars := contents.toList.toArray
+def scanTypes (s : String) : Array String := Id.run do
   let mut out := #[]
-  for h : i in 0...chars.size do
-    if chars[i] == '@' then
-      let mut start := i + 1
-      while start < chars.size && isWhitespace chars[start]! do
-        start := start + 1
-      let mut stop := start
-      while stop < chars.size && isIdChar chars[stop]! do
-        stop := stop + 1
-      out := out.push (String.ofList (chars.extract start stop).toList).toLower
+  let mut p := s.startPos
+  while h : p ≠ s.endPos do
+    let next := p.next h
+    if p.get h == '@' then
+      let start := skipWhile next isWhitespace
+      out := out.push (s.extract start (skipWhile start isIdChar)).toLower
+    p := next
   return out
 
 /-- Every identifier that precedes an {lit}`=`, which includes every field name. -/
-def scanFields (contents : String) : Array String :=
-  let chars := contents.toList.toArray
-  identifiersWhere chars fun _ stop => charAfter chars stop == some '='
+def scanFields (s : String) : Array String := Id.run do
+  let mut out := #[]
+  let mut p := s.startPos
+  while h : p ≠ s.endPos do
+    if isIdChar (p.get h) then
+      let stop := skipWhile p isIdChar
+      if (skipWhile stop isWhitespace).get? == some '=' then
+        out := out.push (s.extract p stop).toLower
+      p := stop
+    else
+      p := p.next h
+  return out
 
 /-- Removes duplicates and sorts. -/
 def dedup (names : Array String) : Array String :=
@@ -118,7 +104,7 @@ def dedup (names : Array String) : Array String :=
 /-- Checks whether a style can declare a name. -/
 def declarable (name : String) : Bool :=
   !name.isEmpty && !(name.front?.any Char.isDigit) && ! name.endsWith "$"
-    && ! name.startsWith internal && ! name.contains '\\' && name.toList.all (·.val < 128)
+    && ! name.startsWith internal && ! name.contains '\\' && name.all (fun c : Char => c.val < 128)
 
 /-- The names that a generated style declares. -/
 structure Style where
@@ -128,7 +114,7 @@ structure Style where
 /-- Chooses the entry types and fields for a set of files. -/
 def Style.ofContents (contents : Array String) : Style :=
   let reserved :=
-    ["comment", "preamble", "string", "crossref", "default.type"] ++ defaultMacros.toList.map (·.1)
+    #["comment", "preamble", "string", "crossref", "default.type"] ++ defaultMacros.map (·.1)
   let types :=
     dedup (contents.flatMap scanTypes) |>.filter fun t => declarable t && ! reserved.contains t
   let fields :=
@@ -242,27 +228,34 @@ structure OracleDatabase where
   warnings : Nat := 0
 
 /-- The text between the frame characters of a dumped line. -/
-def unframe (line : String) (skip : Nat) : String := (line.drop skip).dropEnd 1 |>.toString
+def unframe (line : String) (skip : Nat) : String := (line.drop skip).dropEnd 1 |>.copy
 
 /-- The tokens of a dumped name part. -/
 def partTokens (line : String) : Array String :=
-  let text := unframe line 2
-  if text.isEmpty then #[] else (text.splitOn "|").toArray
+  let text := (line.drop 2).dropEnd 1
+  if text.isEmpty then #[] else (text.split '|').toArray.map (·.copy)
 
 /-- Reads the records that the generated style writes. -/
 def readDump (bbl : String) : Except String OracleDatabase := do
   -- BibTeX breaks a line that is longer than `max_print_line` at a space and indents the rest.
   let lines :=
-    (bbl.splitOn "\n").foldl (init := #[]) fun (lines : Array String) line =>
-      if line.startsWith "  " && !lines.isEmpty then
-        lines.modify (lines.size - 1) (· ++ " " ++ (line.drop 2).toString)
-      else
-        lines.push line
+    (bbl.split '\n').fold (init := #[]) fun (lines : Array String) line =>
+      match lines.back? with
+      | some last =>
+        if line.startsWith "  " then
+          lines.pop.push (last ++ " " ++ (line.drop 2).copy)
+        else
+          lines.push line.copy
+      | none => lines.push line.copy
+  let lineAt (n : Nat) : Except String String :=
+    match lines[n]? with
+    | some line => pure line
+    | none => throw s!"BibTeX's output ends in the middle of a record, at line {n}"
   let mut db : OracleDatabase := {}
   let mut entry : OracleEntry := {}
   let mut i := 0
-  while i < lines.size do
-    let line := lines[i]!
+  while h : i < lines.size do
+    let line := lines[i]
     if line.startsWith "P<" then
       db := { db with preamble := unframe line 2 }
     else if line.startsWith "E<" then
@@ -270,21 +263,21 @@ def readDump (bbl : String) : Except String OracleDatabase := do
     else if line.startsWith "T<" then
       entry := { entry with type := unframe line 2 }
     else if line.startsWith "F " then
-      let value := unframe lines[i + 1]! 1
-      entry := { entry with fields := entry.fields.push ((line.drop 2).toString, value) }
+      let value := unframe (← lineAt (i + 1)) 1
+      entry := { entry with fields := entry.fields.push ((line.drop 2).copy, value) }
       i := i + 1
     else if line.startsWith "N " then
       let mut names := #[]
-      while (lines[i + 1]?.getD "").startsWith "f<" do
+      while lines[i + 1]?.any (·.startsWith "f<") do
         names :=
           names.push {
-            first := partTokens lines[i + 1]!
-            von := partTokens lines[i + 2]!
-            last := partTokens lines[i + 3]!
-            jr := partTokens lines[i + 4]!
+            first := partTokens (← lineAt (i + 1))
+            von := partTokens (← lineAt (i + 2))
+            last := partTokens (← lineAt (i + 3))
+            jr := partTokens (← lineAt (i + 4))
           }
         i := i + 4
-      entry := { entry with names := entry.names.push ((line.drop 2).toString, names) }
+      entry := { entry with names := entry.names.push ((line.drop 2).copy, names) }
     else if line == "X" then
       db := { db with entries := db.entries.push entry }
     else if !line.isEmpty then
@@ -294,7 +287,7 @@ def readDump (bbl : String) : Except String OracleDatabase := do
 
 /-- Counts the lines that contain {name}`needle`. -/
 def countLines (text : String) (needle : String) : Nat :=
-  (text.splitOn "\n").filter (fun line => (line.splitOn needle).length > 1) |>.length
+  (text.split '\n').fold (init := 0) fun n line => if line.contains needle then n + 1 else n
 
 /-! # Comparing -/
 
@@ -351,7 +344,8 @@ def compare (style : Style) (oracle : OracleDatabase) (db : Database) (messages 
         diffs := diffs.push s!"{key}: {field}: BibTeX has {names.size} names, Verso has {mine.size}"
         continue
       for name in names, name' in mine do
-        let ascii := (name'.first ++ name'.von ++ name'.last ++ name'.jr).toList.all (·.val < 128)
+        let ascii :=
+          (name'.first ++ name'.von ++ name'.last ++ name'.jr).all (fun c : Char => c.val < 128)
         if ascii && name != tokensOf name' then
           diffs :=
             diffs.push s!"{key}: {field}: BibTeX has {repr name}, Verso has {repr (tokensOf name')}"
@@ -383,7 +377,7 @@ def checkSet (paths : TestM (Array System.FilePath)) : Test := do
       ("\\relax\
           \n\\citation{*}\
           \n\\bibdata{"
-        ++ ",".intercalate names.toList
+        ++ intercalate "," names
         ++ "}\
           \n\\bibstyle{dump}\n")
     let out ←
@@ -415,15 +409,17 @@ def checkSet (paths : TestM (Array System.FilePath)) : Test := do
       errors :=
         countLines blg "I'm skipping whatever remains of this"
           + countLines blg "A bad cross reference-"
-      warnings := (blg.splitOn "\n").filter (·.startsWith "Warning--") |>.length
+      warnings :=
+        (blg.split '\n').fold (init := 0) fun n line =>
+          if line.startsWith "Warning--" then n + 1 else n
     }
     let (db, messages) := Database.ofFiles (names.zipWith (fun n c => (s!"{n}.bib", c)) contents)
     let diffs := compare style oracle db messages
     unless diffs.isEmpty do
-      let shown := diffs.extract 0 20 |>.toList
-      let more := if diffs.size > 20 then [s!"… and {diffs.size - 20} more"] else []
+      let shown := diffs.extract 0 20
+      let more := if diffs.size > 20 then #[s!"… and {diffs.size - 20} more"] else #[]
       fail s!"BibTeX and the parser read the files differently in {diffs.size} ways"
-        (detail? := some ("\n".intercalate (shown ++ more)))
+        (detail? := some (intercalate "\n" (shown ++ more)))
 
 /-- Files of the repository's BibTeX corpus. -/
 def repoFiles (files : Array System.FilePath) : TestM (Array System.FilePath) := pure files

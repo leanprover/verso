@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Author: David Thrane Christiansen
 -/
 module
+
 public import VersoStem.BibTeX.Syntax
 public import VersoStem.BibTeX.Parser
 public import VersoStem.BibTeX.Database

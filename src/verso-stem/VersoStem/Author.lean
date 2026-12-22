@@ -5,12 +5,15 @@ Author: David Thrane Christiansen
 -/
 module
 public import Lean.Data.Json
+import VersoStem.Unicode.Case
+import VersoUtil.Strings
 
 set_option doc.verso true
 
 public section
 
 open Lean (Json ToJson FromJson)
+open Verso.Strings (intercalate)
 
 namespace Verso.Stem.Author
 
@@ -72,6 +75,18 @@ structure Name where
 deriving BEq, DecidableEq, Hashable, Repr, Inhabited, ToJson, FromJson
 
 /--
+Joins a particle to the family name that follows it.
+
+A particle that ends in an apostrophe, such as the {lit}`d’` in {lit}`d’Alembert`, is joined
+without a space.
+-/
+def Name.joinParticle (particle family : String) : String :=
+  if particle.endsWith "’" || particle.endsWith "'" then
+    particle ++ family
+  else
+    s!"{particle} {family}"
+
+/--
 Splits a person's name into parts with BibTeX's rules for names of the form
 {lit}`First von Last`.
 
@@ -79,20 +94,53 @@ The name is split into words at whitespace. The particle runs from the first to 
 starts with a lowercase letter, but never includes the last word. The family name is everything
 after the particle, or the last word if there is no particle. The given names are everything
 before the particle or the family name.
+
+Without such a particle, a family name that starts with a lowercase particle that ends in an
+apostrophe, such as {lit}`d’Alembert`, is split into the particle and the family name.
 -/
-def Name.Parts.parse (display : String) : Name.Parts :=
-  let words := (display.split Char.isWhitespace).toList.map (·.toString) |>.filter (!·.isEmpty)
-  let lower (w : String) := w.front.isLower
-  let join (ws : List String) : Option String :=
-    if ws.isEmpty then none else some (" ".intercalate ws)
-  match words.dropLast.findIdx? lower with
-  | none =>
-    { family := words.getLast?, given := join words.dropLast }
+def Name.Parts.parse (display : String) : Name.Parts := Id.run do
+  let words := (display.split Char.isWhitespace).toArray.filter (!·.isEmpty)
+  let lower (w : String.Slice) := w.front?.any Unicode.isUnicodeLower
+  let join (ws : Array String.Slice) : Option String :=
+    if ws.isEmpty then none else some (intercalate " " (ws.map (·.copy)))
+  let n := words.size
+  let mut firstLower : Option Nat := none
+  let mut lastLower := 0
+  for h : i in 0...(n - 1) do
+    if lower words[i] then
+      if firstLower.isNone then firstLower := some i
+      lastLower := i
+  match firstLower with
   | some i =>
-    let lastLower := words.dropLast.length - 1 - ((words.dropLast.reverse.findIdx? lower).getD 0)
-    { family := some <| " ".intercalate (words.drop (lastLower + 1))
-      given := join (words.take i)
-      nonDroppingParticle := join ((words.drop i).take (lastLower + 1 - i)) }
+    return {
+      family := join (words.extract (lastLower + 1))
+      given := join (words.extract 0 i)
+      nonDroppingParticle := join (words.extract i (lastLower + 1))
+    }
+  | none =>
+    let given := join (words.extract 0 (n - 1))
+    match words.back? with
+    | none => return {}
+    | some family =>
+      match apostropheParticle? family with
+      | some (particle, rest) =>
+        return { family := some rest, given, nonDroppingParticle := some particle }
+      | none => return { family := some family.copy, given }
+where
+  /-- Splits a particle that ends in an apostrophe off a word that starts in lower case. -/
+  apostropheParticle? (word : String.Slice) : Option (String × String) := Id.run do
+    let word := word.copy
+    unless word.front?.any Unicode.isUnicodeLower do
+      return none
+    let mut p := word.startPos
+    while h : p ≠ word.endPos do
+      let c := p.get h
+      let next := p.next h
+      if c == '\'' || c == '’' then
+        if next == word.endPos then return none
+        return some (word.extract word.startPos next, word.extract next word.endPos)
+      p := next
+    return none
 
 /-- A name whose parts come from its display form, split with {name}`Name.Parts.parse`. -/
 def Name.parse (display : String) : Name :=

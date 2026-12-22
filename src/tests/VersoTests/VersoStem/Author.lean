@@ -27,14 +27,25 @@ Plato: {"family":"Plato"}
 Jean-Paul Sartre: {"family":"Sartre","given":"Jean-Paul"}
 J. R. R. Tolkien: {"family":"Tolkien","given":"J. R. R."}
 bell hooks: {"family":"hooks","non-dropping-particle":"bell"}
+Jean d’Alembert: {"family":"Alembert","given":"Jean","non-dropping-particle":"d’"}
+Jean d'Alembert: {"family":"Alembert","given":"Jean","non-dropping-particle":"d'"}
+Flann O’Brien: {"family":"O’Brien","given":"Flann"}
+Jean D’Alembert: {"family":"D’Alembert","given":"Jean"}
+Émile Zola: {"family":"Zola","given":"Émile"}
 : {}
 -/
 #guard_msgs in
 #eval parsed [
   "Ada Example", "Ludwig van Beethoven", "Jean de La Fontaine",
   "Charles Louis de la Vallée Poussin", "Plato", "Jean-Paul Sartre", "J. R. R. Tolkien",
-  "bell hooks", ""
+  "bell hooks", "Jean d’Alembert", "Jean d'Alembert", "Flann O’Brien", "Jean D’Alembert",
+  "Émile Zola", ""
 ]
+
+/-- info: #["van Beethoven", "d’Alembert", "d'Alembert"] -/
+#guard_msgs in
+#eval #[("van", "Beethoven"), ("d’", "Alembert"), ("d'", "Alembert")].map fun (p, f) =>
+  Author.Name.joinParticle p f
 
 /-- An explicit name keeps its display form and uses exactly the parts that it's given. -/
 def hooks : Author.Name :=

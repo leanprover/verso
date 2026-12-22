@@ -4,18 +4,19 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Author: David Thrane Christiansen
 -/
 module
+
 public import VersoStem.BibTeX.Database
 public import VersoStem.BibTeX.Name
 public import VersoStem.BibTeX.Text
 public import VersoStem.Reference.Basic
+import VersoUtil.Strings
 
 set_option doc.verso true
 
-/-!
-Things that can be cited.
--/
+/-! Things that can be cited. -/
 
 namespace Verso.Stem
+open Verso.Strings (intercalate)
 
 public section
 
@@ -44,11 +45,15 @@ The short text for a list of family names.
 One or two names are written out, and more are abbreviated with {lit}`et al.`.
 -/
 def shortAuthorText (lastNames : Array String) (others : Bool := false) : String :=
-  match lastNames, others with
-  | #[], _ => "?"
-  | #[a], false => a
-  | #[a, b], false => s!"{a} and {b}"
-  | names, _ => s!"{names[0]!} et al."
+  match lastNames[0]?, lastNames[1]? with
+  | none, _ => "?"
+  | some first, second? =>
+    if others || lastNames.size > 2 then
+      s!"{first} et al."
+    else
+      match second? with
+      | some second => s!"{first} and {second}"
+      | none => first
 
 end Citation
 
@@ -63,8 +68,8 @@ def authorText (r : Reference) : String :=
   let creators := r.creators
   if creators.names.isEmpty then
     let first (ts : Array RefText.Text) := ts[0]?.map RefText.plain
-    first r.organization <|> first r.institution |>.getD
-      (if RefText.isEmpty r.title then "?" else RefText.plain r.title)
+    first r.organization <|> first r.institution
+      |>.getD (if RefText.isEmpty r.title then "?" else RefText.plain r.title)
   else
     Citation.shortAuthorText (creators.names.map familyText) creators.others
 
@@ -83,7 +88,15 @@ def sortKey (r : Reference) : String :=
   let names := r.creators.names.map nameSortKey
   let names := if names.isEmpty then #[Unicode.foldForSort r.authorText] else names
   let title := Unicode.foldForSort (RefText.plain r.title)
-  s!"{", ".intercalate names.toList}  {r.yearText}  {title}"
+  -- Years have a fixed width, so that they are compared as numbers, and works without a date come
+  -- after those with one.
+  let year :=
+    match r.year? with
+    | some y =>
+      let digits := toString (y + 10000).toNat
+      "0" ++ "".pushn '0' (5 - digits.length) ++ digits
+    | none => "1" ++ r.yearText
+  s!"{intercalate ", " names}  {year}  {title}"
 
 instance : Citation.Source Reference where
   authorText := Reference.authorText

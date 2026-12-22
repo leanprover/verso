@@ -4,15 +4,14 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Author: David Thrane Christiansen
 -/
 module
+
 public import Lean.Data.Json
 public import Lean.Elab.Term
 meta import Verso.Instances.Deriving
 
 set_option doc.verso true
 
-/-!
-The form of a citation and the part of a work that it points to.
--/
+/-! The form of a citation and the part of a work that it points to. -/
 
 namespace Verso.Stem.Citation
 

@@ -6,6 +6,7 @@ Author: David Thrane Christiansen
 module
 
 public import VersoArticle.Templates.TeX
+import VersoUtil.Strings
 
 set_option doc.verso true
 
@@ -15,6 +16,7 @@ open Lean (Name ToJson FromJson toJson fromJson?)
 open Verso.Doc (Part)
 open Verso.Stem
 open Verso.Output (TeX)
+open Verso.Strings (intercalate)
 
 namespace Verso.Genre.Article
 
@@ -65,11 +67,19 @@ written with their display name.
 def lncsRunningName (a : Author) : String :=
   match a.kind, a.name.parts with
   | .person _, some { given := some given, family := some family, nonDroppingParticle, .. } =>
-    let initial (word : String) : String :=
-      "-".intercalate <| (word.splitOn "-").filter (!·.isEmpty) |>.map fun part =>
-        part.front.toString ++ "."
-    let initials := (given.splitOn " ").filter (!·.isEmpty) |>.map initial
-    " ".intercalate (initials ++ nonDroppingParticle.toList ++ [family])
+    let initial (word : String.Slice) : String :=
+      intercalate "-" <| (word.split '-').fold (init := #[]) fun initials part =>
+        match part.front? with
+        | some c => initials.push (c.toString ++ ".")
+        | none => initials
+    let initials :=
+      (given.split ' ').fold (init := #[]) fun initials word =>
+        if word.isEmpty then initials else initials.push (initial word)
+    let lastName :=
+      match nonDroppingParticle with
+      | some particle => Author.Name.joinParticle particle family
+      | none => family
+    intercalate " " (initials.push lastName)
   | _, _ => a.displayName
 
 /--
@@ -213,7 +223,7 @@ def Template.lncs : Template where
     let tex ← renderArticleTeX doc state options.citations
     let document fontPreamble := lncsDocument options fontPreamble md
       state.texPackages.toList state.texPreambleItems.toList tex
-    let fonts ← fontSetup options.engine options.fonts (document "").asString
+    let fonts ← fontSetup options.engine options.fonts (tex.typesetText (document ""))
     writeTeX outDir options.engine (document fonts.preamble) tex.extraFiles fonts.files tex.images
   citations edition :=
     (fromJson? (α := LncsOptions) edition.options).map (·.citations) |>.mapError fun e =>

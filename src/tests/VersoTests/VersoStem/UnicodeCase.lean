@@ -20,8 +20,8 @@ def sample : String := "aéßªāıǆαжḁⓐ𝐚𞤢AÉĀΩЖⒶ𝐀𞤀Აǅ
 
 /-- info: "aéßªāıǆαжḁⓐ𝐚𞤢" -/
 #test_msgs in
-#eval String.ofList (sample.toList.filter isUnicodeLower)
+#eval (sample.chars.filter isUnicodeLower).fold (init := "") String.push
 
 /-- info: "AÉĀΩЖⒶ𝐀𞤀Ა" -/
 #test_msgs in
-#eval String.ofList (sample.toList.filter isUnicodeUpper)
+#eval (sample.chars.filter isUnicodeUpper).fold (init := "") String.push

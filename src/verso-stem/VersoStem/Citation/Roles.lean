@@ -4,21 +4,20 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Author: David Thrane Christiansen
 -/
 module
+
 public import Verso.Doc.Elab
 public meta import Verso.Doc.Elab.Monad
 public meta import Lean.Meta.Eval
 public import VersoStem.Citation.Cite
+import VersoUtil.Strings
 public meta import VersoStem.Citation.Cite
 public meta import VersoStem.Citation.Resolve
 public meta import VersoStem.BibTeX.Entries
 
 set_option doc.verso true
 
-/-!
-The roles that cite references.
--/
-
 namespace Verso.Stem
+open Verso.Strings (intercalate)
 
 open Lean Elab Meta Term
 open Verso.Doc Elab
@@ -38,7 +37,8 @@ meta def citableTypes (env : Environment) : NameSet :=
           match type.appArg!.getAppFn.constName? with
           | some head => out.insert head
           | none => out
-        else out
+        else
+          out
       | none => out
 
 private meta unsafe def evalReferenceUnsafe (e : Expr) : MetaM (Reference × Array String) := do
@@ -56,8 +56,10 @@ meta def checkReference (stx : Syntax) (decl : Name) (convert : Bool) : MetaM Un
   let value := Lean.mkConst decl
   let e ←
     if convert then
-      mkAppM ``Prod.mk #[← mkAppM ``ToReference.toReference #[value],
-        ← mkAppM ``ToReference.problems #[value]]
+      mkAppM ``Prod.mk #[
+        ← mkAppM ``ToReference.toReference #[value],
+        ← mkAppM ``ToReference.problems #[value]
+      ]
     else
       mkAppM ``Prod.mk #[value, ← mkArrayLit (Lean.mkConst ``String) []]
   let some (reference, problems) ← (try some <$> evalReference e catch _ => pure none)
@@ -75,10 +77,13 @@ warning's hint adds the flag that allows the entry to the citation.
 -/
 meta def warnImportErrors (arg : CiteArg) (decl : Name) (errors : Array String) : CoreM Unit := do
   let text := (arg.stx.reprint.map (·.trimAscii.toString)).getD arg.label
-  let hint ← hintAt arg.stx "Cite only the parts of the entry that were understood"
-    #[{ suggestion := s!"{text} +allowImportErrors" : Meta.Hint.Suggestion }]
-  let details := "\n".intercalate (errors.map (s!"  {·}")).toList
-  logWarningAt arg.stx m!"'{decl}' couldn't be imported completely:\n{details}{hint}"
+  let hint ←
+    hintAt arg.stx "Cite only the parts of the entry that were understood"
+      #[{ suggestion := s!"{text} +allowImportErrors" : Meta.Hint.Suggestion }]
+  let details := intercalate "\n" (errors.map (s!"  {·}"))
+  logWarningAt arg.stx
+    m!"'{decl}' couldn't be imported completely:\
+      \n{details}{hint}"
 
 /--
 Elaborates a citation role.
@@ -88,30 +93,43 @@ that {lit}`bibtex_database` defines were checked when they were defined, and cit
 couldn't be read completely is a warning unless the citation allows it. Other references are
 checked at each citation.
 -/
-meta def citeRole (style : Style) (config : CiteConfig) (extra : Array Doc.VersoInline) :
-    DocElabM Term := do
+meta def citeRole (style : Style) (config : CiteConfig) (extra : Array Doc.VersoInline)
+    : DocElabM Term := do
   let env ← getEnv
-  let types := citableTypes env
-  let accepts (type : Expr) : Bool := type.getAppFn.constName?.any types.contains
-  let refs ← config.citations.mapM fun arg => do
-    let decl ← resolveCitation arg accepts
-    let type := (← getConstInfo decl).type
-    let c := mkCIdentFrom arg.stx decl
-    if type.isConstOf ``Reference then
-      if BibTeX.isBibTeXEntry env decl then
-        let errors := BibTeX.bibTeXImportErrors env decl
-        unless errors.isEmpty || config.allowImportErrors do
-          warnImportErrors arg decl errors
+  -- A constant can be cited when its type has a `ToReference` instance.
+  let accepts (type : Expr) : DocElabM Bool := do
+    try
+      discard <| synthInstance (← mkAppM ``ToReference #[type])
+      pure true
+    catch _ =>
+      pure false
+  -- Suggestions include the constants with types that are headed by a type with a `ToReference`
+  -- instance.
+  let suggestable (env : Environment) : Expr → Bool :=
+    let types := citableTypes env
+    fun type => type.getAppFn.constName?.any types.contains
+  let refs ←
+    config.citations.mapM fun arg => do
+      let decl ← resolveCitation arg accepts suggestable
+      let type := (← getConstInfo decl).type
+      let c := mkCIdentFrom arg.stx decl
+      if type.isConstOf ``Reference then
+        if BibTeX.isBibTeXEntry env decl then
+          let errors := BibTeX.bibTeXImportErrors env decl
+          unless errors.isEmpty || config.allowImportErrors do
+            warnImportErrors arg decl errors
+        else
+          checkReference arg.stx decl false
+        `(($(quote decl), $c))
       else
-        checkReference arg.stx decl false
-      `(($(quote decl), $c))
-    else
-      checkReference arg.stx decl true
-      `(($(quote decl), ToReference.toReference $c))
+        checkReference arg.stx decl true
+        `(($(quote decl), ToReference.toReference $c))
   let content ← extra.mapM elabInline
   let locator : Option Locator :=
-    if config.locator.kind.isNone && config.locator.index.isNone then none
-    else some config.locator
+    if config.locator.kind.isNone && config.locator.index.isNone then
+      none
+    else
+      some config.locator
   ``(Doc.Inline.other
       (Inline.cite #[$refs,*] $(quote style) $(quote locator) $(quote config.allowImportErrors))
       #[$content,*])

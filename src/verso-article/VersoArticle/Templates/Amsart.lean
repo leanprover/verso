@@ -167,7 +167,7 @@ def Template.amsart : Template where
     let tex ← renderArticleTeX doc state texCitations
     let document fontPreamble := amsartDocument options fontPreamble md
       state.texPackages.toList state.texPreambleItems.toList tex
-    let fonts ← fontSetup options.engine options.fonts (document "").asString
+    let fonts ← fontSetup options.engine options.fonts (tex.typesetText (document ""))
     writeTeX outDir options.engine (document fonts.preamble) tex.extraFiles fonts.files tex.images
   citations _ := .ok texCitations
   bibliographySection _ := none
