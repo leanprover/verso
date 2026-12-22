@@ -18,6 +18,7 @@ import VersoTests.Integration.Escape
 import VersoTests.Integration.FrontMatter
 import VersoTests.Integration.DiagramDoc
 import VersoTests.Integration.TwoSideDoc
+import VersoTests.CheckTeX
 import Errata
 
 open Verso Genre Manual
@@ -26,8 +27,9 @@ open Errata
 
 /--
 Renders `doc` to TeX under `integration/<dir>/output`, checks the produced tree against the golden
-`expected` tree, and, under `--check-tex`, confirms `lualatex` builds the result. The extra-file
-lists place additional assets alongside the output, matching the document's expectations.
+`expected` tree, and, under `--check-tex`, confirms that `latexmk` builds the result with every
+citation and cross-reference resolved. The extra-file lists place additional assets alongside the
+output, matching the document's expectations.
 -/
 def texGolden (dir : System.FilePath) (doc : Verso.Doc.VersoDoc Manual)
     (twoside : Bool := false)
@@ -43,17 +45,7 @@ def texGolden (dir : System.FilePath) (doc : Verso.Doc.VersoDoc Manual)
   goldenDir (base / "expected") output
   if ← flag "check-tex" then
     -- `-shell-escape` lets the `svg` package call Inkscape to rasterize `diagram` attachments.
-    let out ← IO.Process.output {
-      cwd := output / "tex"
-      cmd := "lualatex"
-      args := #["-shell-escape", "-halt-on-error", "-interaction=nonstopmode", "main.tex"]
-    }
-    unless out.exitCode == 0 do
-      -- lualatex writes its diagnostics to stdout and `main.log`, not stderr, so report all three.
-      let logFile := output / "tex" / "main.log"
-      let log ← if ← logFile.pathExists then IO.FS.readFile logFile else pure ""
-      fail s!"lualatex exited with code {out.exitCode}"
-        (detail? := some s!"stdout:\n{out.stdout}\nstderr:\n{out.stderr}\n{logFile}:\n{log}")
+    Verso.Tests.checkTeXBuilds (output / "tex") #["-lualatex", "-shell-escape"]
 
 /-- The sample document renders to its golden TeX. -/
 @[test]
