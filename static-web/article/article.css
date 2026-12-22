@@ -483,11 +483,6 @@ main pre {
 
 :root {
     --verso--article-code-block-bg: light-dark(#f5f4f1, #252320);
-
-    /* The icons that mark Lean output in the margin, one shape for each severity. */
-    --verso--severity-info-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M8 .5a7.5 7.5 0 1 0 0 15a7.5 7.5 0 1 0 0-15zM7 7h2v5H7zM7 4h2v2H7z'/%3E%3C/svg%3E");
-    --verso--severity-warning-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M8 .5L15.5 15H.5zM7 6h2v4.5H7zM7 11.5h2v2H7z'/%3E%3C/svg%3E");
-    --verso--severity-error-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M5 .5h6L15.5 5v6L11 15.5H5L.5 11V5zM5.2 4.1L8 6.9l2.8-2.8 1.1 1.1L9.1 8l2.8 2.8-1.1 1.1L8 9.1l-2.8 2.8-1.1-1.1L6.9 8 4.1 5.2z'/%3E%3C/svg%3E");
 }
 
 /* Code blocks and inline code have the same size, and blocks have a light tint. */
@@ -505,9 +500,8 @@ main .lean-output {
 }
 
 /*
-Each output's severity is also shown by more than color. Where the page has a left margin, an icon
-sits in it, level with the output's first line. Elsewhere, a small label above the output says
-what the severity is.
+Each output's severity is also shown by more than color: a small label above the output says what
+the severity is.
 */
 main .verso-code-block:has(> .lean-output)::before {
     display: block;
@@ -532,33 +526,6 @@ main .verso-code-block:has(> .lean-output.warning)::before {
 main .verso-code-block:has(> .lean-output.error)::before {
     content: "error";
     color: var(--verso-message-error-color);
-}
-
-@media screen and (width >= 1280px) {
-    main .verso-code-block:has(> .lean-output)::before {
-        position: absolute;
-        right: calc(100% + 0.75rem);
-        top: 0.25em;
-        width: 1rem;
-        height: 1rem;
-        background-color: currentColor;
-        mask: var(--verso--severity-icon) center / contain no-repeat;
-    }
-
-    main .verso-code-block:has(> .lean-output.information)::before {
-        content: "" / "Info";
-        --verso--severity-icon: var(--verso--severity-info-icon);
-    }
-
-    main .verso-code-block:has(> .lean-output.warning)::before {
-        content: "" / "Warning";
-        --verso--severity-icon: var(--verso--severity-warning-icon);
-    }
-
-    main .verso-code-block:has(> .lean-output.error)::before {
-        content: "" / "Error";
-        --verso--severity-icon: var(--verso--severity-error-icon);
-    }
 }
 
 /******** Tables ********/
