@@ -28,6 +28,7 @@ width.
     --verso--article-text-width: 38rem;
     --verso--article-notes-width: 14rem;
     --verso--article-nav-width: 14rem;
+    --verso--article-numbers-width: 1rem;
     --verso--article-gap: 2.5rem;
     --verso--margin-note-popover-width: 900px;
 }
@@ -186,10 +187,15 @@ body {
     }
 }
 
+/*
+Section numbers hang to the left of the text column. Beside the sidebar, an empty column and the
+gaps around it hold them, so that the sidebar doesn't cover them.
+*/
 @media screen and (width >= 1280px) {
     .article-layout {
         grid-template-columns:
             [nav] var(--verso--article-nav-width)
+            [numbers] var(--verso--article-numbers-width)
             [text] minmax(0, var(--verso--article-text-width))
             [notes] var(--verso--article-notes-width);
     }
@@ -283,7 +289,10 @@ on its own. The panel doesn't clip, so search results can extend past it.
         display: none;
     }
 
-    /* The panel is a column of the page. It's drawn above hanging section numbers. */
+    /*
+    The panel is a column of the page. It's drawn above hanging section numbers, and its background
+    blurs a number that's too long for the space beside the panel, so that the number shows through.
+    */
     #article-nav,
     #article-nav:popover-open {
         display: flex;
@@ -301,7 +310,8 @@ on its own. The panel doesn't clip, so search results can extend past it.
         padding: 3rem 0 1rem;
         border: 0;
         border-radius: 0;
-        background: var(--verso--article-background-color);
+        background: color-mix(in srgb, var(--verso--article-background-color) 70%, transparent);
+        backdrop-filter: blur(3px);
         color: inherit;
     }
 

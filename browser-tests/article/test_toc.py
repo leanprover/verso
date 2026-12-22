@@ -7,6 +7,7 @@ Build the article example with::
 and run these tests with ``--site-dir _out/article/html``.
 """
 
+import pytest
 from playwright.sync_api import Page, expect
 
 
@@ -48,3 +49,20 @@ def test_following_an_entry_marks_it(page: Page, server: str):
     expect(acknowledgments).to_have_attribute("aria-current", "location")
     page.wait_for_timeout(1600)
     expect(acknowledgments).to_have_attribute("aria-current", "location")
+
+
+@pytest.mark.parametrize("width", [1280, 1600, 2400])
+def test_section_numbers_are_beside_the_table_of_contents(
+    page: Page, server: str, width: int
+):
+    page.set_viewport_size({"width": width, "height": 800})
+    page.goto(f"{server}/")
+    overlaps = page.evaluate(
+        """() => {
+          const nav = document.querySelector("#article-nav").getBoundingClientRect();
+          return [...document.querySelectorAll("main .section-number")]
+            .filter((n) => n.getBoundingClientRect().left < nav.right)
+            .map((n) => n.textContent.trim());
+        }"""
+    )
+    assert overlaps == []
