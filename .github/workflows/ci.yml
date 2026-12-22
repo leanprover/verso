@@ -206,9 +206,9 @@ jobs:
             - name: Lint the libraries
               run: |
                   failed=0
-                  for root in VersoUtil Verso MultiVerso VersoSearch VersoBlog VersoManual \
-                      VersoIlluminate VersoTutorial VersoServe VersoLiterate VersoLiterateCode \
-                      VersoGen UsersGuide Errata; do
+                  for root in VersoUtil Verso MultiVerso VersoSearch VersoStem VersoBlog \
+                      VersoManual VersoIlluminate VersoTutorial VersoServe VersoLiterate \
+                      VersoLiterateCode VersoGen UsersGuide Errata; do
                       echo "::group::lake lint $root"
                       lake lint --builtin-lint --builtin-only "$root" || failed=1
                       echo "::endgroup::"
