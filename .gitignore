@@ -26,6 +26,3 @@ test-projects/errata-widget/WidgetFixtures/Scratch.lean
 src/errata-tests/fixtures/*/lake-manifest.json
 # The Errata fixtures use the root toolchain
 src/errata-tests/fixtures/*/lean-toolchain
-
-# Downloads and output of the BibTeX oracle
-/scripts/bibtex-oracle/work/
