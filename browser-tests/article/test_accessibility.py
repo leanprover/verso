@@ -34,3 +34,24 @@ def test_axe_finds_no_violations(page: Page, server: str, scheme: str, width: in
         for v in results["violations"]
     ]
     assert violations == []
+
+
+@pytest.mark.parametrize("width", [1400, 600])
+def test_lean_output_is_labeled_with_its_severity(page: Page, server: str, width: int):
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(f"{server}/")
+    labels = page.evaluate(
+        """() => [...document.querySelectorAll("main .verso-code-block:has(> .lean-output)")]
+          .map((block) => {
+            const output = block.querySelector(":scope > .lean-output");
+            const label = getComputedStyle(block, "::before");
+            const severity = ["information", "warning", "error"]
+              .find((s) => output.classList.contains(s));
+            return [severity, label.content, label.display, label.position];
+          })"""
+    )
+    expected = {"information": '"info"', "warning": '"warning"', "error": '"error"'}
+    assert labels
+    for severity, content, display, position in labels:
+        assert content == expected[severity]
+        assert (display, position) == ("block", "static")
