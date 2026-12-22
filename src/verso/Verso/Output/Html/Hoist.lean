@@ -22,6 +22,7 @@ def noBarrierAttr := "data-verso-no-barrier"
 def suppressAttr := "data-verso-suppress"
 def suppressibleAttr := "data-verso-suppressible"
 def generatedWrapperAttr := "data-verso-generated-wrapper"
+def fallbackAttr := "data-verso-fallback"
 
 /-- The side of a barrier on which hoisted content is emitted. -/
 public inductive Direction where
@@ -51,7 +52,8 @@ def rewriteAttributes : Array String := #[
   noBarrierAttr,
   suppressAttr,
   suppressibleAttr,
-  generatedWrapperAttr
+  generatedWrapperAttr,
+  fallbackAttr
 ]
 
 def tokens (value : String) : Array String :=
@@ -111,9 +113,16 @@ This is used to exclude both footnotes and footnote markers in headers from a ta
 public def suppress (kind : String) (html : Output.Html) : Output.Html :=
   addTokenAttribute suppressAttr kind html
 
-/-- Marks the root nodes as removable in suppression contexts without making them hoistable. -/
-public def suppressible (kind : String) (html : Output.Html) : Output.Html :=
-  addTokenAttribute suppressibleAttr kind html
+/--
+Marks the root nodes as removable in suppression contexts without making them hoistable. A
+suppression context replaces them with {name}`fallback`.
+-/
+public def suppressible (kind : String) (html : Output.Html) (fallback : Output.Html := .empty) :
+    Output.Html :=
+  if fallback.isEmpty then addTokenAttribute suppressibleAttr kind html
+  else
+    .element "span" #[(generatedWrapperAttr, ""), (suppressibleAttr, kind),
+      (fallbackAttr, (Lean.toJson fallback).compress)] html
 
 def defaultBarrier : (kind tag : String) → Option Direction
   | "margin", "table" => some .before
@@ -152,7 +161,9 @@ partial def rewrite (html : Output.Html) : ReaderT (RewriteContext σ) (ST σ) O
     let suppressibleKinds := attrTokens suppressibleAttr attrs
     if hoistKinds.any context.suppressed.contains ||
         suppressibleKinds.any context.suppressed.contains then
-      return .empty
+      let fallback := attrs.find? (·.1 == fallbackAttr) |>.bind fun (_, json) =>
+        (Lean.Json.parse json >>= Lean.fromJson? (α := Output.Html)).toOption
+      return (← fallback.mapM rewrite).getD .empty
 
     let rewritten ← rewriteTag name attrs contents
     if let some (_, direction, destination) := context.hoists.find? fun (kind, _, _) => kind ∈ hoistKinds then
@@ -222,7 +233,8 @@ is marked with {name}`hoistedAttr`, whose value is the direction it was moved in
 style hoisted content specially when needed.
 
 Within the descendants of content marked by {name}`suppress`, content marked by either {name}`hoist`
-or {name}`suppressible` with the same kind is removed. Suppression takes precedence over an
+or {name}`suppressible` with the same kind is removed. Content marked by {name}`suppressible` with a
+fallback is replaced by the fallback instead. Suppression takes precedence over an
 enclosing hoist destination, so suppressed content cannot escape its suppression context.  Different
 kinds have independent barriers, destinations, and suppression contexts.
 

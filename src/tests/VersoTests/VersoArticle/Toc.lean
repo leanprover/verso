@@ -50,7 +50,7 @@ Entries link to their sections' headings and use short titles. Unnumbered sectio
 the others, and appendices are grouped after them.
 -/
 /--
-info: <ol class="article-toc" data-verso-suppress="margin"><li><a href="#Paper--Introduction">Introduction</a><ol><li><a href="#Paper--Introduction--A-Subsection-With-a-Long-Title">Short</a><ol><li><a href="#Paper--Introduction--A-Subsection-With-a-Long-Title--Deeper">Deeper</a></li></ol></li></ol></li><li><a href="#Paper--Acknowledgments">Acknowledgments</a></li><li class="appendices"><span class="toc-label">Appendices</span><ol><li><a href="#Paper--Proofs">Proofs</a></li></ol></li></ol>
+info: <ol class="article-toc" data-verso-suppress="margin navigation"><li><a href="#Paper--Introduction">Introduction</a><ol><li><a href="#Paper--Introduction--A-Subsection-With-a-Long-Title">Short</a><ol><li><a href="#Paper--Introduction--A-Subsection-With-a-Long-Title--Deeper">Deeper</a></li></ol></li></ol></li><li><a href="#Paper--Acknowledgments">Acknowledgments</a></li><li class="appendices"><span class="toc-label">Appendices</span><ol><li><a href="#Paper--Proofs">Proofs</a></li></ol></li></ol>
 -/
 #test_msgs in
 #eval toc paper.toPart
@@ -59,7 +59,7 @@ info: <ol class="article-toc" data-verso-suppress="margin"><li><a href="#Paper--
 A fixed depth limits the levels shown, and marks the list so that the script leaves it unfolded.
 -/
 /--
-info: <ol class="article-toc" data-fixed-depth="1" data-verso-suppress="margin"><li><a href="#Paper--Introduction">Introduction</a></li><li><a href="#Paper--Acknowledgments">Acknowledgments</a></li><li class="appendices"><span class="toc-label">Appendices</span><ol><li><a href="#Paper--Proofs">Proofs</a></li></ol></li></ol>
+info: <ol class="article-toc" data-fixed-depth="1" data-verso-suppress="margin navigation"><li><a href="#Paper--Introduction">Introduction</a></li><li><a href="#Paper--Acknowledgments">Acknowledgments</a></li><li class="appendices"><span class="toc-label">Appendices</span><ol><li><a href="#Paper--Proofs">Proofs</a></li></ol></li></ol>
 -/
 #test_msgs in
 #eval toc paper.toPart (depth := some 1)

@@ -57,6 +57,7 @@ public import UsersGuide.Releases.Entries.SizedRows
 public import UsersGuide.Releases.Entries.StemLibrary
 public import UsersGuide.Releases.Entries.Subfigures
 public import UsersGuide.Releases.Entries.SubprojectRefactor
+public import UsersGuide.Releases.Entries.SuppressibleFallback
 public import UsersGuide.Releases.Entries.TeXBlockParagraphs
 public import UsersGuide.Releases.Entries.TestFramework
 public import UsersGuide.Releases.Entries.TestWidget

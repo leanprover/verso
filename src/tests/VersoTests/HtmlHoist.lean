@@ -82,6 +82,18 @@ private def note (label : String) : Html :=
 }) ==
   "<nav><span>kept</span></nav>"
 
+private def linked (label : String) : Html :=
+  suppressible "navigation" html%{<a id="x" href="#y">{label}</a><span>{marker "3"}</span>}
+    (fallback := html%{<span>{label}{marker "4"}</span>})
+
+-- Outside a suppression context, content with a fallback is kept and the fallback is dropped.
+#test_guard compact html%{<p>{linked "Knuth"}</p>} ==
+  "<p><a id=\"x\" href=\"#y\">Knuth</a><span><sup>3</sup></span></p>"
+
+-- A suppression context replaces it with the fallback, whose own suppressible content is removed.
+#test_guard compact (suppress "margin" (suppress "navigation" html%{<nav>{linked "Knuth"}</nav>})) ==
+  "<nav><span>Knuth</span></nav>"
+
 #test_guard compact (barrier "margin" false html%{
   <div>
     {note "before"}
