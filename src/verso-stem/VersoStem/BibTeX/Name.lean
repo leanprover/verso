@@ -20,6 +20,7 @@ decides which tokens belong to the von part, and that test covers all Unicode le
 namespace Verso.Stem.BibTeX
 
 open Lean (ToJson FromJson ToExpr)
+open Verso.Stem.Unicode (isUnicodeLower isUnicodeUpper)
 
 public section
 
@@ -181,8 +182,8 @@ private def isVonToken (t : Array Char) : Bool := Id.run do
   let mut i := 0
   while i < t.size do
     let c := t[i]!
-    if c.isUnicodeUpper then return false
-    if c.isUnicodeLower then return true
+    if isUnicodeUpper c then return false
+    if isUnicodeLower c then return true
     if c == '{' then
       i := i + 1
       if i + 2 < t.size && t[i]! == '\\' then
@@ -195,8 +196,8 @@ private def isVonToken (t : Array Char) : Bool := Id.run do
         let mut depth := 1
         while i < t.size && depth > 0 do
           let c := t[i]!
-          if c.isUnicodeUpper then return false
-          if c.isUnicodeLower then return true
+          if isUnicodeUpper c then return false
+          if isUnicodeLower c then return true
           if c == '}' then depth := depth - 1
           else if c == '{' then depth := depth + 1
           i := i + 1

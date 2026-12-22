@@ -21,6 +21,7 @@ so the output can write accented letters with TeX's accent commands.
 namespace Verso.Stem.BibTeX
 
 open Verso.Stem.Reference
+open Verso.Stem.Unicode (isUnicodeUpper)
 
 public section
 
@@ -113,7 +114,7 @@ private def particleOf (ascii : Bool) (particle : String) : String :=
     |>.map fun word =>
       match word.toList with
       | c :: rest =>
-        if c.isUnicodeUpper then
+        if isUnicodeUpper c then
           s!"\{{escapeChar ascii c}}{escape ascii (String.ofList rest)}"
         else
           escape ascii word
