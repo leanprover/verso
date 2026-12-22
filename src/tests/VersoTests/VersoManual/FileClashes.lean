@@ -10,7 +10,7 @@ import Errata
 
 /-!
 These tests check that a manual's multi-page HTML output is written only when no two of its files
-or directories would replace one another.
+would replace one another.
 -/
 
 namespace Verso.Tests.VersoManual.FileClashes
@@ -18,7 +18,7 @@ namespace Verso.Tests.VersoManual.FileClashes
 open Lean Verso Genre Manual Errata
 open Verso.Doc (Part)
 
-#docs (Manual) clashing "Clashing Pages" :=
+#docs (Manual) samePaths "Same Paths" :=
 :::::::
 # Notes
 %%%
@@ -32,24 +32,35 @@ file := "notes"
 
 # NOTES
 
+# A B
+
+# A-B
+
 # Lookup
 %%%
 file := "find"
 %%%
+:::::::
 
-# Empty
-%%%
-file := ""
-%%%
-
+#docs (Manual) fileAsDirectory "File as Directory" :=
+:::::::
 # Data
 %%%
 file := "xref.json"
 %%%
+:::::::
 
-# A B
+#docs (Manual) directoryCase "Directory Case" :=
+:::::::
+# Notes
+:::::::
 
-# A-B
+#docs (Manual) emptyName "Empty Name" :=
+:::::::
+# Empty
+%%%
+file := ""
+%%%
 :::::::
 
 #docs (Manual) distinct "Distinct Pages" :=
@@ -61,45 +72,77 @@ file := "xref.json"
 ## Details
 :::::::
 
-/--
-Emits multi-page HTML for {name}`doc` to a temporary directory. Returns the logged errors and
-whether the site's directory exists afterwards.
--/
-def emitSite (doc : Part Manual) (check : System.FilePath → IO Unit := fun _ => pure ()) :
-    IO (Array String × Bool) := IO.FS.withTempDir fun destination => do
-  let cfg : RenderConfig := { destination, features := {} }
-  let logger ← Logger.new
-  let (part, state) ← (traverseHtmlMulti cfg doc).run extension_impls% |>.run logger
-  (emitHtmlMulti cfg part state).run extension_impls% |>.run logger
-  let site := destination / "html-multi"
-  let written ← site.pathExists
-  if written then check site
-  return ((← logger.errors).map (·.text), written)
+/-- A file that the tests copy into the output. -/
+def extraFile : System.FilePath :=
+  "src/tests/integration/extra-files-doc/test-data/shared/shared-file.txt"
 
-/-- Every clash in a manual's pages is reported, and nothing is written. -/
+/--
+Emits multi-page HTML for {name}`doc` to a temporary directory, with {name}`extraFilesHtml` as the
+extra files. Returns the logged errors and whether the site's directory exists afterwards.
+-/
+def emitSite (doc : Part Manual) (extraFilesHtml : List (System.FilePath × String) := [])
+    (check : System.FilePath → IO Unit := fun _ => pure ()) : IO (Array String × Bool) :=
+  IO.FS.withTempDir fun destination => do
+    let cfg : RenderConfig := { destination, features := {}, extraFilesHtml }
+    let logger ← Logger.new
+    let (part, state) ← (traverseHtmlMulti cfg doc).run extension_impls% |>.run logger
+    (emitHtmlMulti cfg part state).run extension_impls% |>.run logger
+    let site := destination / "html-multi"
+    let written ← site.pathExists
+    if written then check site
+    return ((← logger.errors).map (·.text), written)
+
+/-- Files whose paths are equal when letter case is ignored clash, and nothing is written. -/
 @[test]
-def clashesAreReported : Errata.Test := do
-  let (errors, written) ← emitSite clashing.toPart
+def samePathsClash : Errata.Test := do
+  let (errors, written) ← emitSite samePaths.toPart
   assertBEq #[
-    "The page for “Notes” and the page for “More Notes” would both write the directory `notes`.",
-    "The page for “Notes” would write `notes` and the page for “NOTES” would write `NOTES`, which \
-      differ only in letter case.",
-    "The page for “Lookup” and the cross-reference redirection page would both write the \
-      directory `find`.",
-    "The page for “Empty” would write a directory with an empty name in the root directory.",
-    "The page for “Data” would write the directory `xref.json`, and the cross-reference data would \
-      write a file with the same path.",
-    "The page for “A B” and the page for “A-B” would both write the directory `A-B`."
+    "The page for “Notes” and the page for “More Notes” would both write `notes/index.html`.",
+    "The page for “Notes” would write `notes/index.html` and the page for “NOTES” would write \
+      `NOTES/index.html`, which differ only in letter case.",
+    "The page for “A B” and the page for “A-B” would both write `A-B/index.html`.",
+    "The page for “Lookup” and the cross-reference redirection page would both write \
+      `find/index.html`."
+  ] errors
+  assertBEq false written
+
+/-- A file clashes with a file in a directory that has the same path. -/
+@[test]
+def fileAsDirectoryClashes : Errata.Test := do
+  let (errors, written) ← emitSite fileAsDirectory.toPart
+  assertBEq #[
+    "The cross-reference data would write the file `xref.json`, and the page for “Data” would \
+      write `xref.json/index.html` in a directory with the same path."
+  ] errors
+  assertBEq false written
+
+/-- Files in one directory clash when their paths spell the directory differently. -/
+@[test]
+def directoryCaseClashes : Errata.Test := do
+  let (errors, written) ← emitSite directoryCase.toPart [(extraFile, "notes/shared-file.txt")]
+  assertBEq #[
+    s!"The extra file `{extraFile}` would write `notes/shared-file.txt` and the page for “Notes” \
+      would write `Notes/index.html`, whose directories `notes` and `Notes` differ only in letter \
+      case."
+  ] errors
+  assertBEq false written
+
+/-- A path with an empty component clashes. -/
+@[test]
+def emptyNameClashes : Errata.Test := do
+  let (errors, written) ← emitSite emptyName.toPart
+  assertBEq #[
+    "The page for “Empty” would write `/index.html`, which has a path component with an empty name."
   ] errors
   assertBEq false written
 
 /-- A manual whose files don't clash is written with a page for each part. -/
 @[test]
 def distinctPagesAreWritten : Errata.Test := do
-  let (errors, written) ← emitSite distinct.toPart fun site => do
+  let (errors, written) ← emitSite distinct.toPart (check := fun site => do
     for page in ["index.html", "Notes/index.html", "More-Notes/index.html",
         "More-Notes/Details/index.html"] do
       unless ← (site / page).pathExists do
-        throw <| IO.userError s!"`{page}` wasn't written"
+        throw <| IO.userError s!"`{page}` wasn't written")
   assertBEq #[] errors
   assertBEq true written
