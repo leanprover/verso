@@ -135,6 +135,33 @@ def referenceRoundTrip : Test := do
         fail s!"{entry.key} changed in a round trip through {what}"
           (detail? := some s!"{source}\n{repr entry.reference}\n{repr again.reference}")
 
+/-- A person's name with the given parts. -/
+def personName (particle givenName : Option String) (family : String) : Author.Name where
+  display := " ".intercalate ([givenName, particle, some family].filterMap id)
+  parts := some { family := some family, given := givenName, nonDroppingParticle := particle }
+
+/--
+Names keep their parts in a round trip through BibTeX: a particle that starts in upper case stays a
+particle, and a single name with accents stays a person's name.
+-/
+@[test]
+def referenceNameRoundTrip : Test := do
+  let names := [
+    personName (some "Van") (some "Ján") "ďurovič", personName (some "Van") none "ďurovič",
+    personName (some "Van") (some "Jan") "Durovic", personName (some "Van") none "Durovic",
+    personName (some "Van der") none "Berg", personName (some "van") none "ďurovič",
+    personName none (some "Ján") "ďurovič", personName none none "ďurovič",
+    personName none none "durovic"
+  ]
+  for name in names do
+    for ascii in [false, true] do
+      let source := ({ type := .misc, author := #[name] : Reference }).toBibTeX "name" { ascii }
+      let some again := entryOf (importFile "written.bib" source) "name"
+        | fail s!"{name.display} wasn't read back" (detail? := some source)
+      unless again.reference.author.names == #[name] do
+        fail s!"{name.display} changed in a round trip with ascii := {ascii}"
+          (detail? := some s!"{source}\n{repr again.reference.author.names}")
+
 /-- A reference that is written in Lean. -/
 def leanReference : Reference where
   type := .article

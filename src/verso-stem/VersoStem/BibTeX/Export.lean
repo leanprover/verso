@@ -6,6 +6,7 @@ Author: David Thrane Christiansen
 module
 public import VersoStem.Reference.Basic
 public import VersoStem.Unicode.Accents
+import VersoStem.Unicode.Case
 
 set_option doc.verso true
 
@@ -100,18 +101,36 @@ private partial def texOf (ascii : Bool) (t : RefText.Text) : String :=
   | .other .smallCaps xs => s!"\\textsc\{{seq xs}}"
   | .footnote .. | .image .. | .linebreak .. => ""
 
+/--
+Writes a particle so that BibTeX reads it as the von part.
+
+BibTeX reads a word as part of the von part when its first letter outside braces is in lower case.
+The first letter of each word that starts in upper case is therefore put in braces, as in
+{lit}`{V}an`.
+-/
+private def particleOf (ascii : Bool) (particle : String) : String :=
+  " ".intercalate <| particle.splitOn " "
+    |>.map fun word =>
+      match word.toList with
+      | c :: rest =>
+        if c.isUnicodeUpper then
+          s!"\{{escapeChar ascii c}}{escape ascii (String.ofList rest)}"
+        else
+          escape ascii word
+      | [] => ""
+
 /-- Writes a name in the form {lit}`von Last, Jr, First`. -/
 private def nameOf (ascii : Bool) (n : Author.Name) : String :=
   match n.parts with
   | none => s!"\{{escape ascii n.display}}"
   | some p =>
     let family := escape ascii (p.family.getD "")
-    -- A family name with spaces, or one that starts in lower case, is grouped so that BibTeX doesn't
-    -- read part of it as the von part.
-    let family :=
-      if family.any (· == ' ') || family.front.isLower then s!"\{{family}}" else family
-    let von := (p.nonDroppingParticle <|> p.droppingParticle).map (escape ascii)
-    let last := match von with
+    -- A family name with spaces is grouped so that BibTeX doesn't read part of it as the von part.
+    -- BibTeX always reads a single word as the family name.
+    let family := if family.any (· == ' ') then s!"\{{family}}" else family
+    let von := (p.nonDroppingParticle <|> p.droppingParticle).map (particleOf ascii)
+    let last :=
+      match von with
       | some v => s!"{v} {family}"
       | none => family
     let given := (p.given.map (escape ascii)).getD ""

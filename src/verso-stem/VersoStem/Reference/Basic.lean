@@ -77,6 +77,26 @@ deriving BEq, Hashable, Repr, Inhabited, ToJson, FromJson, ToExpr
 def NameList.isEmpty (list : NameList) : Bool := list.names.isEmpty && !list.others
 
 /--
+Checks whether text is one brace group, which means that its last character closes its first brace.
+
+Text such as {lit}`{\v{d}}urovi{\v{c}}` starts and ends with braces of different groups.
+-/
+private def isOneGroup (s : String) : Bool := Id.run do
+  unless s.startsWith "{" && s.endsWith "}" do
+    return false
+  let mut depth := 0
+  let mut i := 0
+  let n := s.length
+  for c in s.toList do
+    i := i + 1
+    if c == '{' then
+      depth := depth + 1
+    else if c == '}' then
+      depth := depth - 1
+      if depth == 0 then return i == n
+  return false
+
+/--
 Converts a name that BibTeX's rules split into parts.
 
 Each part is converted to plain text with {name}`convert`. A name that is a single brace group, such
@@ -84,7 +104,7 @@ as {lit}`{Barnes and Noble, Inc.}`, is the name of an organization and isn't spl
 -/
 def nameOfBibTeX [Monad m] (convert : String → m String) (name : BibTeX.Name) : m Author.Name := do
   let isGroup := name.first.isEmpty && name.von.isEmpty && name.jr.isEmpty &&
-    name.last.startsWith "{" && name.last.endsWith "}" && (BibTeX.Name.tokens name.last).size == 1
+    isOneGroup name.last && (BibTeX.Name.tokens name.last).size == 1
   if isGroup then
     return { display := ← convert name.last, parts := none }
   let given ← convert name.first
