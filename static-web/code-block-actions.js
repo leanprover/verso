@@ -757,33 +757,6 @@
                 console.error(`Code block action ${action.name} failed to add its buttons:`, err);
             }
         }
-        updateToolbarRoom();
-    };
-
-    /**
-     * Adds room for each block's toolbar at the end of the block's content that scrolls sideways,
-     * so that a line scrolled all the way can move its last characters clear of the toolbar. The
-     * room is end padding beyond the content's own. All sizes are read before any is written.
-     */
-    const updateToolbarRoom = () => {
-        /** @type {[HTMLElement, number][]} */
-        const changes = [];
-        for (const toolbar of document.querySelectorAll(`.verso-code-block > .${toolbarClass}`)) {
-            if (!(toolbar instanceof HTMLElement)) continue;
-            const toolbarLeft = toolbar.getBoundingClientRect().left;
-            for (const content of toolbar.parentElement?.children ?? []) {
-                if (content === toolbar || !(content instanceof HTMLElement)) continue;
-                const style = getComputedStyle(content);
-                if (style.overflowX !== "auto" && style.overflowX !== "scroll") continue;
-                content.dataset["versoBasePadding"] ??= style.paddingInlineEnd;
-                const base = parseFloat(content.dataset["versoBasePadding"] ?? "0") || 0;
-                const room = Math.max(0, content.getBoundingClientRect().right - toolbarLeft);
-                changes.push([content, base + room]);
-            }
-        }
-        for (const [content, padding] of changes) {
-            content.style.paddingInlineEnd = `${padding}px`;
-        }
     };
 
     /**
@@ -833,7 +806,6 @@
             actions.set(action.name, entry);
             if (!ready) return;
             addButtons(action, entry.sequence);
-            updateToolbarRoom();
         },
         registerKind: (kind, handlers) => {
             kinds.set(kind, handlers);

@@ -155,21 +155,6 @@ class TestToolbar:
         finally:
             context.close()
 
-    def test_scrolls_clear_of_toolbar(self, server: str, page: Page):
-        """Test that a long line scrolled all the way moves its end clear of the toolbar."""
-        page.set_viewport_size({"width": 360, "height": 800})
-        page.goto(server + PAGE)
-        block = blocks(page, "lean").first
-        expect(block.get_by_role("button", name="Copy", exact=True)).to_be_attached()
-        code = block.locator(":scope > code.hl.lean.block")
-        assert code.evaluate("(c) => c.scrollWidth > c.clientWidth")
-        code.evaluate("(c) => { c.scrollLeft = c.scrollWidth; }")
-        block.hover()
-        toolbar = block.locator(":scope > .verso-code-block-toolbar").bounding_box()
-        last = code.locator(".token", has_text="by").first.bounding_box()
-        assert toolbar is not None and last is not None
-        assert last["x"] + last["width"] <= toolbar["x"]
-
 
 class TestCopy:
     def test_copy_page_blocks(self, server: str, clipboard_page: Page):
