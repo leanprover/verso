@@ -87,9 +87,8 @@ public def dataDirName : MathRenderer → String
   | .mathJax => "mathjax"
 
 /-- Writes the files for a math renderer to the destination directory. -/
-public def emitFiles : MathRenderer → System.FilePath → IO Unit
-  | .katex, dir => writeKaTeX (dir / "katex")
-  | .mathJax, dir => writeMathJax (dir / "mathjax")
+public def emitFiles (math : MathRenderer) (dir : System.FilePath) : IO Unit :=
+  copyDataDir math.dataDirName (dir / math.dataDirName)
 
 end MathRenderer
 
