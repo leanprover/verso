@@ -12,12 +12,24 @@ open Verso.Stem
 
 /-- info: true -/
 #test_msgs in
-#eval ({ features := {.KaTeX} } : HtmlAssets).allLicenseInfo.contains Licenses.KaTeX
+#eval ({ features := {.math} } : HtmlAssets).allLicenseInfo.contains Licenses.KaTeX
 
 /-- info: true -/
 #test_msgs in
-#eval (({} : HtmlAssets).combine { features := {.KaTeX} }).allLicenseInfo.contains Licenses.KaTeX
+#eval (({} : HtmlAssets).combine { features := {.math} }).allLicenseInfo.contains Licenses.KaTeX
 
 /-- info: false -/
 #test_msgs in
 #eval ({} : HtmlAssets).allLicenseInfo.contains Licenses.KaTeX
+
+/-! The page's math renderer decides which license math rendering brings. -/
+
+/-- info: (false, true) -/
+#test_msgs in
+#eval
+  let licenses := ({ features := {.math}, mathRenderer := some .mathJax } : HtmlAssets).allLicenseInfo
+  (licenses.contains Licenses.KaTeX, licenses.contains Licenses.MathJax)
+
+/-- info: some (Verso.Stem.MathRenderer.mathJax) -/
+#test_msgs in
+#eval (({ features := {.math} } : HtmlAssets).combine { mathRenderer := some .mathJax }).mathRenderer

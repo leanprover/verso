@@ -29,21 +29,13 @@ A built-in feature supported by the HTML backend.
 -/
 public inductive HtmlFeature where
   /--
-  Rendering mathematics using KaTeX.
+  Rendering mathematics.
 
-  Enabling this feature causes the bundled KaTeX to be included in the emitted HTML and math
-  elements to be rendered on page load.
+  Enabling this feature causes the page's math renderer to be included in the emitted HTML. The
+  renderer typesets the page's math elements on page load. Math in hovers is rendered when they
+  open. The renderer is chosen by {lit}`HtmlAssets.mathRenderer`. It defaults to KaTeX.
   -/
-  | KaTeX
-  /--
-  Rendering mathematics using MathJax.
-
-  Enabling this feature causes the bundled MathJax to be included in the emitted HTML and math
-  elements to be rendered on page load. Math is rendered in New Computer Modern unless the page
-  selects another font with {name}`Verso.Output.Html.MathJax.fontScript`. When KaTeX is also
-  enabled, MathJax renders the page's math and KaTeX renders only the math in hovers.
-  -/
-  | MathJax
+  | math
   /--
   The search box.
 
@@ -52,14 +44,54 @@ public inductive HtmlFeature where
   | search
 deriving ToJson, FromJson, Repr, BEq, DecidableEq, Ord, Hashable
 
+/-- Rendering mathematics, with the page's math renderer. -/
+@[deprecated HtmlFeature.math (since := "2026-12-22")]
+public def HtmlFeature.KaTeX : HtmlFeature := .math
+
+/--
+A program that renders a page's mathematics in the browser.
+-/
+public inductive MathRenderer where
+  /-- KaTeX. -/
+  | katex
+  /--
+  MathJax. Math is rendered in New Computer Modern unless the page selects another font with
+  {name}`Verso.Output.Html.MathJax.fontScript`.
+  -/
+  | mathJax
+deriving ToJson, FromJson, Repr, BEq, DecidableEq, Ord, Hashable, Inhabited
+
+namespace MathRenderer
+
+/-- Returns the license information for a math renderer. -/
+public def licenseInfo : MathRenderer → Array LicenseInfo
+  | .katex => #[Licenses.KaTeX]
+  | .mathJax => #[Licenses.MathJax]
+
+/-- Returns the CSS file paths that page headers reference for a math renderer. -/
+public def cssFilePaths : MathRenderer → Array String
+  | .katex => #["katex/katex.css"]
+  | .mathJax => #[]
+
+/-- Returns the JS file paths and whether they're deferred, for page headers. -/
+public def jsFilePaths : MathRenderer → Array (String × Bool)
+  | .katex => #[("katex/katex.js", true), ("katex/math.js", true)]
+  | .mathJax => #[("mathjax/verso-mathjax.js", true), ("mathjax/tex-chtml-nofont.js", true)]
+
+/-- Writes the files for a math renderer to the destination directory. -/
+public def emitFiles : MathRenderer → System.FilePath → IO Unit
+  | .katex, dir => writeKaTeX (dir / "katex")
+  | .mathJax, dir => writeMathJax (dir / "mathjax")
+
+end MathRenderer
+
 /--
 A set of HTML features.
 -/
 public structure HtmlFeatures where
   private mk ::
-  private hasKaTeX : Bool
+  private hasMath : Bool
   private hasSearch : Bool
-  private hasMathJax : Bool
 deriving Repr, Inhabited, BEq
 
 public instance : LawfulBEq HtmlFeature where
@@ -76,39 +108,35 @@ public instance : LawfulHashable HtmlFeature where
 
 namespace HtmlFeature
 /--
-Returns the license information for a feature.
+Returns the license information for a feature, given the page's math renderer.
 -/
-public def licenseInfo : HtmlFeature → Array LicenseInfo
-  | .KaTeX => #[Licenses.KaTeX]
-  | .MathJax => #[Licenses.MathJax]
+public def licenseInfo (math : MathRenderer) : HtmlFeature → Array LicenseInfo
+  | .math => math.licenseInfo
   | .search => #[Licenses.fuzzysort, Licenses.w3Combobox, Licenses.elasticlunr.js]
 
 /--
-Returns the CSS file paths that should be referenced in page headers for a feature.
+Returns the CSS file paths that should be referenced in page headers for a feature, given the page's
+math renderer.
 -/
-public def cssFilePaths : HtmlFeature → Array String
-  | .KaTeX => #["katex/katex.css"]
-  | .MathJax => #[]
+public def cssFilePaths (math : MathRenderer) : HtmlFeature → Array String
+  | .math => math.cssFilePaths
   -- This is handled specially due to the need to generate the search index
   | .search => #[]
 
 /--
-Returns the JS file paths and whether they should be deferred, for page headers.
+Returns the JS file paths and whether they should be deferred, for page headers, given the page's
+math renderer.
 -/
-public def jsFilePaths : HtmlFeature → Array (String × Bool)
-  | .KaTeX => #[("katex/katex.js", true), ("katex/math.js", true)]
-  | .MathJax => #[("mathjax/verso-mathjax.js", true), ("mathjax/tex-chtml-nofont.js", true)]
+public def jsFilePaths (math : MathRenderer) : HtmlFeature → Array (String × Bool)
+  | .math => math.jsFilePaths
   -- This is handled specially due to the need to generate the search index
   | .search => #[]
 
 /--
-Writes the files for a feature to the destination directory.
+Writes the files for a feature to the destination directory, given the page's math renderer.
 -/
-public def emitFiles : HtmlFeature → System.FilePath → IO Unit
-  | .KaTeX, dir => do
-    writeKaTeX (dir / "katex")
-  | .MathJax, dir => do
-    writeMathJax (dir / "mathjax")
+public def emitFiles (math : MathRenderer) : HtmlFeature → System.FilePath → IO Unit
+  | .math, dir => math.emitFiles dir
   -- This is handled specially due to the need to generate the search index
   | .search, _ => pure ()
 
@@ -118,7 +146,7 @@ namespace HtmlFeatures
 /--
 No HTML features are enabled.
 -/
-public def empty : HtmlFeatures := ⟨false, false, false⟩
+public def empty : HtmlFeatures := ⟨false, false⟩
 
 public instance : EmptyCollection HtmlFeatures := ⟨.empty⟩
 
@@ -126,15 +154,11 @@ public instance : EmptyCollection HtmlFeatures := ⟨.empty⟩
 theorem empty_is_empty : empty = {} := by simp [EmptyCollection.emptyCollection]
 
 @[simp, grind =]
-private theorem not_empty_hasKaTeX : ({} : HtmlFeatures).hasKaTeX = false := by
+private theorem not_empty_hasMath : ({} : HtmlFeatures).hasMath = false := by
   simp [EmptyCollection.emptyCollection, empty]
 
 @[simp, grind =]
 private theorem not_empty_hasSearch : ({} : HtmlFeatures).hasSearch = false := by
-  simp [EmptyCollection.emptyCollection, empty]
-
-@[simp, grind =]
-private theorem not_empty_hasMathJax : ({} : HtmlFeatures).hasMathJax = false := by
   simp [EmptyCollection.emptyCollection, empty]
 
 /--
@@ -142,9 +166,8 @@ Constructs a singleton set of HTML features.
 -/
 public def singleton (f : HtmlFeature) : HtmlFeatures :=
   match f with
-    | .KaTeX => { hasKaTeX := true, hasSearch := false, hasMathJax := false }
-    | .search => { hasKaTeX := false, hasSearch := true, hasMathJax := false }
-    | .MathJax => { hasKaTeX := false, hasSearch := false, hasMathJax := true }
+    | .math => { hasMath := true, hasSearch := false }
+    | .search => { hasMath := false, hasSearch := true }
 
 public instance : Singleton HtmlFeature HtmlFeatures where
   singleton x := singleton x
@@ -154,9 +177,8 @@ Adds a feature to the feature set.
 -/
 public def insert (feature : HtmlFeature) (features : HtmlFeatures) : HtmlFeatures :=
   match feature with
-  | .KaTeX => { features with hasKaTeX := true }
+  | .math => { features with hasMath := true }
   | .search => { features with hasSearch := true }
-  | .MathJax => { features with hasMathJax := true }
 
 public instance : Insert HtmlFeature HtmlFeatures where
   insert x xs := insert x xs
@@ -169,8 +191,7 @@ theorem insert_empty_singleton : ({} : HtmlFeatures).insert f = {f} := by
 Converts a feature set into an array of features.
 -/
 public def toArray (features : HtmlFeatures) : Array HtmlFeature :=
-  (if features.hasKaTeX then #[.KaTeX] else #[]) ++
-  (if features.hasMathJax then #[.MathJax] else #[]) ++
+  (if features.hasMath then #[.math] else #[]) ++
   (if features.hasSearch then #[.search] else #[])
 
 /--
@@ -183,8 +204,7 @@ public def ofArray (features : Array HtmlFeature) : HtmlFeatures :=
 Returns a feature set that contains the features in either set.
 -/
 public def union (fs fs' : HtmlFeatures) : HtmlFeatures :=
-  { hasKaTeX := fs.hasKaTeX || fs'.hasKaTeX, hasSearch := fs.hasSearch || fs'.hasSearch,
-    hasMathJax := fs.hasMathJax || fs'.hasMathJax }
+  { hasMath := fs.hasMath || fs'.hasMath, hasSearch := fs.hasSearch || fs'.hasSearch }
 
 public instance : Union HtmlFeatures where
   union := union
@@ -193,8 +213,7 @@ public instance : Union HtmlFeatures where
 Returns a feature set that contains the features in both sets.
 -/
 public def inter (fs fs' : HtmlFeatures) : HtmlFeatures :=
-  { hasKaTeX := fs.hasKaTeX && fs'.hasKaTeX, hasSearch := fs.hasSearch && fs'.hasSearch,
-    hasMathJax := fs.hasMathJax && fs'.hasMathJax }
+  { hasMath := fs.hasMath && fs'.hasMath, hasSearch := fs.hasSearch && fs'.hasSearch }
 
 public instance : Inter HtmlFeatures where
   inter := inter
@@ -202,16 +221,15 @@ public instance : Inter HtmlFeatures where
 /--
 The feature set that includes all HTML features.
 -/
-public def all : HtmlFeatures := ⟨true, true, true⟩
+public def all : HtmlFeatures := ⟨true, true⟩
 
 /--
 Checks whether the feature {name}`f` is enabled in {name}`features`.
 -/
 public def contains (features : HtmlFeatures) (f : HtmlFeature) : Bool :=
   match f with
-  | .KaTeX => features.hasKaTeX
+  | .math => features.hasMath
   | .search => features.hasSearch
-  | .MathJax => features.hasMathJax
 
 /--
 {name}`f` is a member of {name}`features`.
@@ -313,11 +331,13 @@ public instance [Monad m] : ForIn m HtmlFeatures HtmlFeature where
   forIn fs init step := private ForIn.forIn fs.toArray init step
 
 /--
-Writes the files for all enabled features to the destination directory.
+Writes the files for all enabled features to the destination directory, given the page's math
+renderer.
 -/
-public def emitFiles (features : HtmlFeatures) (dir : System.FilePath) : IO Unit := do
+public def emitFiles (features : HtmlFeatures) (math : MathRenderer) (dir : System.FilePath) :
+    IO Unit := do
   for f in features do
-    f.emitFiles dir
+    f.emitFiles math dir
 
 end HtmlFeatures
 
@@ -345,7 +365,18 @@ public structure HtmlAssets where
   to be listed here.
   -/
   licenseInfo : HashSet LicenseInfo := {}
+  /--
+  The program that renders the page's math when {name}`HtmlFeature.math` is enabled. Defaults to
+  KaTeX when {name}`none`.
+  -/
+  mathRenderer : Option MathRenderer := none
 deriving Repr, Inhabited
+
+/--
+The program that renders the page's math.
+-/
+public def HtmlAssets.math (assets : HtmlAssets) : MathRenderer :=
+  assets.mathRenderer.getD .katex
 
 /--
 Returns the open-source licenses of the assets, including the licenses of the enabled features.
@@ -353,7 +384,7 @@ Returns the open-source licenses of the assets, including the licenses of the en
 public def HtmlAssets.allLicenseInfo (assets : HtmlAssets) : HashSet LicenseInfo := Id.run do
   let mut licenses := assets.licenseInfo
   for f in assets.features do
-    licenses := licenses.insertMany f.licenseInfo
+    licenses := licenses.insertMany (f.licenseInfo assets.math)
   return licenses
 
 /--
@@ -426,14 +457,14 @@ public def HtmlAssets.writeFiles (assets : HtmlAssets) (destination : System.Fil
     match content with
     | .inl string => IO.FS.writeFile path string
     | .inr bytes => IO.FS.writeBinFile path bytes
-  assets.features.emitFiles destination
+  assets.features.emitFiles assets.math destination
 
 open Verso.BEq in
 public instance : BEq HtmlAssets where
   beq := private ptrEqThen fun
-    | { features := features1, extraCss := css1, extraJs := js1, extraJsFiles := jsFiles1, extraCssFiles := cssFiles1, extraDataFiles := data1, licenseInfo := license1 },
-      { features := features2, extraCss := css2, extraJs := js2, extraJsFiles := jsFiles2, extraCssFiles := cssFiles2, extraDataFiles := data2, licenseInfo := license2 } =>
-      features1 == features2 &&
+    | { features := features1, extraCss := css1, extraJs := js1, extraJsFiles := jsFiles1, extraCssFiles := cssFiles1, extraDataFiles := data1, licenseInfo := license1, mathRenderer := math1 },
+      { features := features2, extraCss := css2, extraJs := js2, extraJsFiles := jsFiles2, extraCssFiles := cssFiles2, extraDataFiles := data2, licenseInfo := license2, mathRenderer := math2 } =>
+      features1 == features2 && math1 == math2 &&
       css1.size == css2.size && css1.all css2.contains &&
       js1.size == js2.size && js1.all js2.contains &&
       jsFiles1 == jsFiles2 &&
@@ -443,9 +474,10 @@ public instance : BEq HtmlAssets where
 
 public instance : ToJson HtmlAssets where
   toJson := private fun
-    | { features, extraCss, extraJs, extraJsFiles, extraCssFiles, extraDataFiles, licenseInfo } =>
+    | { features, extraCss, extraJs, extraJsFiles, extraCssFiles, extraDataFiles, licenseInfo, mathRenderer } =>
       json%{
         "features": $features,
+        "mathRenderer": $mathRenderer,
         "extraCss": $extraCss.toArray,
         "extraJs": $extraJs.toArray,
         "extraJsFiles": $extraJsFiles,
@@ -463,13 +495,17 @@ public instance : FromJson HtmlAssets where
     let extraCssFiles ← v.getObjValAs? (AssetFiles CssFile) "extraCssFiles"
     let extraDataFiles ← v.getObjValAs? (AssetFiles DataFile) "extraDataFiles"
     let licenseInfo ← HashSet.ofArray <$> v.getObjValAs? (Array LicenseInfo) "licenseInfo"
-    return { features, extraCss, extraJs, extraJsFiles, extraCssFiles, extraDataFiles, licenseInfo }
+    let mathRenderer ← v.getObjValAs? _ "mathRenderer"
+    return {
+      features, extraCss, extraJs, extraJsFiles, extraCssFiles, extraDataFiles, licenseInfo,
+      mathRenderer
+    }
 
 /--
 Combines two sets of HTML assets.
 
 The result keeps every file of both, including files that conflict, so it doesn't depend on the
-order of the arguments.
+order of the arguments. When the two choose different math renderers, the result uses MathJax.
 -/
 public def HtmlAssets.combine (assets moreAssets : HtmlAssets) : HtmlAssets := {
     features := assets.features ∪ moreAssets.features,
@@ -479,6 +515,10 @@ public def HtmlAssets.combine (assets moreAssets : HtmlAssets) : HtmlAssets := {
     extraCssFiles := assets.extraCssFiles ∪ moreAssets.extraCssFiles
     extraDataFiles := assets.extraDataFiles ∪ moreAssets.extraDataFiles
     licenseInfo := assets.licenseInfo.insertMany moreAssets.licenseInfo
+    mathRenderer :=
+      match assets.mathRenderer, moreAssets.mathRenderer with
+      | some r, some r' => some (if r == .mathJax || r' == .mathJax then .mathJax else r)
+      | r, r' => r <|> r'
   }
 
 

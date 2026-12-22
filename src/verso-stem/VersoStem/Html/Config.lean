@@ -34,8 +34,8 @@ public structure HtmlConfig extends HtmlAssets where
   issueLink : Option String := none
   contentSecurityPolicy : ContentSecurityPolicy.Config := {}
   -- This overrides the default value in HtmlAssets. That type may be used in other contexts where
-  -- KaTeX isn't appropriate; here, we want to initialize it properly.
-  features := {.KaTeX, .search}
+  -- math rendering isn't appropriate; here, we want to initialize it properly.
+  features := {.math, .search}
 
 public instance : ToJson HtmlConfig where
   toJson := private fun

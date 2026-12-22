@@ -146,7 +146,7 @@ namespace Config
 Adds a bundled version of KaTeX to the document.
 -/
 @[deprecated "Set the `features` field instead (though KaTeX is enabled by default, so this is probably not needed)" (since := "2025-11-12")]
-def addKaTeX (config : Config) : Config := { config with features := config.features.insert .KaTeX }
+def addKaTeX (config : Config) : Config := { config with features := config.features.insert .math }
 
 /--
 Adds search dependencies to the configuration.
@@ -162,7 +162,7 @@ namespace RenderConfig
 Adds a bundled version of KaTeX to the document.
 -/
 @[deprecated "Set the `features` field instead (though KaTeX is enabled by default, so this is probably not needed)" (since := "2025-11-12")]
-def addKaTeX (config : Config) : Config := { config with features := config.features.insert .KaTeX }
+def addKaTeX (config : Config) : Config := { config with features := config.features.insert .math }
 
 /--
 Adds search dependencies to the configuration.

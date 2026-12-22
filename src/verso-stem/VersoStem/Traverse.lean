@@ -262,13 +262,14 @@ private def fromJsonMap (v : Json) (field : String) : Except String (HashMap α 
 
 instance : ToJson TraverseState where
   toJson st := private
-    let { tags, externalTags, domains, ids, features, extraCss, extraJs, extraJsFiles, extraCssFiles, extraDataFiles, quickJump, licenseInfo, texPackages, texPreambleItems, contents } := st
+    let { tags, externalTags, domains, ids, features, extraCss, extraJs, extraJsFiles, extraCssFiles, extraDataFiles, quickJump, licenseInfo, mathRenderer, texPackages, texPreambleItems, contents } := st
     json%{
       "tags": $(jsonMap tags),
       "externalTags": $(jsonMap externalTags),
       "domains": $domains,
       "ids": $ids.toArray,
       "features": $features,
+      "mathRenderer": $mathRenderer,
       "extraCss": $extraCss.toArray,
       "extraJs": $extraJs.toArray,
       "extraJsFiles": $extraJsFiles,
@@ -289,6 +290,7 @@ public instance : FromJson TraverseState where
     let ids <- v.getObjValAs? (Array InternalId) "ids"
     let ids := .ofArray ids
     let features ← v.getObjValAs? _ "features"
+    let mathRenderer ← v.getObjValAs? _ "mathRenderer"
     let extraCss <- v.getObjValAs? (Array CSS) "extraCss"
     let extraCss := .ofArray extraCss
     let extraJs <- v.getObjValAs? (Array JS) "extraJs"
@@ -304,7 +306,7 @@ public instance : FromJson TraverseState where
     let texPreambleItems ← HashSet.ofArray <$> v.getObjValAs? (Array _) "texPreambleItems"
     let contents ← v.getObjValAs? (NameMap Json) "contents"
     let contents := ⟨contents⟩
-    return { tags, externalTags, domains, ids, features, extraCss, extraJs, extraJsFiles, extraCssFiles, extraDataFiles, quickJump, licenseInfo, texPackages, texPreambleItems, contents }
+    return { tags, externalTags, domains, ids, features, extraCss, extraJs, extraJsFiles, extraCssFiles, extraDataFiles, quickJump, licenseInfo, mathRenderer, texPackages, texPreambleItems, contents }
 end
 /--
 Returns a fresh internal ID.
