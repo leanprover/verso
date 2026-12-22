@@ -309,6 +309,13 @@ def citeHeadings (ctxt : TraverseContext) : Option Heading × Option Heading := 
     out := out.push { title, number }
   return (out[0]?, if out.size > 1 then out.back? else none)
 
+/-- A cited work, as a TeX renderer receives it. -/
+structure CitedWork where
+  /-- The key of the work in the generated BibTeX file. -/
+  key : String
+  /-- The short text for the work's authors, such as {lit}`Knuth` or {lit}`Knuth et al.`. -/
+  authorText : String
+
 /-- How citations and bibliographies become TeX. -/
 structure TeXRenderer where
   /-- The name of the renderer, for messages. -/
@@ -318,11 +325,11 @@ structure TeXRenderer where
   /-- The preamble items that the renderer needs. -/
   preamble : List String := []
   /--
-  The command for a citation of some keys, with a locator and a note.
+  The command for a citation of some works, with a locator and a note.
 
   A style that the renderer can't express is an error with a message that gives the style.
   -/
-  cite : Style → Array String → Locator → Option Output.TeX → Except String Output.TeX
+  cite : Style → Array CitedWork → Locator → Option Output.TeX → Except String Output.TeX
   /-- The command that prints the bibliography. -/
   bibliography : Output.TeX
   /-- The name of the BibTeX file of the cited references. -/
@@ -334,11 +341,6 @@ structure TeXRenderer where
 structure HtmlRenderer where
   /-- Whether each in-text citation shows the full entries of its references in margin notes. -/
   marginNotes : Bool := false
-  /--
-  The names of the two outermost levels of headings, which the bibliography uses to say where
-  each work is cited.
-  -/
-  headingNames : String × String := ("Chapter", "Section")
 
 /--
 How citations and bibliographies are rendered in a genre or an edition.
@@ -380,7 +382,7 @@ def TeXRenderer.biblatexStyle (style : String) (heading : Bool) : TeXRenderer wh
   usePackages :=
     [s!"\\usepackage[backend=biber,style={style},backref=true,useprefix=true]\{biblatex}"]
   preamble := [TeX.addBibResource]
-  cite style keys locator note? := .ok (TeX.citeCommand style keys locator note?)
+  cite style works locator note? := .ok (TeX.citeCommand style (works.map (·.key)) locator note?)
   bibliography := if heading then .raw "\\printbibliography\n" else TeX.printBibliography
 
 /-- The name of the generated BibTeX file without its extension, as {lit}`\bibliography` takes it. -/
@@ -397,7 +399,8 @@ def TeXRenderer.natbib (name bibStyle : String) (usePackages : List String := []
     (hint : String := "") : TeXRenderer where
   name
   usePackages
-  cite style keys locator note? :=
+  cite style works locator note? :=
+    let keys := works.map (·.key)
     match style with
     | .textual => .ok (TeX.citeWith "citet" keys locator note?)
     | .parenthetical => .ok (TeX.citeWith "citep" keys locator note?)
@@ -409,15 +412,22 @@ def TeXRenderer.natbib (name bibStyle : String) (usePackages : List String := []
 /--
 Numbered citations with BibTeX's {lit}`\cite` and a BibTeX style.
 
-The bibliography has its own heading. Numbered citations are parenthetical, so other styles are an
-error that ends with the hint.
+The bibliography has its own heading. A textual citation is each work's authors followed by its
+number, as in {lit}`Knuth [3]`, which is how natbib writes textual citations in numeric styles. The
+locator and the note go with the last number. Full citations are an error that ends with the hint.
 -/
 def TeXRenderer.numbered (name bibStyle : String) (hint : String := "") : TeXRenderer where
   name
-  cite style keys locator note? :=
+  cite style works locator note? :=
     match style with
-    | .parenthetical => .ok (TeX.citeWith "cite" keys locator note?)
-    | other => .error (unsupportedStyle name other [.parenthetical] hint)
+    | .parenthetical => .ok (TeX.citeWith "cite" (works.map (·.key)) locator note?)
+    | .textual =>
+      let last := works.size - 1
+      let parts := works.mapIdx fun i w =>
+        let (locator, note?) := if i == last then (locator, note?) else ({}, none)
+        .text w.authorText ++ .raw "~" ++ TeX.citeWith "cite" #[w.key] locator note?
+      .ok (.seq (parts.toList.intersperse (.text ", ")).toArray)
+    | .here => .error (unsupportedStyle name .here [.textual, .parenthetical] hint)
   bibliography :=
     .raw s!"\\bibliographystyle\{{bibStyle}}\n\\bibliography\{{bibBaseName TeX.bibFileName}}\n"
   bibOptions := { dialect := .bibtex, ascii := true }
@@ -481,8 +491,9 @@ def citeDescr (r : Renderer) : InlineDescr where
     let note? ← if content.isEmpty then pure none else some <$> (.seq <$> content.mapM go)
     let st ← Verso.Doc.TeX.state
     reportConflicts st refs
-    let keys := refs.map fun (name, reference) => (canonicalName st name reference).toString
-    match t.cite style keys (locator.getD {}) note? with
+    let works := refs.map fun (name, reference) =>
+      { key := (canonicalName st name reference).toString, authorText := reference.authorText }
+    match t.cite style works (locator.getD {}) note? with
     | .ok tex => pure tex
     | .error e => reportError e; pure .empty
   extraCss := if r.html?.any (·.marginNotes) then [css, Marginalia.css] else [css]
@@ -554,7 +565,7 @@ def bibliographyDescr (r : Renderer) : BlockDescr where
     fun goI _ id _ _ => do
       let st ← state
       let references := (citationState st).references
-      let list ← worksCited references h.headingNames
+      let list ← worksCited references
         (fun reference => reference.reference.toHtml goI reference.yearSuffix
           (popoverId? := some s!"{reference.htmlId}-details"))
         (fun use => st.resolveId use.id |>.map (·.relativeLink))

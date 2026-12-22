@@ -86,21 +86,16 @@ def inTextCitation (style : Style) (items : Array Html) (locator : Locator := {}
 /--
 The text that describes where a citation is.
 
-The text gives the two outermost headings that contain the citation, or else the citation's number
-among the uses of its reference. The names of those levels of headings are
-{name}`headingNames`. The element that contains the citation, such as a theorem, is named by
-{name}`within`.
+The text gives the innermost heading that contains the citation, as in
+{lit}`2.1. Literate Programming`, or else the citation's number among the uses of its reference.
+The element that contains the citation, such as a theorem, is named by {name}`within`.
 -/
-def CiteUse.placeText (use : CiteUse) (index : Nat)
-    (headingNames : String × String := ("Chapter", "Section"))
-    (within : Option String := none) : String :=
-  let heading (kind : String) (h : Heading) : String :=
+def CiteUse.placeText (use : CiteUse) (index : Nat) (within : Option String := none) : String :=
+  let heading (h : Heading) : String :=
     match h.number with
-    | some n => s!"{kind} {n}: {h.title}"
+    | some n => s!"{n}. {h.title}"
     | none => h.title
-  let place := #[use.chapter.map (heading headingNames.1), use.section.map (heading headingNames.2),
-    within]
-    |>.filterMap fun text? => text?
+  let place := #[(use.section <|> use.chapter).map heading, within].filterMap fun text? => text?
   let place := if place.isEmpty then s!"Citation {index + 1}" else ", ".intercalate place.toList
   match use.locator.text? with
   | some locator => s!"{place} ({locator})"
@@ -110,17 +105,17 @@ def CiteUse.placeText (use : CiteUse) (index : Nat)
 Renders a list of works cited.
 
 Each reference has its HTML identifier, its full entry, and a collapsed list of links to the
-places that cite it. The names of the two outermost levels of headings are {name}`headingNames`.
+places that cite it.
 The function {name}`entry` renders a full entry, and {name}`useHref` gives the address of a citing
 element.
 -/
 def worksCited {g : Genre} {m : Type → Type} {ρ : Type} [Monad m]
-    (references : Array (CitedReference ρ)) (headingNames : String × String)
+    (references : Array (CitedReference ρ))
     (entry : CitedReference ρ → HtmlT g m Html)
     (useHref : CiteUse → Option String) : HtmlT g m Html := do
   let rows ← references.mapM fun reference => do
     let uses := reference.uses.mapIdx fun i use =>
-      let text := use.placeText i headingNames
+      let text := use.placeText i
       match useHref use with
       | some href => html%{<li><a href={href}>{text}</a></li>}
       | none => html%{<li>{text}</li>}

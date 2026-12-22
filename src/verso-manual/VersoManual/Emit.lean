@@ -72,6 +72,7 @@ open Verso.Code.Hover (Dedup State)
 open Verso.ArgParse
 open Verso (Logger Severity withLogger BuildLogT)
 open Verso.Stem
+open Verso.Stem.Citation (placeBibliography)
 
 namespace Verso.Genre
 
@@ -209,7 +210,7 @@ def traverse (text : Part Manual) (config : Config) : EmitM (Part Manual × Trav
   let mut text := footnotesToMarginNotes text
   if !config.draft then
     text := removeDraftParts text
-  text := Stem.Citation.placeBibliography text config.bibliographyTitle
+  text := placeBibliography text config.bibliographyTitle
     (beforeTrailingUnnumbered := true) (draft := config.draft)
   if config.verbose then
     IO.println "Initializing extensions"

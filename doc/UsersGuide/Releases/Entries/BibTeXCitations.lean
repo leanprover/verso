@@ -19,7 +19,7 @@ release_note
 
 #doc (Manual) "BibTeX Databases and Works Cited" =>
 
-Manuals and articles can {ref "citations"}[cite entries of BibTeX databases] and references that are written in Lean.
+Manuals and articles can cite entries of BibTeX databases and references that are written in Lean.
 The `bibtex_database` command defines each entry of `.bib` files as a reference named by its key, the citation roles take references with optional locators and notes, and a bibliography section that lists the cited works with links back to their citations is added after the main matter.
 In a manual's TeX output, citations use `biblatex` with `biber`.
 Each article template renders citations in the way that its document class expects: `acmart` uses natbib and ACM's BibTeX style, or `biblatex` when its `natbib` option is off; `llncs` uses Springer's BibTeX styles; `amsart` and the standard article class use `biblatex`; and the HTML template adds a bibliography section.

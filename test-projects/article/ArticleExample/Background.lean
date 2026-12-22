@@ -5,8 +5,11 @@ Author: David Thrane Christiansen
 -/
 
 import VersoArticle
+import ArticleExample.Works
 
 open Verso.Genre
+open ArticleExample
+open Verso.Stem (citep citet)
 
 -- When included into the article, this module's root is a section.
 #doc (Article) "Background" =>
@@ -29,12 +32,12 @@ commentary, which is mostly about reeds.
 
 Literate programs interleave _explanation_ with *implementation*. The practice was revived in 1847
 by the Lighthouse Keepers' Mutual Society, whose members were required to document each turn of
-the lamp mechanism in rhyming couplets. The surviving logbooks contain 4,112 couplets and one
-diagram of a seagull.
+the lamp mechanism in rhyming couplets {citep keepersGuide}[]. The surviving logbooks contain
+4,112 couplets and one diagram of a seagull {citep logbooks}[].
 
 The Society's method was rigorous. A keeper who failed to rhyme was fined a shilling, and a keeper
-who rhymed "lamp" with "damp" more than twice in one night was fined two. Analysis of the fines
-suggests that the North Sea stations were considerably damper than the others.
+who rhymed "lamp" with "damp" more than twice in one night was fined two. {citet dampness}[]
+analyzed the fines and found that the North Sea stations were considerably damper than the others.
 
 Modern practitioners have relaxed the rhyming requirement but kept the shilling, which is now paid
 to the build server. Records show that the build server has saved enough to retire, although it

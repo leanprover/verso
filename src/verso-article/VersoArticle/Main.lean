@@ -17,6 +17,7 @@ public section
 
 open Verso.Doc (Part)
 open Verso.Stem
+open Verso.Stem.Citation (placeBibliography citeDescr bibliographyDescr)
 
 namespace Verso.Genre.Article
 
@@ -155,14 +156,14 @@ where
             | .error e => throw <| .userError e
           let view := forEdition edition doc
           let view := match template.bibliographySection edition with
-            | some title => Stem.Citation.placeBibliography view title (draft := cfg.draft)
+            | some title => placeBibliography view title (draft := cfg.draft)
             | none => view
           -- The edition's choices override the template's.
           let placements :=
             edition.captionPlacements.foldl (init := template.captionPlacements) (·.insert)
           -- The edition's renderer replaces the descriptors of citations and bibliographies.
-          withReader (·.insertInline ``Stem.Inline.cite (Stem.Citation.citeDescr renderer)
-              |>.insertBlock ``Stem.Block.bibliography (Stem.Citation.bibliographyDescr renderer)) do
+          withReader (·.insertInline ``Stem.Inline.cite (citeDescr renderer)
+              |>.insertBlock ``Stem.Block.bibliography (bibliographyDescr renderer)) do
             let (view, state) ← traverse (footnotesToMarginNotes view) cfg placements
             template.build edition view state (cfg.destination / edition.name)
         IO.println s!"Built the edition `{edition.name}`: {product}"

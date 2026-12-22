@@ -722,10 +722,17 @@ lean_lib SimplePage where
   srcDir := "test-projects/custom-genre"
   roots := #[`SimplePage]
 
+-- The example article loads this BibTeX file while it elaborates, so its contents are an input to
+-- the library.
+input_file articleExampleBib where
+  text := true
+  path := "test-projects/article/ArticleExample/lean.bib"
+
 -- An example of a paper written in the article genre.
 lean_lib ArticleExample where
   srcDir := "test-projects/article"
   roots := #[`ArticleExample]
+  needs := #[articleExampleBib]
 
 lean_lib TutorialExample where
   srcDir := "test-projects/tutorial-test"

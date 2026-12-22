@@ -75,6 +75,7 @@ editions := [lncs]
 %%%
 
 {citet lamport94}[] describes LaTeX.
+{citet knuth84 lamport94}[on typesetting] wrote about typesetting.
 :::::::
 
 #docs (Article) fullInAcm "Full citations in ACM" :=
@@ -155,14 +156,14 @@ web/index.html: bibliography before appendices: true, entries: 2
 #eval build paper.toPart ["acm", "acm-biblatex", "web"]
 
 /--
-info: In the edition `lncs`: llncs can't express textual citations (`citet`). It supports parenthetical citations (`citep`).
-Built the edition `lncs`: .lake/test-output/article-citations/lncs/main.tex
-An error was encountered!
-exit code: 1
+info: Built the edition `lncs`: .lake/test-output/article-citations/lncs/main.tex
+exit code: 0
 lncs/main.tex:
+Lamport~\cite{Verso.Tests.VersoArticle.Citations.lamport94} describes LaTeX.
+Knuth~\cite{Verso.Tests.VersoArticle.Citations.knuth84}, Lamport~\cite[{on typesetting}]{Verso.Tests.VersoArticle.Citations.lamport94} wrote about typesetting.
 \bibliographystyle{splncs04}
 \bibliography{verso-works-cited}
-lncs/verso-works-cited.bib: [@book{Verso.Tests.VersoArticle.Citations.lamport94,]
+lncs/verso-works-cited.bib: [@article{Verso.Tests.VersoArticle.Citations.knuth84,, @book{Verso.Tests.VersoArticle.Citations.lamport94,]
 -/
 #test_msgs in
 #eval build textualInLncs.toPart ["lncs"]
@@ -212,7 +213,7 @@ def webLinksStayOnPage : Test := IO.FS.withTempDir fun dir => do
     "the citation doesn't link to its entry on the page"
   assertTrue (page.contains "href=\"#--citation-") "the entry doesn't link back on the page"
   assertTrue (!page.contains "href=\"/#") "a link leads to the root of the site"
-  assertTrue (page.contains ">Section 1: Intro</a>") "the entry doesn't name the citing section"
+  assertTrue (page.contains ">1. Intro</a>") "the entry doesn't name the citing section"
 
 open Verso.Genre.Article in
 #docs (Article) abstractCitation "Abstract citation" :=
