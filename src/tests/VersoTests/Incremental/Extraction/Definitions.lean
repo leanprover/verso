@@ -74,8 +74,8 @@ meta def firstBlock (st : IncrementalState) : CommandElabM (Option String) := do
 /-
 Inside a directive that discards its children's changes to the environment, the steps' results and
 the pieces' terms take the place of the references to them, and the orchard's value is the same.
-After an edit in the body, the pieces and steps are reused and the value is that of a fresh
-elaboration.
+After an edit in the body that keeps the directive's end in place, the pieces and steps are reused
+and the value is that of a fresh elaboration.
 -/
 /--
 info: definitions: 0 of strings, 0 of inlines, 1 of blocks
@@ -86,7 +86,7 @@ edit in the body: reused [apple, birch, first step, pear, elm, second step], val
 run_cmd do
   let (st, _) ← elabState (orchardIn (some "cellar"))
   let (topLevel, _) ← elabState (orchardIn none)
-  let edited := orchardIn (some "cellar") (last := "in the fall")
+  let edited := orchardIn (some "cellar") (last := "in January")
   let (before, after) ← elabEdit (orchardIn (some "cellar")) edited
   let fresh ← elabOnce edited
   logInfo m!"definitions: {countDefinitions st}\n\
@@ -241,8 +241,9 @@ run_cmd do
 
 /-
 Inside a directive that discards its children's changes to the environment, the value is that of a
-fresh elaboration after an edit in the body, which reuses the pieces and the step, and after edits
-that move the directive in its top-level block or move its top-level block.
+fresh elaboration after an edit in the body that keeps the directive's end in place, which reuses
+the pieces and the step, and after edits that move the directive in its top-level block or move its
+top-level block.
 -/
 /--
 info: edit in the body: reused [apple, birch, first step], value as fresh: true
@@ -254,7 +255,7 @@ run_cmd do
   let mut lines := #[]
   let old := sharedStep (some "cellar")
   for (what, new) in [
-      ("edit in the body", sharedStep (some "cellar") (last := "Moss grows thick.")),
+      ("edit in the body", sharedStep (some "cellar") (last := "Moss glows.")),
       ("block before it", sharedStep (some "cellar") (inside := "Shade.\n\n")),
       ("top-level block before it", sharedStep (some "cellar") (before := "Shade.\n\n"))] do
     let (before, after) ← elabEdit old new

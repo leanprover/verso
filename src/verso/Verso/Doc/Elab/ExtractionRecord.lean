@@ -31,17 +31,11 @@ public structure ExtractionRecord where
   place : Nat
   /-- The step's number in the directive's list of steps, or {name}`none` for a piece. -/
   step? : Option Nat := none
-  /-- The kind of the piece's syntax, or the kind of a null node for a step. -/
+  /-- The kind of the piece's syntax, or of the directive's syntax for a step. -/
   kind : SyntaxNodeKind
-  /--
-  The byte position of the first character of the piece, or of the directive's opening line for a
-  step.
-  -/
+  /-- The byte position of the first character of the piece, or of the directive for a step. -/
   start : Nat
-  /--
-  The byte position after the last character of the piece, or of the directive's opening line for a
-  step.
-  -/
+  /-- The byte position after the last character of the piece, or of the directive for a step. -/
   stop : Nat
 deriving Inhabited, Repr, BEq, ToJson, FromJson
 
@@ -67,8 +61,7 @@ public def stripExtractionTime (msg : String) : String :=
 
 /--
 Reports the trace record of the piece of extracted syntax {name}`stx`, or of the step number
-{name}`step?` of the directive whose opening line is {name}`stx`, at the place {name}`place` in the
-order of elaboration.
+{name}`step?` of the directive {name}`stx`, at the place {name}`place` in the order of elaboration.
 -/
 public def traceExtractionRecord (stx : Syntax) (place : Nat) (step? : Option Nat := none) :
     CoreM Unit := do

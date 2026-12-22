@@ -63,22 +63,27 @@ meta def grove (last : String) : String :=
 
 /-
 Each piece and step reports a record with its place in the order of elaboration and its range. A
-reused piece or step reports its old record again, and one that runs again reports a new one.
+reused piece or step reports its old record again, and one that runs again reports a new one. A
+step's record has the directive's range, so an edit that moves the directive's end runs the step
+and everything after it again.
 -/
 /--
 info: records: [0: {fruit 2}[apple], 1: ```seed 1, 2: step 0, 3: {fruit}[pear]]
-edit in the body: reported again: 4 of 4
+edit in the body of the same length: reported again: 4 of 4
+longer edit in the body: reported again: 2 of 4
 edit in pear: reported again: 3 of 4
 -/
 #test_msgs in
 run_cmd do
   let old := grove "in October"
+  let (beforeSame, afterSame) ← elabTracedEdit old (grove "in January")
   let (before, after) ← elabTracedEdit old (grove "in the fall")
   let again (before after : Array (Position × String)) :=
     (before.filter (extractionRecord? ·.2 |>.isSome)).filter (after.contains ·) |>.size
   let (beforePear, afterPear) ← elabTracedEdit old (old.replace "[pear]" "[plum]")
   logInfo m!"records: {describe old before}\n\
-    edit in the body: reported again: {again before after} of 4\n\
+    edit in the body of the same length: reported again: {again beforeSame afterSame} of 4\n\
+    longer edit in the body: reported again: {again before after} of 4\n\
     edit in pear: reported again: {again beforePear afterPear} of 4"
 
 /-
@@ -109,26 +114,49 @@ meta partial def rangesOf (t : SnapshotTree) (start : String) :
     if ← IO.hasFinished c.task then out := out ++ (← rangesOf c.get start)
   return out
 
-/-
-A reused step's messages have the ranges that a fresh elaboration gives them, also after an edit
-that changes where the directive ends.
+/--
+An orchard whose step and body log their references, and whose last paragraph ends with
+{name}`last`.
 -/
-/-- info: reused: true, ranges as fresh: true -/
+meta def groveLoggingReferences (last : String) : String :=
+  docs s!":::orchard (first := 1) +refs\nOaks \{fruit 2}[apple] grow slowly.\n\n\
+    ```seed 1\nbirch\n```\n\nLeaves fall {last}.\n:::\n"
+
+/-- The state and the finished snapshot tree of {name}`input` elaborated after {name}`old?`. -/
+meta def elabFinished (input : String) (old? : Option IncrementalState := none) :
+    CommandElabM (IncrementalState × SnapshotTree) := do
+  let st ← elabInputWith (← serverOptions) input old?
+  let tree := toSnapshotTree st.initialSnap
+  waitForAll tree
+  return (st, tree)
+
+/-
+The step and the body of a directive with extraction run with the whole directive as their
+reference. After an edit, their messages have the ranges of a fresh elaboration, also when the step
+is reused. An edit that moves the directive's end to another line runs the step again, also when
+the end's byte position is unchanged.
+-/
+/--
+info: kinds: [Lean.Doc.Parser.Block.directive, Lean.Doc.Parser.Block.directive]
+same length in the body: step reused: true, as fresh: true
+a line break in the body: step reused: false, as fresh: true
+-/
 #test_msgs in
 run_cmd do
-  -- The new paragraph moves the directive's closing delimiter to a later line.
-  let (old, new) := (grove "in October", grove "in October.\n\nFerns grow in the shade")
-  let opts ← serverOptions
-  let before ← elabInputWith opts old none
-  waitForAll (toSnapshotTree before.initialSnap)
-  let after ← elabInputWith opts new (some before)
-  let afterTree := toSnapshotTree after.initialSnap
-  waitForAll afterTree
-  let fresh ← elabInputWith opts new none
-  let freshTree := toSnapshotTree fresh.initialSnap
-  waitForAll freshTree
+  let old := groveLoggingReferences "in October"
+  let (_, oldTree) ← elabFinished old
+  let kinds := (← reportedAt oldTree).toList.filterMap fun (_, m) =>
+    ((m.splitOn " has the reference ").drop 1).head?
   let stamp (t : SnapshotTree) := do
     return (← reportedAt t).filter (·.2.startsWith "first step stamped")
-  let reused := (← stamp (toSnapshotTree before.initialSnap)) == (← stamp afterTree)
-  logInfo m!"reused: {reused}, ranges as fresh: \
-    {(← rangesOf afterTree "first step sees") == (← rangesOf freshTree "first step sees")}"
+  let ranges (t : SnapshotTree) := do
+    return (← rangesOf t "first step") ++ (← rangesOf t "the body has the reference")
+  let mut lines := #[s!"kinds: {kinds}"]
+  for (what, last) in [("same length in the body", "in January"),
+      ("a line break in the body", "in\nOctober")] do
+    let (before, beforeTree) ← elabFinished old
+    let (_, after) ← elabFinished (groveLoggingReferences last) (some before)
+    let (_, fresh) ← elabFinished (groveLoggingReferences last)
+    lines := lines.push s!"{what}: step reused: {(← stamp beforeTree) == (← stamp after)}, \
+      as fresh: {(← ranges after) == (← ranges fresh)}"
+  logInfo ("\n".intercalate lines.toList)

@@ -1824,9 +1824,12 @@ outermost piece replaced by a placeholder, and returns the result of
 {name}`Incremental.elabChildrenThen` for them. Any other result is an error that makes the directive
 empty. A placeholder elaborates to its piece's term.
 
-A step's action is determined by the directive's opening line. After an edit that keeps the number
-of steps, the pieces and steps are reused along the order of elaboration up to the first piece that
-changed, moved or has different pieces inside it. The body's children are reused as
+The steps and {name}`body` run with the directive's syntax as their reference, so their messages
+have the directive's range. A step's action is determined by the directive's opening line and by
+that reference. After an edit that keeps the number of steps, the pieces and steps are reused along
+the order of elaboration up to the first piece that changed, moved or has different pieces inside
+it. When the directive's end moved, by bytes or to another line or column, neither the first step
+nor the body is reused. The body's children are reused as
 {name}`Incremental.elabChildrenThen` describes when every piece and step is. A reused piece restores
 the state after it, so {name}`init` must depend only on the state before the directive and on the
 directive's opening line with its opening delimiter. Likewise, the result of {name}`elabExtracted`

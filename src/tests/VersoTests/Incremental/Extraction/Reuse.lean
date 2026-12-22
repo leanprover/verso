@@ -63,21 +63,26 @@ run_cmd do
     edit in apple: {← reusedBy grove (grove (apple := "plum"))}"
 
 /-
-An edit in the body after every piece reuses every piece and step, and the body's children are
-reused up to the edited one.
--/
-/-- info: reused [apple, birch, first step, pear, elm, second step], body [Oaks, Moss, Leaves] -/
-#test_msgs in
-run_cmd do
-  logInfo m!"{← reusedBy grove (grove (p4 := "in the fall"))}"
-
-/-
-An edit in the body that changes the length of a paragraph before a piece moves the piece, so the
-piece and everything after it in the order are elaborated again. An edit of the same length doesn't
-move it.
+An edit in the body after every piece that keeps the directive's end in place reuses every piece and
+step, and the body's children are reused up to the edited one. An edit that moves the directive's
+end elaborates the first step and everything after it in the order again.
 -/
 /--
-info: longer paragraph before elm: reused [apple, birch, first step, pear], body []
+info: in place: reused [apple, birch, first step, pear, elm, second step], body [Oaks, Moss, Leaves]
+end moved: reused [apple, birch], body []
+-/
+#test_msgs in
+run_cmd do
+  logInfo m!"in place: {← reusedBy grove (grove (p4 := "in January"))}\n\
+    end moved: {← reusedBy grove (grove (p4 := "in the fall"))}"
+
+/-
+An edit in the body that changes the length of a paragraph moves the directive's end, so the first
+step and everything after it in the order are elaborated again. An edit of the same length doesn't
+move anything.
+-/
+/--
+info: longer paragraph before elm: reused [apple, birch], body []
 same length: reused [apple, birch, first step, pear, elm, second step], body [Oaks]
 -/
 #test_msgs in

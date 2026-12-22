@@ -892,8 +892,9 @@ def harvestText : String :=
 
 /--
 The messages of `Elab.Verso.extraction` for the pieces and steps of {name}`harvestText`, in the
-order of elaboration: the code block, the first step, the role and the second step. Those whose
-places are in {name}`again` are elaborated at 10:01, and the others at 10:00.
+order of elaboration: the code block, the first step, the role and the second step. A step's
+record has the directive's range. Those whose places are in {name}`again` are elaborated at 10:01,
+and the others at 10:00.
 -/
 def harvestRecords (again : List Nat) : Array TextDiagnostic :=
   let text := harvestText
@@ -902,9 +903,9 @@ def harvestRecords (again : List Nat) : Array TextDiagnostic :=
     (start, start + part.utf8ByteSize)
   let pieces : Array (Option Nat × Lean.SyntaxNodeKind × Nat × Nat) := #[
     (none, ``Lean.Doc.Parser.Block.codeblock, rangeOf "```sowing\nbirch\n```"),
-    (some 0, nullKind, rangeOf ":::harvest"),
+    (some 0, ``Lean.Doc.Parser.Block.directive, rangeOf (text.dropEnd 1).copy),
     (none, ``Lean.Doc.Parser.Inline.role, rangeOf "{crop}`apple`"),
-    (some 1, nullKind, rangeOf ":::harvest")]
+    (some 1, ``Lean.Doc.Parser.Block.directive, rangeOf (text.dropEnd 1).copy)]
   pieces.mapIdx fun place (step?, kind, start, stop) =>
     let record : Verso.Doc.Elab.ExtractionRecord := {
       elaborated := if again.contains place then "10:01" else "10:00", place, step?, kind, start,
@@ -915,7 +916,9 @@ def harvestRecords (again : List Nat) : Array TextDiagnostic :=
 /--
 Tests that the reuse oracle requires the pieces of extracted syntax and the steps of a directive
 with extraction along their order of elaboration up to the first piece or step that doesn't end
-before the edit. It requires the body's children only when every piece and step was reused.
+before the edit. A step's record has the directive's range, so an edit inside the directive stops
+the required ones at the first step. The body's children are required only when every piece and
+step was reused.
 -/
 @[test]
 def reuseOracleExtraction : Test := do
@@ -937,7 +940,7 @@ def reuseOracleExtraction : Test := do
   result "a piece before the edit elaborated again" do
     assertTrue (check inBody [0, 1, 2, 3] #[]).isSome "a violation"
   result "a step after the pieces elaborated again" do
-    assertTrue (check inBody [3] #[]).isSome "a violation"
+    assertBEq none (check inBody [3] #[])
   result "a child of the body elaborated again after every piece and step was reused" do
     assertTrue (check inBody [] #[oaks]).isSome "a violation"
   result "an edit in the first piece" do
@@ -946,8 +949,9 @@ def reuseOracleExtraction : Test := do
 /--
 Tests that the reuse oracle requires the pieces and steps of a directive with extraction along their
 order of elaboration up to the first one that contains a same-length edit, also when the earlier
-ones come after the edit in source order. Each case gives the number of required pieces and steps,
-and a piece or step at a place among them that is elaborated again is a violation.
+ones come after the edit in source order. A step's record contains every edit inside the directive.
+Each case gives the number of required pieces and steps, and a piece or step at a place among them
+that is elaborated again is a violation.
 -/
 @[test]
 def reuseOracleExtractionAfterChange : Test := do
@@ -958,7 +962,7 @@ def reuseOracleExtractionAfterChange : Test := do
     harvestRecords []
   let after (again : Nat) :=
     #[blockTrace directive "10:01"] ++ childTraces directive children #[] ++ harvestRecords [again]
-  let cases := [("Oaks", "Elms", 4), ("apple", "pears", 2), ("October", "January", 4),
+  let cases := [("Oaks", "Elms", 1), ("apple", "pears", 1), ("October", "January", 1),
     ("birch", "beech", 0)]
   for (old, new, required) in cases do
     result s!"{old} to {new}" do
@@ -971,7 +975,7 @@ def reuseOracleExtractionAfterChange : Test := do
 
 /--
 Tests that the reuse oracle doesn't require a step that is first in the order of elaboration after
-an edit at the end of the directive's opening line, where the step's record ends.
+an edit at the end of the directive's opening line, which the step's record contains.
 -/
 @[test]
 def reuseOracleExtractionStepAtOpeningLine : Test := do
@@ -982,7 +986,7 @@ def reuseOracleExtractionStepAtOpeningLine : Test := do
     (start, start + part.utf8ByteSize)
   let records (elaborated : String) : Array TextDiagnostic :=
     let items : Array (Option Nat × Lean.SyntaxNodeKind × Nat × Nat) := #[
-      (some 0, nullKind, rangeOf ":::harvest"),
+      (some 0, ``Lean.Doc.Parser.Block.directive, rangeOf (text.dropEnd 1).copy),
       (none, ``Lean.Doc.Parser.Block.codeblock, rangeOf "```sowing\nbirch\n```")]
     items.mapIdx fun place (step?, kind, start, stop) =>
       let record : Verso.Doc.Elab.ExtractionRecord :=
@@ -1032,15 +1036,14 @@ def reuseOracleExtractionUnwaited : Test := do
     assertBEq none (← check words [] false)
   result "every piece, step and child of the body elaborated again" do
     let some violation ← check words [0, 1, 2, 3] true | failHere "no violation"
-    assertTrue (violation.contains "pieces of extracted syntax" &&
-      violation.contains "children of") violation
+    assertTrue (violation.contains "pieces of extracted syntax") violation
   result "the children of the body elaborated again" do
     assertTrue (← check words [] true).isSome "a violation"
   let withCrop := #["{crop}`x`", "January"]
   result "a step after a piece of an intermediate state elaborated again" do
     assertBEq none (← check withCrop [3] true)
-  result "a piece before a piece of an intermediate state elaborated again" do
-    assertTrue (← check withCrop [2] true).isSome "a violation"
+  result "the first piece elaborated again" do
+    assertTrue (← check withCrop [0] true).isSome "a violation"
 
 /--
 The starts of the children that the reuse oracle requires after an edit at {lit}`October` in a
