@@ -415,6 +415,10 @@ def addFindFiles (site : FileTree m) (toc : List Html.Toc) (state : TraverseStat
     |>.insert "xref.json" (.file "the cross-reference data" (.text xrefs))
     |>.insert "find" (.dir producer true #[("index.html", .file producer (.text page))])
 
+@[deprecated addFindFiles +typeChanged (since := "2026-12-22")]
+def emitFindHtml (toc : List Html.Toc) (dir : System.FilePath) (state : TraverseState) (config : Config) : IO Unit := do
+  (← addFindFiles (FileTree.empty "the site" : FileTree IO) toc state config).write dir
+
 open Output.Html in
 /--
 Renders the shell HTML for the full-page search results view at `search/index.html`.
@@ -449,6 +453,12 @@ def addSearchResultsPage (site : FileTree m) (toc : List Html.Toc) (bookTitle : 
   let producer := "the search results page"
   return site.insert "search" (.dir producer true #[("index.html", .file producer (.text page))])
 
+@[deprecated addSearchResultsPage +typeChanged (since := "2026-12-22")]
+def emitSearchResultsHtml
+    (toc : List Html.Toc) (dir : System.FilePath) (bookTitle : Html)
+    (state : TraverseState) (config : Config) : IO Unit := do
+  (← addSearchResultsPage (FileTree.empty "the site" : FileTree IO) toc bookTitle state config).write dir
+
 /--
 Adds the files that the pages of a manual's HTML output share to {name}`site`.
 
@@ -477,6 +487,11 @@ def addSupportFiles [Monad m] [MonadLiftT IO m] [MonadBuildLog m]
       (name, .file s!"the image `{path}`" (.copy path))
     site := site.insert "images" (.dir "the images" true images)
   return site
+
+@[deprecated addSupportFiles +typeChanged (since := "2026-12-22")]
+def emitTocResizeJs (dir : System.FilePath) : IO Unit := do
+  (FileTree.file "Verso's built-in files" (.text tocResize.js) : FileTree IO).write
+    (dir / "toc-resize.js")
 
 /-- Returns the directory {lit}`-verso-search` with the search box and the search index. -/
 def searchFiles [Monad m] [MonadBuildLog m]
@@ -723,6 +738,15 @@ where
       else #[]
     #[("index.html", pageFile)] ++ children
   termination_by depth
+
+  @[deprecated emitHtmlMulti.partFiles +typeChanged (since := "2026-12-22")]
+  emitPart (bookTitle : Html) (authors : List String) (authorshipNote : Option String) (bookContents)
+      (opts ctxt state definitionIds linkTargets codeOptions)
+      (root : Bool) (depth : Nat) (dir : System.FilePath) (part : Part Manual) : StateT (State Html) (ReaderT AllRemotes (ReaderT ExtensionImpls (BuildLogT IO))) Unit := do
+    let thisFile := part.metadata.bind (·.file) |>.getD (part.titleString.sluggify.toString)
+    let pages := partFiles bookTitle authors authorshipNote bookContents opts ctxt state
+      definitionIds linkTargets codeOptions root depth dir part
+    FileTree.dir "the site" false pages |>.write (if root then dir else dir.join thisFile)
 
 structure SavedState where
   text : Part Manual

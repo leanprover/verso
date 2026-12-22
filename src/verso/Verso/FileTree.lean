@@ -18,7 +18,10 @@ public inductive FileContents (m : Type → Type) where
   | text (contents : String)
   /-- Bytes. -/
   | bytes (contents : ByteArray)
-  /-- A copy of the file at {name}`source`. -/
+  /--
+  A copy of the file at {name}`source`. A relative {name}`source` is relative to the current working
+  directory, which is the project root when Lake runs the program.
+  -/
   | copy (source : System.FilePath)
   /-- Text that an action computes when the file is written. -/
   | generate (contents : m String)
@@ -100,9 +103,9 @@ public partial def ofPath [Monad m] [MonadLiftT IO m] [MonadBuildLog m]
 /--
 Describes the entries of {name}`tree` that can't all be written, because one would replace another.
 
-Two entries clash when they are in the same directory and their names are equal when letter case is
-ignored, unless they are directories with the same name and at most one of them is exclusive. An
-entry with an empty name also clashes. The contents of directories that don't clash are checked
+Two entries clash when they are in the same directory and their names are equal when the case of
+ASCII letters is ignored, unless they are directories with the same name and at most one of them is
+exclusive. An entry with an empty name also clashes. The contents of directories that don't clash are checked
 together. Paths in the descriptions are relative to the root of {name}`tree`.
 -/
 public partial def clashes (tree : FileTree m) : Array String :=
