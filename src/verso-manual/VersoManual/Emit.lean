@@ -507,7 +507,8 @@ abbrev HtmlEmitM := StateT (State Html) (ReaderT AllRemotes EmitM)
 
 /--
 Adds the hover data {lit}`-verso-docs.json` and the search files to {name}`site`, then writes it to
-{name}`dir`. If any filenames conflict, then it's an error and output is not written.
+{name}`dir`. If any filenames conflict, including those of extensions' files, then it's an error and
+output is not written.
 
 The hover data is computed when it is written, after the pages.
 -/
@@ -518,7 +519,8 @@ def finishSite (config : RenderConfig) (state : TraverseState) (text : Part Manu
   if .search ∈ config.features then
     site := site.append (← searchFiles config state text)
   let clashes := site.clashes
-  unless clashes.isEmpty do
+  -- Traversal already reported the conflicts between extensions' files.
+  unless clashes.isEmpty && state.toHtmlAssets.conflicts.isEmpty do
     for message in clashes do
       reportError message
     throw <| IO.userError s!"The HTML output in `{dir}` has clashing files"

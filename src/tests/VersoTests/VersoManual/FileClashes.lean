@@ -143,6 +143,15 @@ def rootPathClashes : Errata.Test := do
   let plan := ({} : FS.FilePlan IO).add "." "the extra file `LICENSE`" (.text "")
   assertBEq #["The extra file `LICENSE` would write `.`, which is the output's root."] plan.clashes
 
+/-- A file that's copied onto itself keeps its contents. -/
+@[test]
+def selfCopyKeepsContents : Errata.Test := do
+  IO.FS.withTempDir fun dir => do
+    IO.FS.writeFile (dir / "a.txt") "contents"
+    let plan := ({} : FS.FilePlan IO).add "a.txt" "the file `a.txt`" (.copy (dir / "a.txt"))
+    (plan.write dir : IO Unit)
+    assertBEq "contents" (← IO.FS.readFile (dir / "a.txt"))
+
 /-- A manual whose files don't clash is written with a page for each part. -/
 @[test]
 def distinctPagesAreWritten : Errata.Test := do

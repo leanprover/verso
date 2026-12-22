@@ -307,7 +307,7 @@ def Template.html : Template where
     for (name, contents) in ← searchIndexFiles state ({} : TraverseContext) doc do
       site := site.add ("-verso-search" / name) "the search index" (.text contents)
     site := site.add "index.html" "the article's page" (.text ("<!DOCTYPE html>\n" ++ page.render))
-    let clashes := site.clashes
+    let clashes := state.toHtmlAssets.conflicts ++ site.clashes
     unless clashes.isEmpty do
       for message in clashes do
         reportError message

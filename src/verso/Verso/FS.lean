@@ -28,7 +28,9 @@ public def copyChunkSize : USize := 128 * 1024
 Copies the contents of the file {name}`src` to {name}`tgt`, which is created or replaced. The
 contents are copied in chunks of {name}`copyChunkSize` bytes.
 -/
-public def copyFileContents (src tgt : System.FilePath) : IO Unit :=
+public def copyFileContents (src tgt : System.FilePath) : IO Unit := do
+  if ← tgt.pathExists then
+    if (← IO.FS.realPath src) == (← IO.FS.realPath tgt) then return
   withFile src .read fun h =>
     withFile tgt .write fun h' => do
       let mut buf ← h.read copyChunkSize
