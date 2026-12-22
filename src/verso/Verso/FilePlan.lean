@@ -28,8 +28,8 @@ public inductive FileContents (m : Type → Type) where
 
 /-- A file to write, with a description of what produced it. -/
 public structure PlannedFile (m : Type → Type) where
-  /-- The components of the file's path, relative to the output's root. -/
-  path : Array String
+  /-- The file's path, relative to the output's root. -/
+  path : System.FilePath
   /--
   A description of what produced the file. It is a noun phrase, such as {lit}`the search index`,
   that error messages use.
@@ -45,8 +45,8 @@ public structure FilePlan (m : Type → Type) where
 
 namespace FilePlan
 
-/-- Adds a file at the path with the components {name}`path`. -/
-public def add (plan : FilePlan m) (path : Array String) (producer : String)
+/-- Adds a file at {name}`path`, which is relative to the output's root. -/
+public def add (plan : FilePlan m) (path : System.FilePath) (producer : String)
     (contents : FileContents m) : FilePlan m :=
   { files := plan.files.push { path, producer, contents } }
 
@@ -58,21 +58,23 @@ public def append (plan more : FilePlan m) : FilePlan m :=
 Adds copies of the file or the files in the directory at {name}`source`, with {name}`producer` as
 their producer.
 
-The copy of {name}`source` is at the path with the components {name}`dest`. A symbolic link is
-reported as an error.
+The copy of {name}`source` is at {name}`dest`, which is relative to the output's root. Symbolic
+links are followed.
 -/
 public partial def addCopies [Monad m] [MonadLiftT IO m] [MonadBuildLog m]
-    (plan : FilePlan n) (dest : Array String) (producer : String) (source : System.FilePath) :
+    (plan : FilePlan n) (dest : System.FilePath) (producer : String) (source : System.FilePath) :
     m (FilePlan n) := do
-  if (← (source.metadata : IO _)).type == .symlink then
-    reportError s!"Can't copy '{source}' - symlinks not currently supported"
   if ← (source.isDir : IO _) then
     let mut plan := plan
     for e in ← (source.readDir : IO _) do
-      plan ← plan.addCopies (dest.push e.fileName) producer e.path
+      plan ← plan.addCopies (dest / e.fileName) producer e.path
     return plan
   else
     return plan.add dest producer (.copy source)
+
+/-- The components of {name}`path`, without those that are empty or {lit}`.`. -/
+def components (path : System.FilePath) : Array String :=
+  path.components.toArray.filter fun c => c != "" && c != "."
 
 /--
 Describes the files of {name}`plan` that can't all be written, because one would replace another.
@@ -81,7 +83,8 @@ The descriptions name the producers of both files. Paths are compared ignoring t
 letters. A file clashes with an earlier file at the same path, and with an earlier file whose path
 is the path of the file's directory or of one of its parent directories. A file also clashes with
 an earlier file in the same directory when the two spell the directory's path differently. A path
-with an empty component clashes by itself.
+that is absolute or has a {lit}`..` component clashes by itself, because it's outside the output's
+root, and so does a path of the root itself. Components that are empty or {lit}`.` are ignored.
 -/
 public def clashes (plan : FilePlan m) : Array String := Id.run do
   let mut out := #[]
@@ -90,10 +93,14 @@ public def clashes (plan : FilePlan m) : Array String := Id.run do
   -- The first file in each directory, with the directory's spelling in its path.
   let mut dirs : Std.HashMap String (String × PlannedFile m) := {}
   for f in plan.files do
-    let path := "/".intercalate f.path.toList
-    if f.path.any (·.isEmpty) then
-      out := out.push s!"{f.producer.capitalize} would write `{path}`, which has a path component \
-        with an empty name."
+    let parts := components f.path
+    let path := "/".intercalate parts.toList
+    if f.path.isAbsolute || parts.contains ".." then
+      out := out.push s!"{f.producer.capitalize} would write `{f.path}`, which is outside the \
+        output's root."
+      continue
+    if parts.isEmpty then
+      out := out.push s!"{f.producer.capitalize} would write `{f.path}`, which is the output's root."
       continue
     let key := path.toLower
     if let some earlier := files[key]? then
@@ -102,26 +109,34 @@ public def clashes (plan : FilePlan m) : Array String := Id.run do
     if let some (_, earlier) := dirs[key]? then
       out := out.push (fileAndDir f earlier)
       continue
-    files := files.insert key f
-    for i in 1...f.path.size do
-      let dir := "/".intercalate (f.path.extract 0 i).toList
+    let mut clash := none
+    let mut newDirs := #[]
+    for i in 1...parts.size do
+      let dir := "/".intercalate (parts.extract 0 i).toList
       let dirKey := dir.toLower
       if let some earlier := files[dirKey]? then
-        out := out.push (fileAndDir earlier f)
+        clash := some (fileAndDir earlier f)
         break
-      if let some (spelling, earlier) := dirs[dirKey]? then
+      match dirs[dirKey]? with
+      | some (spelling, earlier) =>
         if spelling != dir then
-          out := out.push s!"{earlier.producer.capitalize} would write `{pathString earlier}` and \
+          clash := some s!"{earlier.producer.capitalize} would write `{pathString earlier}` and \
             {f.producer} would write `{path}`, whose directories `{spelling}` and `{dir}` differ \
             only in letter case."
           break
-      else
+      | none => newDirs := newDirs.push (dirKey, dir)
+    -- A file that clashes is left out, so that later files are compared only with written ones.
+    if let some message := clash then
+      out := out.push message
+    else
+      files := files.insert key f
+      for (dirKey, dir) in newDirs do
         dirs := dirs.insert dirKey (dir, f)
   return out
 where
-  pathString (f : PlannedFile m) : String := "/".intercalate f.path.toList
+  pathString (f : PlannedFile m) : String := "/".intercalate (components f.path).toList
   sameFile (earlier f : PlannedFile m) : String :=
-    if earlier.path == f.path then
+    if pathString earlier == pathString f then
       s!"{earlier.producer.capitalize} and {f.producer} would both write `{pathString f}`."
     else
       s!"{earlier.producer.capitalize} would write `{pathString earlier}` and {f.producer} would \
@@ -137,7 +152,7 @@ exist.
 public def write [Monad m] [MonadLiftT IO m] (root : System.FilePath) (plan : FilePlan m) :
     m Unit := do
   for f in plan.files do
-    let path := f.path.foldl (· / ·) root
+    let path := (components f.path).foldl (· / ·) root
     (path.parent.forM IO.FS.createDirAll : IO _)
     match f.contents with
     | .text s => (IO.FS.writeFile path s : IO _)

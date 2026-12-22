@@ -86,7 +86,8 @@ def emitSite (doc : Part Manual) (extraFilesHtml : List (System.FilePath × Stri
     let cfg : RenderConfig := { destination, features := {}, extraFilesHtml }
     let logger ← Logger.new
     let (part, state) ← (traverseHtmlMulti cfg doc).run extension_impls% |>.run logger
-    (emitHtmlMulti cfg part state).run extension_impls% |>.run logger
+    try (emitHtmlMulti cfg part state).run extension_impls% |>.run logger
+    catch e => if (← logger.errors).isEmpty then throw e
     let site := destination / "html-multi"
     let written ← site.pathExists
     if written then check site
@@ -127,14 +128,20 @@ def directoryCaseClashes : Errata.Test := do
   ] errors
   assertBEq false written
 
-/-- A path with an empty component clashes. -/
+/-- A part with an empty file name has the path of its parent's page, so the two pages clash. -/
 @[test]
 def emptyNameClashes : Errata.Test := do
   let (errors, written) ← emitSite emptyName.toPart
   assertBEq #[
-    "The page for “Empty” would write `/index.html`, which has a path component with an empty name."
+    "The page for “Empty Name” and the page for “Empty” would both write `index.html`."
   ] errors
   assertBEq false written
+
+/-- A file whose path is the output's root clashes. -/
+@[test]
+def rootPathClashes : Errata.Test := do
+  let plan := ({} : FS.FilePlan IO).add "." "the extra file `LICENSE`" (.text "")
+  assertBEq #["The extra file `LICENSE` would write `.`, which is the output's root."] plan.clashes
 
 /-- A manual whose files don't clash is written with a page for each part. -/
 @[test]

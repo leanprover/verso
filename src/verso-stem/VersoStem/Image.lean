@@ -31,19 +31,21 @@ def TraverseState.imageFiles (state : TraverseState) : Array (String × String) 
 
 /--
 Chooses a file name in the output for the image at {name}`path`. The name is the file's own name,
-with a number added in case of filename conflicts.
+with a number added when another image has the name. Names are compared modulo ASCII case so the
+output works on file systems that ignore case.
 -/
 private def outputName (taken : Array String) (path : String) : String :=
   let file : System.FilePath := path
   let name := file.fileName.getD path
-  if !taken.contains name then name else
+  let isTaken (candidate : String) := taken.any (·.toLower == candidate.toLower)
+  if !isTaken name then name else
   let stem := file.fileStem.getD name
   let ext := file.extension.map ("." ++ ·) |>.getD ""
   let rec go (n : Nat) (fuel : Nat) : String :=
     let candidate := s!"{stem}-{n}{ext}"
     match fuel with
     | 0 => candidate
-    | fuel + 1 => if taken.contains candidate then go (n + 1) fuel else candidate
+    | fuel + 1 => if isTaken candidate then go (n + 1) fuel else candidate
   go 2 taken.size
 
 /--

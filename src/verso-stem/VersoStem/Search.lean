@@ -9,7 +9,6 @@ public import Verso.Doc
 public import VersoSearch
 public import VersoSearch.DomainSearch
 public import VersoStem.Sections
-import Verso.FS
 public import Verso.Output.Html.ElasticLunr
 
 set_option doc.verso true
@@ -17,7 +16,6 @@ set_option doc.verso true
 open Std (HashMap)
 open Lean (Json)
 open Verso.Doc
-open Verso.FS
 open Verso.Search
 open Verso (MonadBuildLog reportError)
 
@@ -114,18 +112,6 @@ where
     return hash
 
 /--
-Writes the full-text search index for a document to a directory.
-
-The directory receives the files of {name}`searchIndexFiles`.
--/
-public def emitSearchIndex [Monad m] [MonadLiftT IO m] [MonadBuildLog m]
-    {g : Genre} [IsStemPartMetadata g.PartMetadata] [TraversePart g]
-    (dir : System.FilePath) (state : TraverseState) (ctx : g.TraverseContext) (doc : Part g)
-    (hctx : g.TraverseContext = TraverseContext := by rfl) : m Unit := do
-  for (file, contents) in ← searchIndexFiles state ctx doc hctx do
-    (IO.FS.writeFile (dir / file) contents : IO _)
-
-/--
 Returns the search box's scripts and stylesheets, with their names.
 
 The files include the search domains' configuration and {lit}`search-config.js`, which every page
@@ -142,18 +128,3 @@ public def searchBoxFiles (domains : DomainMappers) (priorities : SearchPrioriti
     ("domain-display.css", .inl domains.quickJumpCss),
     ("search-config.js", .inl configJs)
   ]
-
-/--
-Writes the search box's scripts and stylesheets to a directory.
-
-The directory receives the files of {name}`searchBoxFiles`.
--/
-public def emitSearchBox
-    (dir : System.FilePath) (domains : DomainMappers)
-    (priorities : SearchPriorities := {})
-    (searchPagePath : Option String := none) : IO Unit := do
-  ensureDir dir
-  for (file, contents) in searchBoxFiles domains priorities searchPagePath do
-    match contents with
-    | .inl text => IO.FS.writeFile (dir / file) text
-    | .inr bytes => IO.FS.writeBinFile (dir / file) bytes

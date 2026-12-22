@@ -38,15 +38,14 @@ public def copyFileContents (src tgt : System.FilePath) : IO Unit :=
 
 /--
 Recursively copies a directory of files from {name}`src` to {name}`tgt`. Any errors are reported via
-{name}`MonadBuildLog`, and paths that don't satisfy {name}`copyFile` are skipped.
+{name}`MonadBuildLog`, and paths that don't satisfy {name}`copyFile` are skipped. Symbolic links are
+followed.
 -/
 public partial def copyRecursively
     [Monad m] [MonadLiftT IO m] [MonadBuildLog m]
     (src tgt : System.FilePath) (copyFile : System.FilePath → IO Bool := fun _ => pure true) :
     m Unit := do
   unless ← (copyFile src : IO _) do return
-  if (← (src.metadata : IO _)).type == .symlink then
-    Verso.reportError s!"Can't copy '{src}' - symlinks not currently supported"
   if ← (src.isDir : IO _) then
     (ensureDir tgt : IO _)
     for d in ← (src.readDir : IO _) do

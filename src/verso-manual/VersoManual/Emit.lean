@@ -411,8 +411,8 @@ def addFindFiles (site : FilePlan m) (toc : List Html.Toc) (state : TraverseStat
   let xrefs := toString (xrefJson state.domains state.externalTags)
   let page := Html.doctype ++ (← renderPage config (xref toc find.js state config))
   return site
-    |>.add #["xref.json"] "the cross-reference data" (.text xrefs)
-    |>.add #["find", "index.html"] "the cross-reference redirection page" (.text page)
+    |>.add "xref.json" "the cross-reference data" (.text xrefs)
+    |>.add ("find" / "index.html") "the cross-reference redirection page" (.text page)
 
 @[deprecated addFindFiles +typeChanged (since := "2026-12-22")]
 def emitFindHtml (toc : List Html.Toc) (dir : System.FilePath) (state : TraverseState) (config : Config) : IO Unit := do
@@ -449,7 +449,7 @@ def searchResultsPage (toc : List Html.Toc) (bookTitle : Html) (state : Traverse
 def addSearchResultsPage (site : FilePlan m) (toc : List Html.Toc) (bookTitle : Html)
     (state : TraverseState) (config : Config) : IO (FilePlan m) := do
   let page := Html.doctype ++ (← renderPage config (searchResultsPage toc bookTitle state config))
-  return site.add #["search", "index.html"] "the search results page" (.text page)
+  return site.add ("search" / "index.html") "the search results page" (.text page)
 
 @[deprecated addSearchResultsPage +typeChanged (since := "2026-12-22")]
 def emitSearchResultsHtml
@@ -467,27 +467,25 @@ def addSupportFiles [Monad m] [MonadLiftT IO m] [MonadBuildLog m]
     (site : FilePlan n) (config : RenderConfig) (state : TraverseState) : m (FilePlan n) := do
   let builtIn := "Verso's built-in files"
   let mut site := site
-    |>.add #["verso-vars.css"] builtIn (.text (Html.«verso-vars.css» ++ "\n"))
-    |>.add #["book.css"] builtIn (.text (Html.Css.pageStyle ++ "\n"))
-    |>.add #["toc-resize.js"] builtIn (.text tocResize.js)
+    |>.add "verso-vars.css" builtIn (.text (Html.«verso-vars.css» ++ "\n"))
+    |>.add "book.css" builtIn (.text (Html.Css.pageStyle ++ "\n"))
+    |>.add "toc-resize.js" builtIn (.text tocResize.js)
   for (src, dest) in config.extraFiles ++ config.extraFilesHtml do
-    let dest := (dest : System.FilePath).components.filter (fun c => c != "" && c != ".") |>.toArray
-    site ← site.addCopies dest s!"the extra file `{src}`" src
+    site ← site.addCopies (("." : System.FilePath) / dest) s!"the extra file `{src}`" src
   for (name, contents) in state.toHtmlAssets.files do
-    let path := #["-verso-data"] ++ (name.splitOn "/").toArray
-    site := site.add path s!"the asset `{name}`" (contents.elim .text .bytes)
+    site := site.add ("-verso-data" / name) s!"the asset `{name}`" (contents.elim .text .bytes)
   for feature in state.toHtmlAssets.features do
     if let some name := feature.dataDirName? state.toHtmlAssets.math then
-      site ← site.addCopies #["-verso-data", name] s!"Verso's `{name}` files"
+      site ← site.addCopies ("-verso-data" / name) s!"Verso's `{name}` files"
         (← (dataSubdir name : IO _))
   for (path, name) in state.imageFiles do
-    site := site.add #["images", name] s!"the image `{path}`" (.copy path)
+    site := site.add ("images" / name) s!"the image `{path}`" (.copy path)
   return site
 
 @[deprecated addSupportFiles +typeChanged (since := "2026-12-22")]
 def emitTocResizeJs (dir : System.FilePath) : IO Unit := do
   let plan : FilePlan IO := {}
-  plan.add #["toc-resize.js"] "Verso's built-in files" (.text tocResize.js) |>.write dir
+  plan.add "toc-resize.js" "Verso's built-in files" (.text tocResize.js) |>.write dir
 
 /-- Returns the files of {lit}`-verso-search`, namely the search box and the search index. -/
 def searchFiles [Monad m] [MonadBuildLog m]
@@ -495,10 +493,10 @@ def searchFiles [Monad m] [MonadBuildLog m]
   let mut plan : FilePlan n := {}
   for (name, contents) in
       searchBoxFiles state.quickJump config.searchPriorities (searchPagePath := some "search/") do
-    plan := plan.add #["-verso-search", name] "the search box" (contents.elim .text .bytes)
+    plan := plan.add ("-verso-search" / name) "the search box" (contents.elim .text .bytes)
   let ctxt : TraverseContext := { draft := config.draft }
   for (name, contents) in ← searchIndexFiles state ctxt text do
-    plan := plan.add #["-verso-search", name] "the search index" (.text contents)
+    plan := plan.add ("-verso-search" / name) "the search index" (.text contents)
   return plan
 
 /--
@@ -508,23 +506,23 @@ of the pages.
 abbrev HtmlEmitM := StateT (State Html) (ReaderT AllRemotes EmitM)
 
 /--
-Adds the hover data {lit}`-verso-docs.json` and the search files to {name}`site`, then reports its
-clashes as errors or writes it to {name}`dir` when there are none.
+Adds the hover data {lit}`-verso-docs.json` and the search files to {name}`site`, then writes it to
+{name}`dir`. If any filenames conflict, then it's an error and output is not written.
 
 The hover data is computed when it is written, after the pages.
 -/
 def finishSite (config : RenderConfig) (state : TraverseState) (text : Part Manual)
     (dir : System.FilePath) (site : FilePlan HtmlEmitM) : HtmlEmitM Unit := do
   let docs : HtmlEmitM String := return toString (← get).dedup.docJson
-  let mut site := site.add #["-verso-docs.json"] "the hover data" (.generate docs)
+  let mut site := site.add "-verso-docs.json" "the hover data" (.generate docs)
   if .search ∈ config.features then
     site := site.append (← searchFiles config state text)
   let clashes := site.clashes
-  if clashes.isEmpty then
-    site.write dir
-  else
+  unless clashes.isEmpty do
     for message in clashes do
       reportError message
+    throw <| IO.userError s!"The HTML output in `{dir}` has clashing files"
+  site.write dir
 
 def wordCount
     (wcPath : System.FilePath) (config : Config)
@@ -604,7 +602,7 @@ where
       if config.verbose then
         IO.println s!"Saving {dir.join "index.html"}"
       return Html.doctype ++ "\n" ++ rendered ++ "\n"
-    site := site.add #["index.html"] s!"the page for “{text.titleString}”" page
+    site := site.add "index.html" s!"the page for “{text.titleString}”" page
     finishSite config state text dir site
 
 
@@ -725,8 +723,8 @@ where
       if config.verbose then
         IO.println s!"Saving {dir.join "index.html"}"
       return Html.doctype ++ "\n" ++ rendered ++ "\n"
-    let plan := ({} : FilePlan HtmlEmitM).add (path.push "index.html")
-      s!"the page for “{part.titleString}”" page
+    let file := path.foldl (· / ·) ("." : System.FilePath) / "index.html"
+    let plan := ({} : FilePlan HtmlEmitM).add file s!"the page for “{part.titleString}”" page
     if depth > 0 ∧ part.htmlSplit != .never then
       part.subParts.foldl (init := plan) fun plan p =>
         let nextFile := p.metadata.bind (·.file) |>.getD (p.titleString.sluggify.toString)
@@ -864,7 +862,6 @@ where
       if cfg.verbose then
         IO.println s!"Saving {match mode with | .single => "single" | .multi => "multi"}-page HTML"
       let (text', traverseState) ← traverse cfg text
-      emitXrefsJson (cfg.destination / outDir) traverseState
       emit cfg text' traverseState
       for step in extraSteps do
         step mode cfg.toConfig traverseState text'
