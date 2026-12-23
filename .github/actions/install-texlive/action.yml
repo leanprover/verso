@@ -96,6 +96,7 @@ runs:
                   xstring
                   biblatex
                   biblatex-software
+                  xurl
                   biber
                   beebe
                   logreq
