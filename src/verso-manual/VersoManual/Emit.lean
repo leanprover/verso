@@ -263,7 +263,20 @@ def emitTeX (config : Config) (text : Part Manual) : EmitM Unit := do
   -- there's no need for a fallback.
   let (frontParts, extra) ← frontParts.mapM (·.toTeX (m := EmitM) none (opts, {}, state, {})) extra
   let frontMatter := frontMatter ++ frontParts
-  let (chapters, extra) ← mainMatter.mapM (·.toTeX (m := EmitM) none (opts, {}, state, {})) extra
+  -- TeX numbers every chapter of the main matter, so an unnumbered one uses starred headings and
+  -- adds its own entry to the table of contents.
+  let unnumberedOpts : TeX.Options Manual := {
+    headerLevels := opts.headerLevels.map (· ++ "*"),
+    headerLevel := some ⟨0, by simp [opts]⟩
+  }
+  let (chapters, extra) ← mainMatter.mapM (fun part =>
+      if DividedDoc.ofPart.isUnnumbered part then do
+        let chapter ← part.toTeX (m := EmitM) none (unnumberedOpts, {}, state, {})
+        let entry : Output.TeX :=
+          .raw "\\cleardoublepage\\phantomsection\\addcontentsline{toc}{chapter}{" ++
+            .text part.titleString ++ .raw "}\n"
+        pure (entry ++ chapter)
+      else part.toTeX (m := EmitM) none (opts, {}, state, {})) extra
   -- `\appendix` switches TeX to lettered chapters for the rest of the main matter.
   let chapters :=
     match mainMatter.findIdx? (·.metadata.any (·.appendix)) with
