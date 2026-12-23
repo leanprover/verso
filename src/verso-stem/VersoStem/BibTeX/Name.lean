@@ -76,6 +76,9 @@ The end of the first name in the text of a field and the start of the next name,
 more than one name.
 
 A name ends in front of an {lit}`and` that has whitespace on both sides and is outside of braces.
+The next name starts at the whitespace after the {lit}`and`, so that whitespace can also come
+before another {lit}`and`. As in BibTeX, {lit}`A and and B` has three names, and the second is
+empty.
 -/
 private def nextName? (s : String.Slice) : Option (s.Pos × s.Pos) := Id.run do
   let mut p := s.startPos
@@ -85,7 +88,7 @@ private def nextName? (s : String.Slice) : Option (s.Pos × s.Pos) := Id.run do
     let c := p.get h
     let next := p.next h
     if c == 'a' || c == 'A' then
-      if let (some stop, some after) := (white, andAfter? p) then
+      if let (some stop, some after) := (white, andEnd? p) then
         return some (stop, after)
       p := next
       white := none

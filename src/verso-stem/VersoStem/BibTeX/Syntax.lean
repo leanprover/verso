@@ -112,6 +112,17 @@ private def skipLetter? {s : String.Slice} (p : s.Pos) (c : Char) : Option s.Pos
     none
 
 /--
+The position after the word {lit}`and` at {name}`p`, when a whitespace character follows it.
+
+The word can be in either case. BibTeX separates the names in a field with such an {lit}`and`.
+-/
+def andEnd? {s : String.Slice} (p : s.Pos) : Option s.Pos := do
+  let p ← skipLetter? (← skipLetter? (← skipLetter? p 'a') 'n') 'd'
+  if h : p ≠ s.endPos then
+    if isWhitespace (p.get h) then return p
+  none
+
+/--
 The position after the word {lit}`and` at {name}`p` and the whitespace character after it.
 
 The word can be in either case. BibTeX separates the names in a field with such an {lit}`and`.
