@@ -1,0 +1,26 @@
+% A chain of cross-references whose keys are written in different letter cases.
+@inproceedings{paper,
+  author = {Barbara Liskov},
+  title = {Data Abstraction},
+  pages = {1--10},
+  crossref = {Proc-2020},
+}
+
+@inproceedings{other-paper,
+  author = {Edsger Dijkstra},
+  title = {Structured Programming},
+  crossref = {proc-2020},
+}
+
+@proceedings{proc-2020,
+  title = conf,
+  booktitle = conf,
+  year = 2020,
+  crossref = {SERIES},
+}
+
+@book{series,
+  publisher = acm,
+  address = {New York},
+  series = {Conference Series},
+}

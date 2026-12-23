@@ -6,23 +6,28 @@ Author: David Thrane Christiansen
 import VersoManual
 open Verso.Genre.Manual
 
--- Here, `inlines!` is a macro that parses a string constant into Verso inline elements
+open Verso.Stem (Reference)
 
-def someThesis : Thesis where
-  title := inlines!"A Great Thesis"
-  author := inlines!"A. Great Student"
-  year := 2025
-  university := inlines!"A University"
-  degree := inlines!"Something"
+-- Each reference is a `Reference`. Rich text, such as a title with emphasis, can use `inlines!`,
+-- which parses a string constant into Verso inline elements.
 
-def somePaper : InProceedings where
-  title := inlines!"Grommulation of Flying Lambdas"
-  authors := #[inlines!"A. Great Student"]
-  year := 2025
-  booktitle := inlines!"Proceedings of the Best Conference Ever"
+def someThesis : Reference where
+  type := .phdThesis
+  title := "A Great Thesis"
+  author := "A. Great Student"
+  date := 2025
+  institution := ["A University"]
 
-def someArXiv : ArXiv where
-  title := inlines!"Grommulation of Flying Lambdas"
-  authors := #[inlines!"A. Great Student"]
-  year := 2025
-  id := "...insert arXiv id here..."
+def somePaper : Reference where
+  type := .inproceedings
+  title := inlines!"Grommulation of _Flying_ Lambdas"
+  author := "A. Great Student"
+  date := 2025
+  booktitle := "Proceedings of the Best Conference Ever"
+
+def someArXiv : Reference where
+  type := .online
+  title := "Grommulation of Flying Lambdas"
+  author := "A. Great Student"
+  date := 2025
+  eprint := some { id := "...insert arXiv id here...", archive := some "arXiv" }

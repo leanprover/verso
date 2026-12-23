@@ -249,6 +249,20 @@ def acmConceptProblems (options : AcmartOptions) (md : PartMetadata) : List Stri
   else [])
 
 /--
+How citations are rendered in an {lit}`acmart` edition.
+
+With natbib, which is the class's default, the bibliography uses ACM's BibTeX style. Without it,
+citations use biblatex with ACM's author-year style.
+-/
+def AcmartOptions.citations (o : AcmartOptions) : Citation.Renderer where
+  tex? := some <|
+    if o.natbib then
+      .natbib "acmart with natbib" "ACM-Reference-Format"
+        (hint := "Set `natbib := false` in the acmart options to cite with biblatex, which \
+          supports full citations.")
+    else .biblatexStyle "acmauthoryear" (heading := true)
+
+/--
 Writes an article as LaTeX for ACM's {lit}`acmart` class.
 
 Front matter that {lit}`acmart` or ACM would reject, such as an affiliation without a country, stops
@@ -264,11 +278,15 @@ def Template.acmart : Template where
     let problems := acmAffiliationProblems md.authors ++ acmConceptProblems options md
     unless problems.isEmpty do
       throw <| .userError ("\n".intercalate problems)
-    let tex ← renderArticleTeX doc state
+    let tex ← renderArticleTeX doc state options.citations
     let document fontPreamble := acmartDocument options fontPreamble md
       state.texPackages.toList state.texPreambleItems.toList tex
-    let fonts ← fontSetup options.engine options.fonts (document "").asString
+    let fonts ← fontSetup options.engine options.fonts (tex.typesetText (document ""))
     writeTeX outDir options.engine (document fonts.preamble) tex.extraFiles fonts.files tex.images
+  citations edition :=
+    (fromJson? (α := AcmartOptions) edition.options).map (·.citations) |>.mapError fun e =>
+      s!"The acmart options of `{edition.name}` are invalid: {e}"
+  bibliographySection _ := none
 
 /--
 An edition that uses ACM's {lit}`acmart` class.

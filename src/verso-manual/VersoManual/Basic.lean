@@ -131,6 +131,7 @@ instance : ToJson (Genre.PartMetadata Manual) := inferInstanceAs (ToJson Manual.
 instance : FromJson (Genre.PartMetadata Manual) := inferInstanceAs (FromJson Manual.PartMetadata)
 
 instance : IsStemPartMetadata (Genre.PartMetadata Manual) := inferInstanceAs (IsStemPartMetadata Manual.PartMetadata)
+instance : Inhabited (Genre.PartMetadata Manual) := ⟨({} : Manual.PartMetadata)⟩
 
 /--
 Lifts highlighted-code rendering for {name}`Manual` into HTML generation for {name}`AnyStem`, the

@@ -65,35 +65,67 @@ structure RenderedTeX where
   -/
   images : Array (String × String)
 
+/--
+Joins a TeX document with the article's additional files, such as its BibTeX file.
+
+The result contains all the text that can appear in the typeset document, so templates use it to
+find the characters that need fonts.
+-/
+def RenderedTeX.typesetText (tex : RenderedTeX) (document : TeX) : String :=
+  tex.extraFiles.fold (init := document.asString) fun out _ content => out ++ "\n" ++ content
+
 open Verso.Output.TeX in
 /--
 Renders an article to TeX. The abstract at the start of the article's text is rendered separately,
 so that templates can place it where their document class requires.
+
+When the article cites works and has no bibliography section, the bibliography command of the
+{name}`renderer` follows the last section before the appendices.
 -/
-def renderArticleTeX (doc : Part Article) (state : TraverseState) : BuildM RenderedTeX := do
+def renderArticleTeX
+    (doc : Part Article) (state : TraverseState) (renderer : Citation.Renderer := .default)
+    : BuildM RenderedTeX := do
   let appendixErrors := appendixProblems doc
   unless appendixErrors.isEmpty do
     throw <| .userError <| "\n".intercalate appendixErrors.toList
   let opts : Doc.TeX.Options Article := {
-    headerLevels := articleHeadings, headerLevel := some ⟨0, by decide⟩
+    headerLevels := articleHeadings
+    headerLevel := some ⟨0, by decide⟩
   }
-  let (abstract, doc) := match extractAbstract doc with
+  let (abstract, doc) :=
+    match extractAbstract doc with
     | some (a, rest) => (some a, rest)
     | none => (none, doc)
   let act : Doc.TeX.TeXT Article BuildM (TeX × Option TeX × Array TeX × Array TeX) := do
     let title ← doc.titleToTeX
-    let abstract ← abstract.mapM fun
-      | .other _ content => TeX.seq <$> content.mapM (·.toTeX)
-      | b => b.toTeX
+    let abstract ←
+      abstract.mapM fun
+        | .other _ content => TeX.seq <$> content.mapM (·.toTeX)
+        | b => b.toTeX
     let body ← doc.content.mapM (·.toTeX)
     let sections ← doc.subParts.mapM (·.toTeX none)
     pure (title, abstract, body, sections)
   let ((title, abstract, body, sections), out) ← act (opts, {}, state, {}) {}
+  -- A bibliography section in the document already contains the bibliography. Traversal has
+  -- removed the draft-only content that isn't shown, so draft-only content here is shown.
+  let bibliography : Array TeX :=
+    if Citation.citedCount state == 0 || Citation.partHasBibliography doc (draft := true) then
+      #[]
+    else
+      (renderer.tex?.map (·.bibliography)).toArray
   -- `\appendix` switches TeX to lettered sections for the rest of the document.
-  let sections := match doc.subParts.findIdx? (·.metadata.any (·.appendix)) with
-    | some i => sections.extract 0 i ++ #[\TeX{\appendix}] ++ sections.extract i
-    | none => sections
-  return { title, abstract, body, sections, extraFiles := out.extraFiles, images := state.imageFiles }
+  let sections :=
+    match doc.subParts.findIdx? (·.metadata.any (·.appendix)) with
+    | some i => sections.extract 0 i ++ bibliography ++ #[\TeX{\appendix}] ++ sections.extract i
+    | none => sections ++ bibliography
+  return {
+    title
+    abstract
+    body
+    sections
+    extraFiles := out.extraFiles
+    images := state.imageFiles
+  }
 
 open Verso.Output.TeX in
 /--

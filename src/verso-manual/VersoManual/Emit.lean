@@ -72,6 +72,7 @@ open Verso.Code.Hover (Dedup State)
 open Verso.ArgParse
 open Verso (Logger Severity withLogger BuildLogT)
 open Verso.Stem
+open Verso.Stem.Citation (placeBibliography)
 
 namespace Verso.Genre
 
@@ -132,6 +133,12 @@ structure Config extends HtmlConfig, TeXConfig, OutputConfig where
   both sides.
   -/
   searchPriorities : SearchPriorities := {}
+
+  /--
+  The heading of the bibliography, which lists the works that the manual cites. A manual without
+  citations has no bibliography.
+  -/
+  bibliographyTitle : String := "References"
 deriving ToJson, FromJson
 
 structure RenderConfig extends Config where
@@ -179,18 +186,22 @@ def traverseMulti (depth : Nat) (path : Path) (part : Part Manual) : TraverseM (
     if part.htmlSplit == .never then
       Genre.traverse Manual part
     else
-      withReader ({· with path := path : TraverseContext}) do
+      withReader ({ · with path := path : TraverseContext }) do
         let meta' ← Verso.Doc.Traverse.part (g := Manual) part
         let mut p := meta'.map ({ part with metadata := · }) |>.getD part
         if let some md := p.metadata then
           if let some p' ← Traverse.genrePart md p then
             p := p'
         let .mk title titleString «meta» content subParts := p
+        -- The title belongs to the part, so it is traversed in the part's context.
+        let title' ← withReader (·.inPart p) <| title.mapM Manual.traverseInline
         let content' ← withReader (·.inPart p) <| content.mapM Manual.traverseBlock
-        let subParts' ← withReader (·.inPart p) <| subParts.mapM fun p => do
-          let path' := path.push (p.metadata.bind (·.file) |>.getD (p.titleString.sluggify.toString))
-          withReader ({· with path := path' : TraverseContext}) (traverseMulti d path' p)
-        pure <| .mk (← title.mapM Manual.traverseInline) titleString «meta» content' subParts'
+        let subParts' ←
+          withReader (·.inPart p) <| subParts.mapM fun p => do
+            let path' :=
+              path.push (p.metadata.bind (·.file) |>.getD (p.titleString.sluggify.toString))
+            withReader ({ · with path := path' : TraverseContext }) (traverseMulti d path' p)
+        pure <| .mk title' titleString «meta» content' subParts'
 
 /--
 The monad in which manuals are converted to an output format.
@@ -203,11 +214,17 @@ def traverse (text : Part Manual) (config : Config) : EmitM (Part Manual × Trav
   let mut text := footnotesToMarginNotes text
   if !config.draft then
     text := removeDraftParts text
+  -- In multi-page HTML, the bibliography's directory gets a name used by no other top-level part.
+  text :=
+    placeBibliography text config.bibliographyTitle (beforeTrailingUnnumbered := true)
+      (draft := config.draft)
+      (withOutputName := fun name md => { md with file := some name })
+      (outputName := fun p =>
+        some (p.metadata.bind (·.file) |>.getD p.titleString.sluggify.toString))
   if config.verbose then
     IO.println "Initializing extensions"
   let extensionImpls ← readThe ExtensionImpls
-  state := state
-    |>.addSectionSearch "Sections or chapters of the manual"
+  state := state |>.addSectionSearch "Sections or chapters of the manual"
   for ⟨_, descr⟩ in extensionImpls.blockDescrs do
     state := descr.init state
   for ⟨_, descr⟩ in extensionImpls.inlineDescrs do
@@ -216,7 +233,8 @@ def traverse (text : Part Manual) (config : Config) : EmitM (Part Manual × Trav
     if config.verbose then
       IO.println s!"Traversal pass {i}"
     let startTime ← IO.monoMsNow
-    let (text', state') ← traverseMulti config.htmlDepth #[] text |>.run extensionImpls topCtxt state
+    let (text', state') ←
+      traverseMulti config.htmlDepth #[] text |>.run extensionImpls topCtxt state
     let endTime ← IO.monoMsNow
     if config.verbose then
       IO.println s!"  ... pass {i} completed in {endTime - startTime} ms"
@@ -227,7 +245,6 @@ def traverse (text : Part Manual) (config : Config) : EmitM (Part Manual × Trav
   for message in state.toHtmlAssets.conflicts do
     reportError message
   return (text, state)
-
 
 structure DividedDoc where
   /-- Start text and leading unnumbered parts -/

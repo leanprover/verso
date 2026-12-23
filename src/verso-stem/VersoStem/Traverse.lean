@@ -592,6 +592,56 @@ def providedTag [Monad m] [MonadState TraverseState m] [MonadBuildLog m]
   }
   return some tag
 
+/-- The key of the internal tag that an element gets in the first round of {lit}`generatedTag`. -/
+private def internalTagKey (id : InternalId) : Name := .str `Verso.Stem.internalTag (toString id)
+
+/--
+Assigns a tag that Verso generates to the element with the given internal ID, and returns its HTML
+identifier once the tag is external.
+
+In the first round, the element gets an internal tag based on {name}`hint`. A later round converts
+it to an external tag, after the tags that users chose have been registered, so that generated
+tags give way to them. {name}`none` is returned until then.
+-/
+def generatedTag
+    [Monad m] [MonadStateOf TraverseState m] (id : InternalId) (path : Path) (hint : String)
+    : m (Option Slug) := do
+  if let some link := (← get).externalTags[id]? then
+    return some link.htmlId
+  match ((← get).get? (internalTagKey id) : Option (Except String String)) with
+  | some (.ok tag) =>
+    discard <| externalTag id path tag
+    return (← get).externalTags[id]?.map (·.htmlId)
+  | _ =>
+    let tag ← freshTag hint id
+    modify (·.set (internalTagKey id) tag (NameMap.PublicName.isPublic_str (by grind)))
+    return none
+
+/-- The key of the internal ID of a part of an element, such as an entry of a list it shows. -/
+private def partIdKey (owner : InternalId) (part : String) : Name :=
+  .str (.str `Verso.Stem.partId (toString owner)) part
+
+/--
+The internal ID of a part of the element {name}`owner`, such as an entry of a list that the element
+shows. The ID is created the first time that it's requested, and stays the same in later rounds.
+-/
+def partId [Monad m] [MonadStateOf TraverseState m] (owner : InternalId) (part : String)
+    : m InternalId := do
+  match ((← get).get? (partIdKey owner part) : Option (Except String InternalId)) with
+  | some (.ok id) => return id
+  | _ =>
+    let id ← freshId
+    modify (·.set (partIdKey owner part) id
+      (NameMap.PublicName.isPublic_str (NameMap.PublicName.isPublic_str (by grind))))
+    return id
+
+/-- The HTML identifier of a part of an element, once {name}`generatedTag` has made it external. -/
+def TraverseState.partHtmlId? (state : TraverseState) (owner : InternalId) (part : String)
+    : Option Slug := do
+  let .ok id ← (state.get? (partIdKey owner part) : Option (Except String InternalId))
+    | none
+  return (← state.externalTags[id]?).htmlId
+
 def TraverseState.resolveId (st : TraverseState) (id : InternalId) : Option Link :=
   if let some x := st.externalTags[id]? then
       pure x

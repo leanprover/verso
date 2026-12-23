@@ -53,7 +53,7 @@ It is not intended as a realistic library, but rather to exercise certain intere
 
 # Zippers
 
-A _zipper_{citep theZipper}[] is a purely-functional cursor into a data structure.
+A _zipper_{citep huet97}[] is a purely-functional cursor into a data structure.
 They're equivalent to maintaining a description of a position (e.g. an index into a list or a series of left-right subtree decisions in a tree), but do not require traversing the prefix of the data structure.
 Zippers are efficient when many modifications to a persistent structure are concentrated near each other.
 
@@ -224,13 +224,17 @@ A marker inside the documentation box{margin}[Hoisted docstring note].
 # Citations
 
 Cite works using {lean}`citet`, {lean}`citep`, or {lean}`citehere`.
-They take a name of a citable reference value as a parameter.
-References should be defined as values, typically in one module that is imported (similar to the role of a `.bib` file in LaTeX).
+They take the keys of entries in a BibTeX database as parameters.
+The command `bibtex_database "papers.bib"` loads a `.bib` file while its Lean module is elaborated, and every document that imports that module can cite the file's entries.
+A key that isn't in the database is an error, and the editor suggests the keys that are close to it.
 
-Textual citations, as with {citet someThesis}[], look like this.
-Parenthetical {citep someArXiv}[] looks like this.
-Use {lean}`citehere` to literally include the cite rather than making a margin note, e.g. {citehere somePaper}[].
+Textual citations, as with {citet student25thesis}[], look like this.
+Parenthetical {citep student25preprint}[] looks like this.
+A citation can point to a part of a work, as in {citet student25thesis (kind := chapter) (index := 3)}[], and the text in brackets is a note, as in {citep huet97}[on cursors].
+Use {lean}`citehere` to literally include the cite rather than making a margin note, e.g. {citehere student25paper}[].
 Literally-included cites are mostly useful when performing citation inside a margin note.
+
+The manual lists every cited work in its bibliography, and each citation links to its entry there.
 
 # Section References
 %%%

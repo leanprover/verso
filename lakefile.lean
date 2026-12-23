@@ -269,13 +269,18 @@ input_dir wptUrlTests where
   text := true
   path := "src/tests/data/wpt-url"
 
+-- The citation tests load these BibTeX files while they elaborate.
+input_dir testBibFiles where
+  text := true
+  path := "src/tests/bibtex"
+
 -- All test code: Errata test modules, compile-time tests, fixtures, and generators. Submodules are
 -- globbed so each is built and every `@[test]` module is discoverable.
 lean_lib VersoTests where
   srcDir := "src/tests"
   roots := #[`VersoTests]
   globs := #[Glob.andSubmodules `VersoTests]
-  needs := #[wptUrlTests]
+  needs := #[wptUrlTests, testBibFiles]
 
 -- Everything below is Errata's own implementation: its library, the single-test runner and widget
 -- support exe, its self-tests, the generated discovery runner, and the `lake test` driver.
@@ -700,20 +705,34 @@ lean_lib DemoTextbook where
   srcDir := "test-projects/textbook"
   roots := #[`DemoTextbook]
 
+-- The package manual loads this BibTeX file while it elaborates, so its contents are an input to
+-- the library.
+input_file packageManualBib where
+  text := true
+  path := "test-projects/package-manual/PackageManual/papers.bib"
+
 -- An example of a package documentation project built in Verso.
 lean_lib PackageManual where
   srcDir := "test-projects/package-manual"
   roots := #[`PackageManual]
+  needs := #[packageManualBib]
 
 -- An example of a minimal nontrivial custom genre.
 lean_lib SimplePage where
   srcDir := "test-projects/custom-genre"
   roots := #[`SimplePage]
 
+-- The example article loads this BibTeX file while it elaborates, so its contents are an input to
+-- the library.
+input_file articleExampleBib where
+  text := true
+  path := "test-projects/article/ArticleExample/lean.bib"
+
 -- An example of a paper written in the article genre.
 lean_lib ArticleExample where
   srcDir := "test-projects/article"
   roots := #[`ArticleExample]
+  needs := #[articleExampleBib]
 
 lean_lib TutorialExample where
   srcDir := "test-projects/tutorial-test"

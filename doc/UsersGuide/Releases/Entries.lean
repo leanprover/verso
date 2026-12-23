@@ -7,6 +7,7 @@ module
 
 public import UsersGuide.Releases.Entries.ArticleGenre
 public import UsersGuide.Releases.Entries.AssetFilesByName
+public import UsersGuide.Releases.Entries.BibTeXCitations
 public import UsersGuide.Releases.Entries.BlogExampleSubprojects
 public import UsersGuide.Releases.Entries.BlogLeanRole
 public import UsersGuide.Releases.Entries.BlogSubtitleFeatureImage

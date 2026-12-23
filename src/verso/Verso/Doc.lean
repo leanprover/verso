@@ -955,15 +955,18 @@ public partial def Genre.traverseBlock (b : Doc.Block g) : m (Doc.Block g) := do
     | .code .. => pure b
 
 public partial def Genre.traversePart (p : Doc.Part g) : m (Doc.Part g) := do
-    let meta' ← Traverse.part p
-    let mut p := meta'.map ({ p with metadata := ·}) |>.getD p
-    if let some md := p.metadata then
-      if let some p' ← Traverse.genrePart md p then
-        p := p'
-    let .mk title titleString metadata content subParts := p
-    let (content', subParts') ← withReader (TraversePart.inPart p) <|
-      (·,·) <$> content.mapM g.traverseBlock <*> subParts.mapM traversePart
-    pure <| .mk (← title.mapM g.traverseInline) titleString metadata content' subParts'
+  let meta' ← Traverse.part p
+  let mut p := meta'.map ({ p with metadata := · }) |>.getD p
+  if let some md := p.metadata then
+    if let some p' ← Traverse.genrePart md p then
+      p := p'
+  let .mk title titleString metadata content subParts := p
+  -- The title belongs to the part, so it is traversed in the part's context.
+  let (title', content', subParts') ←
+    withReader (TraversePart.inPart p) <|
+      (·, ·, ·) <$> title.mapM g.traverseInline <*> content.mapM g.traverseBlock
+        <*> subParts.mapM traversePart
+  pure <| .mk title' titleString metadata content' subParts'
 
 public partial def Genre.traverse (top : Part g) : m (Part g) :=
   g.traversePart top

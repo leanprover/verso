@@ -1,0 +1,86 @@
+This text is in front of the first entry, so the reader skips it.
+
+@preamble{ "\newcommand{\noopsort}[1]{} " # "\providecommand{\url}[1]{\texttt{#1}}" }
+
+@preamble( "\hyphenation{data-base}" unclosed
+
+@string{lncs = "Lecture Notes in Computer Science"}
+@STRING(cj = {The Computer Journal})
+@string{press = "First Press"}
+@string{press = "Second " # "Press"}
+
+Junk between entries: 100% of it is skipped, even {braces}, "quotes" and commas, = signs.
+
+@comment{
+  @misc{incomment, title = {An entry inside a comment}, year = 1999}
+}
+
+@Article{Knuth:1984,
+  AUTHOR = "Donald E. Knuth",
+  Title = {Literate   Programming},
+  journal = cj,
+  year = 1984,
+  volume = 27,
+  number = 2,
+  pages = "97--111",
+  month = may,
+}
+
+@book(paren-key}x,
+  author = {de la Vall{\'e}e Poussin, Charles Louis Xavier Joseph},
+  title = "A ``quoted'' title with {"}braced{"} quotes",
+  publisher = press,
+  year = "19" # 96,
+  note = "Volume " # 3 # " of " # lncs
+)
+
+@inproceedings{child,
+  author = {Jean-Paul Sartre and Ludwig van Beethoven and Ford, Jr., Henry and others},
+  title = {A Paper With
+           several    lines
+	and a tab},
+  crossref = {PARENT},
+  pages = {1--10},
+  pages = {11--20}
+}
+
+@proceedings{Parent,
+  editor = {{Barnes and Noble, Inc.} and Karl-Heinz M{\"u}ller},
+  title = {Proceedings of the $n$th Conference on {\LaTeX}},
+  booktitle = {Proceedings of the $n$th Conference on {\LaTeX}},
+  series = lncs,
+  year = 2001,
+  month = jul # "~4--6",
+  publisher = undefinedmacro,
+}
+
+@misc{accents,
+  author = {Fran\c{c}ois Vi\`ete and Paul Erd{\H o}s and Kurt G\"odel and {\O}ystein Ore
+            and Stra{\ss}e, J{\'o}zef and \v{C}apek, Karel},
+  title = {\'Etude sur l'{\oe}uvre: na\"{\i}ve \emph{and} {\em emphasized}, $\alpha \le \beta$},
+  howpublished = {\url{https://example.org/~user}},
+  year = {2010}
+}
+
+@misc{unicode,
+  author = {Ørsted, Hans Christian and Στέλιος της Ελλάδας and Charles de Gaulle},
+  title = {Ærøskøbing, Þórshöfn, 北京 and Ελληνικά},
+  year = 2020
+}
+
+@misc{KNUTH:1984,
+  title = {An entry that repeats a key}
+}
+
+@article{broken,
+  author = {An Author},
+  title = {A title} missing comma
+  year = 2000
+}
+
+@misc{broken-value,
+  note = anotherundefinedmacro # ,
+  year = 2000
+}
+
+@misc{good-after-broken, title = "Still here", year = 2021}

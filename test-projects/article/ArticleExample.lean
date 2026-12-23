@@ -7,10 +7,12 @@ Author: David Thrane Christiansen
 import VersoArticle
 import Illuminate
 import ArticleExample.Background
+import ArticleExample.Works
 
 open Verso.Genre Article
 open Verso.Stem
 open Verso.Stem.InlineLean
+open ArticleExample
 
 /-- An author who is defined once and referenced from the metadata. -/
 def grace : Author where
@@ -163,7 +165,10 @@ This is a new paragraph, so its first line is indented.
 
 ## Lean Code
 
-Papers about Lean show Lean code. This function doubles its argument:
+Papers about Lean {citep deMoura2015 deMoura2021}[] show Lean code, and many of them use its
+mathematical library {citep mathlib2020}[]. {citet ullrich2020}[] describe how Lean's notations
+are defined, and {citet ullrich2019}[] describe how its compiled code manages memory. This function
+doubles its argument:
 
 ```lean
 def double (n : Nat) : Nat := n + n
@@ -445,9 +450,9 @@ since been lost, but the sandwich is believed to be stable.
 A reconstruction of the napkin proof follows from the definition of {lean}`double`, a strong cup of
 tea, and a second strong cup of tea. Attempts to formalize the tea have so far failed.
 
-The remaining results are proved by analogy with the lighthouse logbooks. Each result is stated in
-a rhyming couplet, and the proof is accepted if the couplet scans. Reviewers who object to this
-method are invited to propose a rhyme for "lighthouse".
+The remaining results are proved by analogy with the lighthouse logbooks {citep logbooks}[].
+Each result is stated in a rhyming couplet, and the proof is accepted if the couplet scans.
+Reviewers who object to this method are invited to propose a rhyme for "lighthouse".
 
 Further proofs are available on request, by post, from an address that will be provided once the
 graduate student has been located.

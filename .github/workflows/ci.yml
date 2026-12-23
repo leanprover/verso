@@ -393,7 +393,7 @@ jobs:
             - parallel:
                   - name: Run tests
                     run: |
-                        lake test -- --test-options --verbose --wfail --junit=errata-report.xml --markdown=errata-summary.md -- --check-tex
+                        lake test -- --test-options --verbose --wfail --junit=errata-report.xml --markdown=errata-summary.md -- --check-tex --check-bibtex
 
                   # These tests show the widget in the real InfoView, which `npm ci` installs.
                   # pytest runs them only when `-m errata_widget` selects them.

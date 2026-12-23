@@ -17,6 +17,7 @@ public section
 
 open Verso.Doc (Part)
 open Verso.Stem
+open Verso.Stem.Citation (placeBibliography citeDescr bibliographyDescr anonymousCitations)
 
 namespace Verso.Genre.Article
 
@@ -149,13 +150,23 @@ where
         | reportError s!"The edition `{edition.name}` uses the template `{edition.template}`, \
             which isn't registered."
       try
-        let product ←
-          inEdition edition do
-            -- The edition's choices override the template's.
-            let placements :=
-              edition.captionPlacements.foldl (init := template.captionPlacements) (·.insert)
-            let (view, state) ←
-              traverse (footnotesToMarginNotes (forEdition edition doc)) cfg placements
+        let product ← inEdition edition do
+          let renderer ← match template.citations edition with
+            | .ok r => pure r
+            | .error e => throw <| .userError e
+          let view := forEdition edition doc
+          -- The names of the cited constants can identify the authors.
+          let view := if edition.anonymous then anonymousCitations view else view
+          let view := match template.bibliographySection edition with
+            | some title => placeBibliography view title (draft := cfg.draft)
+            | none => view
+          -- The edition's choices override the template's.
+          let placements :=
+            edition.captionPlacements.foldl (init := template.captionPlacements) (·.insert)
+          -- The edition's renderer replaces the descriptors of citations and bibliographies.
+          withReader (·.insertInline ``Stem.Inline.cite (citeDescr renderer)
+              |>.insertBlock ``Stem.Block.bibliography (bibliographyDescr renderer)) do
+            let (view, state) ← traverse (footnotesToMarginNotes view) cfg placements
             template.build edition view state (cfg.destination / edition.name)
         IO.println s!"Built the edition `{edition.name}`: {product}"
       catch e =>

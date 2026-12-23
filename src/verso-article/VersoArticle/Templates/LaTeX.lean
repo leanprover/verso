@@ -69,6 +69,10 @@ def latexArticleDocument (engine : TeXEngine) (fontPreamble : String) (title aut
   \end{document}
 }
 
+/-- Citations in this template use biblatex in author-year style, with a headed bibliography. -/
+private def texCitations : Citation.Renderer where
+  tex? := some (.biblatexStyle "authoryear" (heading := true))
+
 /-- Writes an article as LaTeX for the standard article class. -/
 @[article_template]
 def Template.latexArticle : Template where
@@ -77,13 +81,15 @@ def Template.latexArticle : Template where
       | .ok o => pure o
       | .error e => throw <| .userError s!"The LaTeX article options of `{edition.name}` are invalid: {e}"
     let md := doc.metadata.getD {}
-    let tex ← renderArticleTeX doc state
+    let tex ← renderArticleTeX doc state texCitations
     let date : TeX := md.date.map TeX.text |>.getD .empty
     let document fontPreamble := latexArticleDocument options.engine fontPreamble tex.title
       (authorsToTeX md.authors) date state.texPackages.toList state.texPreambleItems.toList
       tex.abstract (tex.body ++ tex.sections)
-    let fonts ← fontSetup options.engine options.fonts (document "").asString
+    let fonts ← fontSetup options.engine options.fonts (tex.typesetText (document ""))
     writeTeX outDir options.engine (document fonts.preamble) tex.extraFiles fonts.files tex.images
+  citations _ := .ok texCitations
+  bibliographySection _ := none
 
 /--
 An edition that uses the standard LaTeX article class.

@@ -1,0 +1,53 @@
+Leading junk with an address someone@example.org and more.
+@article{a1, title = {x} year = 1}
+@article{a2, title = "unbalanced } brace"}
+@article{a3, title = {ok}, = {x}}
+@article{a4, 9title = {x}}
+@article{a5, title {x}}
+@article a6, title = {x}}
+@article{a7, title = foo # }
+@article{a8, title = {x}, author = "a@b.c" }
+@article{A8, title = {dup with at}, author = "a@b.c" }
+@string{s1 = "x" # s1}
+@string{s2 "x"}
+@string{s3 = "abc" junk}
+@string{s5 = "good"}
+@string{s5 = }
+@article{a9, title = s2 # s3 # s1 # s5}
+@preamble{"p1" junk}
+@preamble("p2 " # s5)
+@preamble{ {p3}
+@string(s4 = "paren")
+@article(a10, title = s4, note = "has ) paren", year = 1)
+@article{a11, crossref = "nonexistent", title = {t}}
+@article{a12, crossref = "A13", title = {t}}
+@article{a13, crossref = "a14", booktitle = {b13}}
+@article{a14, booktitle = {b14}, series = {s14}}
+@article{a15, crossref = "a15"}
+@article{,title = {empty key}}
+@article{,title = {empty key again}}
+@article{ spaced key , title = {x}}
+@article{a16, title = {x},, year = 1}
+@article{a17, title = "a" # "b" # 12 # jan, }
+@article{a18, title = {tabs	and
+   newlines}  # { more }, note = { lead} # {trail }, x = { }, y = {}, z = " " # " a " # " " # " b "}
+@comment junk @article{a19, title = {after comment word}}
+@ article {a20, title = {space after at}}
+@COMMENT{a21, title = {x}}
+@comment
+@article{a22, title = 12abc}
+@article{a23, title = {x}, Title = {y}, TITLE = undefinedmac}
+@article{a24, title = "x" "y"}
+@article(a25, title = {x}}
+@article{a26, title = {x})
+@article{a27 title = {x}}
+@article{a28,
+  title = {x}
+@article{a29, title = {reads after an unfinished entry}}
+@article{a30, ti'tle = {x}}
+@article{a31, title = {x}, author = {y}
+@@article{a32, title = {x}}
+@article{a33, title = undefinedone # undefinedtwo, note=a33}
+@string{STR.x-y = "odd name"}
+@article{a34, title = str.x-y, mOnTh = DEC}
+@article{a35, title = {x}
