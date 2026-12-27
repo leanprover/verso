@@ -1094,14 +1094,16 @@ where
 
 open Lean Elab in
 meta def tryTacticName (tactics : Array Tactic.Doc.TacticDoc) (str : String) : DocElabM Term := do
-  for t in tactics do
-    if t.userName == str then
-      let hl : Highlighted := tacToken t
-      return ← ``(Verso.Doc.Inline.other (Inline.leanFromMarkdown $(quote hl)) #[Verso.Doc.Inline.code $(quote str)])
-  throwError "Not a tactic name: {str}"
+  let some hl := tacToken?
+    | throwError "Not a tactic name: {str}"
+  ``(Verso.Doc.Inline.other (Inline.leanFromMarkdown $(quote hl)) #[Verso.Doc.Inline.code $(quote str)])
 where
-  tacToken (t : Lean.Elab.Tactic.Doc.TacticDoc) : Highlighted :=
-    .token ⟨.keyword t.internalName none t.docString, str⟩
+  tacToken? : Option Highlighted :=
+    match tactics.filter (·.userName == str) with
+    | #[] => none
+    | #[t] => some <| .token ⟨.keyword t.internalName none t.docString, str⟩
+    -- It's unknown which of the tactics is meant, so there's no link or documentation
+    | _ => some <| .token ⟨.keyword none none none, str⟩
 
 open Lean Elab Term in
 open Lean.Parser in
